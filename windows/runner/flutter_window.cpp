@@ -1,0 +1,119 @@
+#include "flutter_window.h"
+
+#include <dwmapi.h>
+#include <optional>
+
+#include "flutter/generated_plugin_registrant.h"
+
+#ifndef DWMWA_CAPTION_COLOR
+#define DWMWA_CAPTION_COLOR 35
+#endif
+
+#ifndef DWMWA_TEXT_COLOR
+#define DWMWA_TEXT_COLOR 36
+#endif
+
+FlutterWindow::FlutterWindow(const flutter::DartProject& project)
+    : project_(project) {}
+
+FlutterWindow::~FlutterWindow() {}
+
+bool FlutterWindow::OnCreate() {
+  if (!Win32Window::OnCreate()) {
+    return false;
+  }
+
+  RECT frame = GetClientArea();
+
+  // The size here must match the window dimensions to avoid unnecessary surface
+  // creation / destruction in the startup path.
+  flutter_controller_ = std::make_unique<flutter::FlutterViewController>(
+      frame.right - frame.left, frame.bottom - frame.top, project_);
+  // Ensure that basic setup of the controller was successful.
+  if (!flutter_controller_->engine() || !flutter_controller_->view()) {
+    return false;
+  }
+  RegisterPlugins(flutter_controller_->engine());
+  SetChildContent(flutter_controller_->view()->GetNativeWindow());
+
+  // Set up method channel for title bar customization
+  const std::string channel_name = "com.lannexus.app/titlebar";
+  auto channel = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), channel_name,
+      &flutter::StandardMethodCodec::GetInstance());
+
+  channel->SetMethodCallHandler(
+      [this](const auto& call, auto result) {
+        if (call.method_name() == "setTitleBarColor") {
+          const auto* arguments = std::get_if<flutter::EncodableMap>(call.arguments());
+          if (arguments) {
+            int red = std::get<int>(arguments->at(flutter::EncodableValue("red")));
+            int green = std::get<int>(arguments->at(flutter::EncodableValue("green")));
+            int blue = std::get<int>(arguments->at(flutter::EncodableValue("blue")));
+            int textRed = std::get<int>(arguments->at(flutter::EncodableValue("textRed")));
+            int textGreen = std::get<int>(arguments->at(flutter::EncodableValue("textGreen")));
+            int textBlue = std::get<int>(arguments->at(flutter::EncodableValue("textBlue")));
+            
+            SetTitleBarColor(red, green, blue, textRed, textGreen, textBlue);
+            result->Success();
+          } else {
+            result->Error("INVALID_ARGUMENT", "Invalid arguments");
+          }
+        } else {
+          result->NotImplemented();
+        }
+      });
+
+  flutter_controller_->engine()->SetNextFrameCallback([&]() {
+    this->Show();
+  });
+
+  // Flutter can complete the first frame before the "show window" callback is
+  // registered. The following call ensures a frame is pending to ensure the
+  // window is shown. It is a no-op if the first frame hasn't completed yet.
+  flutter_controller_->ForceRedraw();
+
+  return true;
+}
+
+void FlutterWindow::OnDestroy() {
+  if (flutter_controller_) {
+    flutter_controller_ = nullptr;
+  }
+
+  Win32Window::OnDestroy();
+}
+
+LRESULT
+FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
+                              WPARAM const wparam,
+                              LPARAM const lparam) noexcept {
+  // Give Flutter, including plugins, an opportunity to handle window messages.
+  if (flutter_controller_) {
+    std::optional<LRESULT> result =
+        flutter_controller_->HandleTopLevelWindowProc(hwnd, message, wparam,
+                                                      lparam);
+    if (result) {
+      return *result;
+    }
+  }
+
+  switch (message) {
+    case WM_FONTCHANGE:
+      flutter_controller_->engine()->ReloadSystemFonts();
+      break;
+  }
+
+  return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
+}
+
+void FlutterWindow::SetTitleBarColor(int red, int green, int blue, int textRed, int textGreen, int textBlue) {
+  HWND hwnd = GetHandle();
+  if (hwnd) {
+    COLORREF titleBarColor = RGB(red, green, blue);
+    DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, &titleBarColor, sizeof(titleBarColor));
+    
+    COLORREF textColor = RGB(textRed, textGreen, textBlue);
+    DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, &textColor, sizeof(textColor));
+  }
+}

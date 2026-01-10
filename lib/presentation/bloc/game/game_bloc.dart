@@ -1,0 +1,130 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter/material.dart';
+import '../../../domain/entities/game.dart';
+import '../../../domain/repositories/game_repository.dart';
+import 'game_event.dart';
+import 'game_state.dart';
+
+class GameBloc extends Bloc<GameEvent, GameState> {
+  final GameRepository repository;
+
+  GameBloc(this.repository) : super(const GameInitial()) {
+    on<LoadGames>(_onLoadGames);
+    on<LaunchGame>(_onLaunchGame);
+    on<AddGame>(_onAddGame);
+    on<RemoveGame>(_onRemoveGame);
+    on<GameUpdatedFromWebSocket>(_onGameUpdatedFromWebSocket);
+    on<GameDeletedFromWebSocket>(_onGameDeletedFromWebSocket);
+  }
+
+  /// Sort games alphabetically by name (case-insensitive, handles numbers)
+  List<Game> _sortGames(List<Game> games) {
+    final sortedGames = List<Game>.from(games);
+    sortedGames.sort((a, b) {
+      final nameA = (a.name ?? '').toLowerCase();
+      final nameB = (b.name ?? '').toLowerCase();
+      return nameA.compareTo(nameB);
+    });
+    return sortedGames;
+  }
+
+  Future<void> _onGameUpdatedFromWebSocket(GameUpdatedFromWebSocket event, Emitter<GameState> emit) async {
+    // Reload all games when a WebSocket update is received
+    try {
+      final games = await repository.getGames();
+      final sortedGames = _sortGames(games);
+      emit(GameLoaded(sortedGames));
+    } catch (e) {
+      // Don't emit error for WebSocket updates, just log
+      print('Error reloading games after WebSocket update: $e');
+    }
+  }
+
+  Future<void> _onGameDeletedFromWebSocket(GameDeletedFromWebSocket event, Emitter<GameState> emit) async {
+    // Remove game from current state when deletion is received
+    if (state is GameLoaded) {
+      final currentGames = (state as GameLoaded).games;
+      final updatedGames = currentGames
+          .where((game) => game.id != event.gameId && game.gameID != event.gameId)
+          .toList();
+      final sortedGames = _sortGames(updatedGames);
+      emit(GameLoaded(sortedGames));
+      print('Game ${event.gameId} removed from list via WebSocket');
+    }
+  }
+
+  Future<void> _precacheGameImages(List<Game> games, BuildContext? context) async {
+    if (context == null || !context.mounted) return;
+
+    for (final game in games) {
+      try {
+        // Cache header/card image
+        if (game.imagePath != null && game.imagePath!.startsWith('http')) {
+          precacheImage(NetworkImage(game.imagePath!), context);
+        }
+        // Cache hero image
+        if (game.heroImage != null && game.heroImage!.startsWith('http')) {
+          precacheImage(NetworkImage(game.heroImage!), context);
+        }
+        // Cache header image
+        if (game.headerImage != null && game.headerImage!.startsWith('http')) {
+          precacheImage(NetworkImage(game.headerImage!), context);
+        }
+        // Cache logo
+        if (game.logo != null && game.logo!.startsWith('http')) {
+          precacheImage(NetworkImage(game.logo!), context);
+        }
+      } catch (e) {
+        // Silently ignore caching errors
+      }
+    }
+  }
+
+  Future<void> _onLoadGames(LoadGames event, Emitter<GameState> emit) async {
+    emit(const GameLoading());
+    try {
+      final games = await repository.getGames();
+      final sortedGames = _sortGames(games);
+      emit(GameLoaded(sortedGames));
+      // Precache images after emitting loaded state
+      if (event.context != null) {
+        _precacheGameImages(sortedGames, event.context);
+      }
+    } catch (e) {
+      emit(GameError(e.toString()));
+    }
+  }
+
+  Future<void> _onLaunchGame(LaunchGame event, Emitter<GameState> emit) async {
+    try {
+      await repository.updateLastPlayed(event.gameId);
+      final games = await repository.getGames();
+      final sortedGames = _sortGames(games);
+      emit(GameLoaded(sortedGames));
+    } catch (e) {
+      emit(GameError(e.toString()));
+    }
+  }
+
+  Future<void> _onAddGame(AddGame event, Emitter<GameState> emit) async {
+    try {
+      await repository.addGame(event.game);
+      final games = await repository.getGames();
+      final sortedGames = _sortGames(games);
+      emit(GameLoaded(sortedGames));
+    } catch (e) {
+      emit(GameError(e.toString()));
+    }
+  }
+
+  Future<void> _onRemoveGame(RemoveGame event, Emitter<GameState> emit) async {
+    try {
+      await repository.removeGame(event.gameId);
+      final games = await repository.getGames();
+      final sortedGames = _sortGames(games);
+      emit(GameLoaded(sortedGames));
+    } catch (e) {
+      emit(GameError(e.toString()));
+    }
+  }
+}

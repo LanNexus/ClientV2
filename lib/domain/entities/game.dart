@@ -1,0 +1,101 @@
+class Game {
+  final String id;
+  final String? gameID;
+  final String name;
+  final String? imagePath;
+  final String? description;
+  final DateTime? lastPlayed;
+  final List<String> playersOnline;
+  final String? installPath;
+
+  // API fields
+  final String? icon;
+  final String? logo;
+  final String? headerImage;
+  final String? imageCard;
+  final String? heroImage;
+  final String? archives; // Location of the zip file
+  final String? type; // archive, steam, etc.
+  final String? installScript; // JS install script
+  final String? uninstallScript; // JS uninstall script
+  final String? playScript; // JS start script
+  final bool? needKeys;
+  final String? executable; // Main binary
+  final List<String>? executables; // For process monitoring
+  final String? status;
+
+  Game({
+    required this.id,
+    this.gameID,
+    required this.name,
+    this.imagePath,
+    this.description,
+    this.lastPlayed,
+    this.playersOnline = const [],
+    this.installPath,
+    this.icon,
+    this.logo,
+    this.headerImage,
+    this.imageCard,
+    this.heroImage,
+    this.archives,
+    this.type,
+    this.installScript,
+    this.uninstallScript,
+    this.playScript,
+    this.needKeys,
+    this.executable,
+    this.executables,
+    this.status,
+  });
+
+  Game copyWith({
+    String? id,
+    String? gameID,
+    String? name,
+    String? imagePath,
+    String? description,
+    DateTime? lastPlayed,
+    List<String>? playersOnline,
+    String? installPath,
+    String? icon,
+    String? logo,
+    String? headerImage,
+    String? imageCard,
+    String? heroImage,
+    String? archives,
+    String? type,
+    String? installScript,
+    String? uninstallScript,
+    String? playScript,
+    bool? needKeys,
+    String? executable,
+    List<String>? executables,
+    String? status,
+  }) {
+    return Game(
+      id: id ?? this.id,
+      gameID: gameID ?? this.gameID,
+      name: name ?? this.name,
+      imagePath: imagePath ?? this.imagePath,
+      description: description ?? this.description,
+      lastPlayed: lastPlayed ?? this.lastPlayed,
+      playersOnline: playersOnline ?? this.playersOnline,
+      installPath: installPath ?? this.installPath,
+      icon: icon ?? this.icon,
+      logo: logo ?? this.logo,
+      headerImage: headerImage ?? this.headerImage,
+      imageCard: imageCard ?? this.imageCard,
+      heroImage: heroImage ?? this.heroImage,
+      archives: archives ?? this.archives,
+      type: type ?? this.type,
+      installScript: installScript ?? this.installScript,
+      uninstallScript: uninstallScript ?? this.uninstallScript,
+      playScript: playScript ?? this.playScript,
+      needKeys: needKeys ?? this.needKeys,
+      executable: executable ?? this.executable,
+      executables: executables ?? this.executables,
+      status: status ?? this.status,
+    );
+  }
+}

@@ -1,0 +1,490 @@
+import 'package:flutter/material.dart';
+import 'dart:async';
+import '../providers/server_provider.dart';
+import '../widgets/network_background.dart';
+import '../../data/datasources/server_discovery_datasource.dart';
+import '../../domain/repositories/server_repository.dart';
+
+class ServerDiscoveryPage extends StatefulWidget {
+  const ServerDiscoveryPage({super.key});
+
+  @override
+  State<ServerDiscoveryPage> createState() => _ServerDiscoveryPageState();
+}
+
+class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTickerProviderStateMixin {
+  late final ServerProvider _provider;
+  late final ServerRepository _repository;
+  late final ServerDiscoveryDataSource _dataSource;
+  List<DiscoveredServer> _servers = [];
+  List<DiscoveredServer> _filteredServers = [];
+  bool _loading = true;
+  bool _scanning = true;
+  bool _hideOnlineServers = false;
+  late final StreamSubscription<List<DiscoveredServer>> _subscription;
+  late final AnimationController _pulseController;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseController = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500))..repeat();
+    _dataSource = ServerDiscoveryDataSource();
+    _repository = ServerRepositoryImpl(_dataSource);
+    _provider = ServerProvider(_repository);
+    _provider.start();
+    _subscription = _provider.servers.listen((servers) {
+      setState(() {
+        _servers = servers;
+        _applyFilter();
+        _loading = false;
+      });
+    });
+  }
+
+  void _applyFilter() {
+    if (_hideOnlineServers) {
+      _filteredServers = _servers.where((server) => server.isLan).toList();
+    } else {
+      _filteredServers = _servers;
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulseController.dispose();
+    _subscription.cancel();
+    _provider.dispose();
+    super.dispose();
+  }
+
+  void _onServerTap(DiscoveredServer server) async {
+    await _provider.stop();
+    SelectedServer.server = server;
+    setState(() {
+      _scanning = false;
+    });
+    Navigator.pushReplacementNamed(context, '/dashboard');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Scaffold(
+      body: NetworkBackground(
+        child: CustomScrollView(
+          slivers: [
+            // Expressive App Bar with large title
+            SliverAppBar.large(
+              expandedHeight: 140,
+              pinned: true,
+              backgroundColor: colorScheme.surface.withOpacity(0.85),
+              flexibleSpace: FlexibleSpaceBar(
+                title: Text(
+                  'Discover',
+                  style: textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold, color: colorScheme.onSurface),
+                ),
+                titlePadding: const EdgeInsets.only(left: 24, bottom: 16),
+              ),
+              actions: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: IconButton(
+                    icon: Icon(
+                      _hideOnlineServers ? Icons.cloud_off : Icons.cloud_queue,
+                      color: _hideOnlineServers ? colorScheme.primary : colorScheme.onSurfaceVariant,
+                    ),
+                    tooltip: _hideOnlineServers ? 'Show online servers' : 'Hide online servers',
+                    onPressed: () {
+                      setState(() {
+                        _hideOnlineServers = !_hideOnlineServers;
+                        _applyFilter();
+                      });
+                    },
+                  ),
+                ),
+                if (_scanning)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 16),
+                    child: AnimatedBuilder(
+                      animation: _pulseController,
+                      builder: (context, child) {
+                        return Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: colorScheme.primaryContainer,
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: colorScheme.primary),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Scanning',
+                                style: textTheme.labelMedium?.copyWith(
+                                  color: colorScheme.onPrimaryContainer,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+
+            // Content
+            if (_loading)
+              SliverFillRemaining(child: _buildLoadingState(context, colorScheme, textTheme))
+            else if (_filteredServers.isEmpty)
+              SliverFillRemaining(child: _buildEmptyState(context, colorScheme, textTheme))
+            else ...[
+              // Server count header
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: colorScheme.secondaryContainer,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          '${_filteredServers.length} server${_filteredServers.length != 1 ? 's' : ''} found',
+                          style: textTheme.labelLarge?.copyWith(
+                            color: colorScheme.onSecondaryContainer,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // Server list
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: SliverList(
+                  delegate: SliverChildBuilderDelegate((context, index) {
+                    final server = _filteredServers[index];
+                    final isSelected = SelectedServer.server == server;
+                    return _buildServerCard(context, server, isSelected, colorScheme, textTheme);
+                  }, childCount: _filteredServers.length),
+                ),
+              ),
+
+              // Security notice
+              SliverToBoxAdapter(child: _buildSecurityNotice(context, colorScheme, textTheme)),
+
+              // Bottom spacing
+              const SliverToBoxAdapter(child: SizedBox(height: 24)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLoadingState(BuildContext context, ColorScheme colorScheme, TextTheme textTheme) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedBuilder(
+            animation: _pulseController,
+            builder: (context, child) {
+              return Transform.scale(
+                scale: 1.0 + (_pulseController.value * 0.1),
+                child: Container(
+                  width: 120,
+                  height: 120,
+                  decoration: BoxDecoration(color: colorScheme.primaryContainer, shape: BoxShape.circle),
+                  child: Icon(Icons.wifi_find_rounded, size: 56, color: colorScheme.primary),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 32),
+          Text(
+            'Looking for servers',
+            style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold, color: colorScheme.onSurface),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Scanning your local network...',
+            style: textTheme.bodyLarge?.copyWith(color: colorScheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 24),
+          SizedBox(
+            width: 200,
+            child: LinearProgressIndicator(
+              borderRadius: BorderRadius.circular(4),
+              backgroundColor: colorScheme.surfaceContainerHighest,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyState(BuildContext context, ColorScheme colorScheme, TextTheme textTheme) {
+    return Padding(
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 120,
+            height: 120,
+            decoration: BoxDecoration(color: colorScheme.errorContainer, shape: BoxShape.circle),
+            child: Icon(Icons.cloud_off_rounded, size: 56, color: colorScheme.error),
+          ),
+          const SizedBox(height: 32),
+          Text(
+            'No servers found',
+            style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold, color: colorScheme.onSurface),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Make sure servers are running\non your local network',
+            textAlign: TextAlign.center,
+            style: textTheme.bodyLarge?.copyWith(color: colorScheme.onSurfaceVariant, height: 1.5),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildServerCard(
+    BuildContext context,
+    DiscoveredServer server,
+    bool isSelected,
+    ColorScheme colorScheme,
+    TextTheme textTheme,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        decoration: BoxDecoration(
+          gradient: isSelected
+              ? LinearGradient(
+                  colors: [colorScheme.primaryContainer, colorScheme.primaryContainer.withOpacity(0.8)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                )
+              : null,
+          color: isSelected ? null : colorScheme.surfaceContainer,
+          borderRadius: BorderRadius.circular(16),
+          border: isSelected
+              ? Border.all(color: colorScheme.primary, width: 2)
+              : Border.all(color: colorScheme.outlineVariant, width: 1),
+          boxShadow: isSelected
+              ? [BoxShadow(color: colorScheme.primary.withOpacity(0.2), blurRadius: 8, offset: const Offset(0, 2))]
+              : null,
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => _onServerTap(server),
+            borderRadius: BorderRadius.circular(16),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  // Compact icon
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: isSelected ? colorScheme.primary : colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      Icons.dns_rounded,
+                      color: isSelected ? colorScheme.onPrimary : colorScheme.onPrimaryContainer,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                server.serverName,
+                                style: textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: isSelected ? colorScheme.onPrimaryContainer : colorScheme.onSurface,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: server.isLan ? colorScheme.tertiaryContainer : colorScheme.secondaryContainer,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                server.isLan ? 'LAN' : 'WAN',
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: server.isLan
+                                      ? colorScheme.onTertiaryContainer
+                                      : colorScheme.onSecondaryContainer,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 10,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${server.ipAddress} · ${server.protocol} · Port ${server.port}',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: isSelected ? colorScheme.onPrimaryContainer : colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (isSelected) Icon(Icons.check_circle_rounded, color: colorScheme.primary, size: 24),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildExpressiveChip(BuildContext context, String label, bool isSelected) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: isSelected ? colorScheme.primary.withOpacity(0.2) : colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        label,
+        style: textTheme.labelMedium?.copyWith(
+          color: isSelected ? colorScheme.primary : colorScheme.onSurfaceVariant,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSecurityNotice(BuildContext context, ColorScheme colorScheme, TextTheme textTheme) {
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: colorScheme.tertiaryContainer.withOpacity(0.4),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: colorScheme.tertiary.withOpacity(0.3)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: colorScheme.tertiary.withOpacity(0.2),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Icon(Icons.shield_rounded, color: colorScheme.tertiary, size: 28),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Security Notice',
+                    style: textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: colorScheme.onTertiaryContainer,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Only connect to servers you trust. Updates and data will be pulled from the selected server.',
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: colorScheme.onTertiaryContainer.withOpacity(0.8),
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomBar(BuildContext context, ColorScheme colorScheme, TextTheme textTheme) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colorScheme.surface,
+        border: Border(top: BorderSide(color: colorScheme.outlineVariant.withOpacity(0.5))),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: [
+            Expanded(
+              child: FilledButton.tonal(
+                onPressed: () => Navigator.pushNamed(context, '/dashboard'),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                ),
+                child: Text('Dashboard', style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: FilledButton(
+                onPressed: () => Navigator.pushNamed(context, '/settings'),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                ),
+                child: Text(
+                  'Settings',
+                  style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600, color: colorScheme.onPrimary),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

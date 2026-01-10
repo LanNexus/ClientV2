@@ -1,0 +1,64 @@
+import 'package:equatable/equatable.dart';
+import 'package:flutter/material.dart';
+import '../../../domain/entities/game.dart';
+
+abstract class GameEvent extends Equatable {
+  const GameEvent();
+
+  @override
+  List<Object?> get props => [];
+}
+
+class LoadGames extends GameEvent {
+  final BuildContext? context;
+
+  const LoadGames({this.context});
+
+  @override
+  List<Object?> get props => [context];
+}
+
+class LaunchGame extends GameEvent {
+  final String gameId;
+
+  const LaunchGame(this.gameId);
+
+  @override
+  List<Object?> get props => [gameId];
+}
+
+class AddGame extends GameEvent {
+  final Game game;
+
+  const AddGame(this.game);
+
+  @override
+  List<Object?> get props => [game];
+}
+
+class RemoveGame extends GameEvent {
+  final String gameId;
+
+  const RemoveGame(this.gameId);
+
+  @override
+  List<Object?> get props => [gameId];
+}
+
+class GameUpdatedFromWebSocket extends GameEvent {
+  final Game game;
+
+  const GameUpdatedFromWebSocket(this.game);
+
+  @override
+  List<Object?> get props => [game];
+}
+
+class GameDeletedFromWebSocket extends GameEvent {
+  final String gameId;
+
+  const GameDeletedFromWebSocket(this.gameId);
+
+  @override
+  List<Object?> get props => [gameId];
+}
