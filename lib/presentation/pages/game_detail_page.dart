@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_html/flutter_html.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../domain/entities/game.dart';
 import '../../data/services/game_storage_service.dart';
 import '../providers/install_directories_provider.dart';
@@ -64,13 +66,19 @@ class _GameDetailPageState extends State<GameDetailPage> {
     }
   }
 
-  double _calculateLogoHeight(BuildContext context, ImageInfo? imageInfo) {
+  double _calculateLogoHeight(BuildContext context, ImageInfo? imageInfo, {required double expandedHeight}) {
     if (imageInfo == null) return 80.0; // Default height estimate
 
     final width = imageInfo.image.width.toDouble();
     final height = imageInfo.image.height.toDouble();
     final aspectRatio = width / height;
-    final maxWidth = MediaQuery.of(context).size.width * 0.5;
+    late final maxWidth;
+
+    if (aspectRatio > 1.2) {
+      maxWidth = (expandedHeight * 0.5).clamp(100.0, 200.0);
+    } else {
+      maxWidth = (MediaQuery.of(context).size.width * 0.5).clamp(100.0, 200.0);
+    }
 
     return (maxWidth / aspectRatio).clamp(60.0, 300.0);
   }
@@ -119,6 +127,15 @@ class _GameDetailPageState extends State<GameDetailPage> {
     }
   }
 
+  bool _shouldShowPlayButton() {
+    // Show Play button for non-custom games (like Steam) or installed custom games
+    final gameType = widget.game.type?.toLowerCase();
+    if (gameType != null && gameType != 'custom') {
+      return true; // Steam, Epic, GOG, etc.
+    }
+    return _isInstalled; // Custom games only show Play when installed
+  }
+
   Future<void> _checkInstallation() async {
     // Check if game has an install path saved in storage
     final savedPath = await _storageService.getGameInstallPath(widget.game.id);
@@ -134,6 +151,13 @@ class _GameDetailPageState extends State<GameDetailPage> {
   Future<void> _handleInstall() async {
     if (widget.onInstall != null) {
       widget.onInstall!();
+      return;
+    }
+
+    // Check if game is custom type - only custom games need installation
+    if (widget.game.type != null && widget.game.type!.toLowerCase() != 'custom') {
+      // Handle non-custom games by launching via URL
+      await _launchGameUrl();
       return;
     }
 
@@ -185,7 +209,98 @@ class _GameDetailPageState extends State<GameDetailPage> {
     }
   }
 
+  Future<void> _launchGameUrl() async {
+    final gameType = widget.game.type?.toLowerCase() ?? '';
+    String? gameUrl;
+
+    // Build launch URL based on game type
+    switch (gameType) {
+      case 'steam':
+        if (widget.game.gameID != null) {
+          gameUrl = 'steam://launch/${widget.game.gameID}';
+        }
+        break;
+      // Add more platform types as needed:
+      // case 'epic':
+      //   gameUrl = 'com.epicgames.launcher://apps/${widget.game.gameID}';
+      //   break;
+      // case 'gog':
+      //   gameUrl = 'goggalaxy://openGameView/${widget.game.gameID}';
+      //   break;
+      default:
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Unknown game type: ${widget.game.type}'),
+              backgroundColor: Colors.orange,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+        return;
+    }
+
+    if (gameUrl == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Missing game ID for ${widget.game.type} game'),
+            backgroundColor: Colors.red,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
+
+    // Try to launch the URL
+    final uri = Uri.parse(gameUrl);
+    try {
+      final canLaunch = await canLaunchUrl(uri);
+      if (canLaunch) {
+        await launchUrl(uri);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Launching ${widget.game.name} via ${widget.game.type}...'),
+              backgroundColor: Colors.green,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('${widget.game.type} is not installed or cannot handle this link'),
+              backgroundColor: Colors.red,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to launch game: $e'),
+            backgroundColor: Colors.red,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
   void _handlePlay() {
+    // For non-custom games (Steam, Epic, etc.), launch via URL
+    final gameType = widget.game.type?.toLowerCase();
+    if (gameType != null && gameType != 'custom') {
+      _launchGameUrl();
+      return;
+    }
+
+    // For custom games, use the normal play handler
     if (widget.onPlay != null) {
       widget.onPlay!();
     } else {
@@ -288,7 +403,7 @@ class _GameDetailPageState extends State<GameDetailPage> {
           return ClipRRect(
             borderRadius: BorderRadius.circular(8),
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.5),
+              constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.35),
               child: imageWidget,
             ),
           );
@@ -308,7 +423,7 @@ class _GameDetailPageState extends State<GameDetailPage> {
           return ClipRRect(
             borderRadius: BorderRadius.circular(8),
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.5),
+              constraints: BoxConstraints(maxWidth: (MediaQuery.of(context).size.width * 0.5).clamp(100, 200)),
               child: imageWidget,
             ),
           );
@@ -342,7 +457,6 @@ class _GameDetailPageState extends State<GameDetailPage> {
       future: _logoImageInfoFuture,
       builder: (context, snapshot) {
         final imageInfo = snapshot.data;
-        final logoHeight = _calculateLogoHeight(context, imageInfo);
 
         // Calculate logo position: flexible space minus scroll amount
         final flexibleSpaceHeight = expandedHeight - kToolbarHeight;
@@ -351,6 +465,8 @@ class _GameDetailPageState extends State<GameDetailPage> {
           24.0,
           flexibleSpaceHeight - 25,
         );
+
+        final logoHeight = _calculateLogoHeight(context, imageInfo, expandedHeight: expandedHeight);
 
         return _buildScaffold(
           context,
@@ -411,7 +527,7 @@ class _GameDetailPageState extends State<GameDetailPage> {
                 : null,
             actions: _showActionBarInAppBar
                 ? [
-                    _isInstalled
+                    _shouldShowPlayButton()
                         ? FilledButton.icon(
                             onPressed: _handlePlay,
                             icon: const Icon(Icons.play_arrow_rounded, size: 20),
@@ -437,7 +553,13 @@ class _GameDetailPageState extends State<GameDetailPage> {
                       icon: const Icon(Icons.favorite_border_rounded),
                       tooltip: 'Add to favorites',
                     ),
-                    IconButton(onPressed: () {}, icon: const Icon(Icons.more_vert_rounded), tooltip: 'More options'),
+                    Builder(
+                      builder: (context) => IconButton(
+                        onPressed: () => _showMoreMenu(context),
+                        icon: const Icon(Icons.more_vert_rounded),
+                        tooltip: 'More options',
+                      ),
+                    ),
                   ]
                 : null,
             flexibleSpace: FlexibleSpaceBar(
@@ -527,7 +649,7 @@ class _GameDetailPageState extends State<GameDetailPage> {
                     child: Row(
                       children: [
                         Expanded(
-                          child: _isInstalled
+                          child: _shouldShowPlayButton()
                               ? FilledButton.icon(
                                   onPressed: _handlePlay,
                                   icon: const Icon(Icons.play_arrow_rounded),
@@ -559,12 +681,14 @@ class _GameDetailPageState extends State<GameDetailPage> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        IconButton.filled(
-                          onPressed: () {},
-                          icon: const Icon(Icons.more_horiz_rounded),
-                          style: IconButton.styleFrom(
-                            backgroundColor: colorScheme.surfaceContainerHighest.withOpacity(0.7),
-                            foregroundColor: colorScheme.onSurface,
+                        Builder(
+                          builder: (context) => IconButton.filled(
+                            onPressed: () => _showMoreMenu(context),
+                            icon: const Icon(Icons.more_horiz_rounded),
+                            style: IconButton.styleFrom(
+                              backgroundColor: colorScheme.surfaceContainerHighest.withOpacity(0.7),
+                              foregroundColor: colorScheme.onSurface,
+                            ),
                           ),
                         ),
                       ],
@@ -732,6 +856,166 @@ class _GameDetailPageState extends State<GameDetailPage> {
     if (diff.inHours < 24) return '${diff.inHours} hours ago';
     if (diff.inDays < 7) return '${diff.inDays} days ago';
     return '${(diff.inDays / 7).floor()} weeks ago';
+  }
+
+  Future<void> _showMoreMenu(BuildContext context) async {
+    final colorScheme = Theme.of(context).colorScheme;
+    final RenderBox button = context.findRenderObject() as RenderBox;
+    final RenderBox overlay = Navigator.of(context).overlay!.context.findRenderObject() as RenderBox;
+    final RelativeRect position = RelativeRect.fromRect(
+      Rect.fromPoints(
+        button.localToGlobal(Offset.zero, ancestor: overlay),
+        button.localToGlobal(button.size.bottomRight(Offset.zero), ancestor: overlay),
+      ),
+      Offset.zero & overlay.size,
+    );
+
+    final result = await showMenu<String>(
+      context: context,
+      position: position,
+      items: [
+        if (_isInstalled) ...[
+          PopupMenuItem<String>(
+            value: 'open_folder',
+            child: Row(
+              children: [
+                Icon(Icons.folder_open_rounded, color: colorScheme.onSurface),
+                const SizedBox(width: 12),
+                const Text('Open Install Location'),
+              ],
+            ),
+          ),
+          PopupMenuItem<String>(
+            value: 'uninstall',
+            child: Row(
+              children: [
+                Icon(Icons.delete_outline_rounded, color: colorScheme.error),
+                const SizedBox(width: 12),
+                Text('Uninstall', style: TextStyle(color: colorScheme.error)),
+              ],
+            ),
+          ),
+        ] else ...[
+          PopupMenuItem<String>(
+            enabled: false,
+            child: Text('Game not installed', style: TextStyle(color: colorScheme.onSurfaceVariant)),
+          ),
+        ],
+      ],
+    );
+
+    if (result == 'open_folder') {
+      await _openInstallLocation();
+    } else if (result == 'uninstall') {
+      await _handleUninstall();
+    }
+  }
+
+  Future<void> _openInstallLocation() async {
+    try {
+      final savedPath = await _storageService.getGameInstallPath(widget.game.id);
+      final installPath = savedPath ?? widget.game.installPath;
+
+      if (installPath == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text('Install location not found'),
+              backgroundColor: Theme.of(context).colorScheme.error,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+        return;
+      }
+
+      // Open folder in Windows Explorer
+      await Process.run('explorer', [installPath]);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to open folder: $e'),
+            backgroundColor: Theme.of(context).colorScheme.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _handleUninstall() async {
+    // Show confirmation dialog
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Uninstall Game'),
+        content: Text('Are you sure you want to uninstall ${widget.game.name}?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+            child: const Text('Uninstall'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      // Get install path
+      final savedPath = await _storageService.getGameInstallPath(widget.game.id);
+      final installPath = savedPath ?? widget.game.installPath;
+
+      if (installPath != null) {
+        // Check if it's a file or directory
+        final fileEntity = FileSystemEntity.typeSync(installPath);
+
+        if (fileEntity == FileSystemEntityType.directory) {
+          final directory = Directory(installPath);
+          if (await directory.exists()) {
+            await directory.delete(recursive: true);
+          }
+        } else if (fileEntity == FileSystemEntityType.file) {
+          // If it's a file, delete its parent directory
+          final file = File(installPath);
+          if (await file.exists()) {
+            final parentDir = file.parent;
+            if (await parentDir.exists()) {
+              await parentDir.delete(recursive: true);
+            }
+          }
+        }
+
+        // Remove saved install path
+        await _storageService.removeGameInstallPath(widget.game.id);
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('${widget.game.name} uninstalled successfully'),
+              backgroundColor: Colors.green,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+
+          // Re-check installation status
+          await _checkInstallation();
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to uninstall: $e'),
+            backgroundColor: Theme.of(context).colorScheme.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
   }
 }
 

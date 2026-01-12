@@ -14,10 +14,7 @@ class ApiGameDataSource {
   ApiGameDataSource({required this.baseUrl, http.Client? client})
     : client = client ?? http.Client(),
       _authService = AuthService(client: client),
-      _webSocketService = ReverbWebSocketService(
-        baseUrl: baseUrl,
-        client: client,
-      ) {
+      _webSocketService = ReverbWebSocketService(baseUrl: baseUrl, client: client) {
     // Connect to WebSocket when datasource is created
     _initializeWebSocket();
   }
@@ -83,9 +80,7 @@ class ApiGameDataSource {
     }
 
     if (response.statusCode != 200) {
-      throw Exception(
-        'Failed to fetch games: ${response.statusCode} ${response.reasonPhrase}',
-      );
+      throw Exception('Failed to fetch games: ${response.statusCode} ${response.reasonPhrase}');
     }
 
     final jsonData = json.decode(response.body) as Map<String, dynamic>;
@@ -112,7 +107,7 @@ class ApiGameDataSource {
   Game _gameFromJson(Map<String, dynamic> json) {
     return Game(
       id: json['id']?.toString() ?? '',
-      gameID: json['gameID']?.toString(),
+      gameID: json['game_id']?.toString(),
       name: json['name']?.toString() ?? 'Unnamed Game',
       description: json['description']?.toString(),
       icon: _buildImageUrl(json['icon']?.toString()),
@@ -131,9 +126,7 @@ class ApiGameDataSource {
       playScript: json['play']?.toString(),
       needKeys: json['needKeys'] as bool? ?? false,
       executable: json['executable']?.toString(),
-      executables: (json['executables'] as List<dynamic>?)
-          ?.map((e) => e.toString())
-          .toList(),
+      executables: (json['executables'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
       status: json['status']?.toString(),
     );
   }

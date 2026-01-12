@@ -70,7 +70,8 @@ class GameRepositoryImpl implements GameRepository {
     if (_cachedGames != null) {
       try {
         game = _cachedGames!.firstWhere((g) => g.id == id || g.gameID == id);
-        return game;
+        // Load install path from storage even when returning from cache
+        return await _storageService.loadGameWithInstallPath(game);
       } catch (_) {
         // Game not found in cache
       }

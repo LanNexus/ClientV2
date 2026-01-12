@@ -28,6 +28,10 @@ class GameLauncherService {
       throw Exception('executable is required for run command');
     }
 
+    if (workingDir == null || workingDir.isEmpty) {
+      throw Exception('workingDir is required for run command');
+    }
+
     print('Launching executable: $executable');
     print('Working directory: $workingDir');
 

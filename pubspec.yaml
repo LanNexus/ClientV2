@@ -50,6 +50,7 @@ dependencies:
   animations: ^2.0.11
   pusher_reverb_flutter: ^0.0.3
   msix: ^3.16.12
+  url_launcher: ^6.3.2
 
 dev_dependencies:
   flutter_test:
