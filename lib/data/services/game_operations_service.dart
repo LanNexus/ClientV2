@@ -1,46 +1,98 @@
+import 'dart:io';
 import '../../domain/entities/game.dart';
 import '../services/js_script_executor_service.dart';
+import '../services/archive_download_service.dart';
 
 /// Service for managing game lifecycle operations (install, uninstall, play)
 class GameOperationsService {
   final JsScriptExecutorService _scriptExecutor;
+  final ArchiveDownloadService _archiveDownloader;
 
-  GameOperationsService(this._scriptExecutor);
+  GameOperationsService(this._scriptExecutor, [ArchiveDownloadService? archiveDownloader])
+    : _archiveDownloader = archiveDownloader ?? ArchiveDownloadService();
 
   /// Install a game using its install script
-  Future<GameOperationResult> installGame(Game game, String installDirectory) async {
-    if (game.installScript == null || game.installScript!.isEmpty) {
-      return GameOperationResult(success: false, message: 'No install script available for ${game.name}');
+  /// For archive type games, downloads and extracts the archive first
+  /// For Steam games, this is a no-op (games are handled via Steam protocol)
+  Future<GameOperationResult> installGame(
+    Game game,
+    String installDirectory, {
+    void Function(int, int)? onDownloadProgress,
+    void Function(String)? onStatusUpdate,
+  }) async {
+    // Handle Steam games differently
+    if (game.type == 'steam') {
+      return GameOperationResult(success: true, message: 'Steam games are managed through Steam. Use Play to launch.');
     }
 
-    try {
-      // For archive type games, we need to download and extract first
-      if (game.type == 'archive' && game.archives != null) {
-        // TODO: Download archive from game.archives URL
-        // TODO: Extract to installDirectory
-      }
+    // For archive type games, download and extract first
+    if (game.type == 'Custom' && game.archives != null && game.archives!.isNotEmpty) {
+      try {
+        onStatusUpdate?.call('Connecting to server...');
 
-      final result = await _scriptExecutor.executeInstallScript(
-        game.installScript!,
-        workingDirectory: installDirectory,
-      );
+        // Download and extract the archive
+        final extractPath = await _archiveDownloader.downloadAndExtract(
+          game.archives!,
+          installDirectory,
+          game.name,
+          onDownloadProgress: onDownloadProgress,
+          onStatusUpdate: onStatusUpdate,
+        );
 
-      if (result.exitCode == 0) {
+        // Execute custom install script if provided
+        if (game.installScript != null && game.installScript!.isNotEmpty) {
+          onStatusUpdate?.call('Running install script...');
+
+          final context = {
+            'id': game.id,
+            'name': game.name,
+            'installPath': extractPath,
+            'executable': game.executable ?? '',
+            'type': game.type ?? '',
+          };
+
+          _scriptExecutor.executeScriptWithContext(game.installScript!, context);
+        }
+
         return GameOperationResult(
           success: true,
           message: 'Successfully installed ${game.name}',
-          output: result.stdout.toString(),
+          installPath: extractPath,
         );
-      } else {
-        return GameOperationResult(
-          success: false,
-          message: 'Failed to install ${game.name}',
-          output: result.stderr.toString(),
-        );
+      } catch (e) {
+        return GameOperationResult(success: false, message: 'Error installing ${game.name}: $e');
       }
-    } catch (e) {
-      return GameOperationResult(success: false, message: 'Error installing ${game.name}: $e');
     }
+
+    // For games with install scripts but no archives
+    if (game.installScript != null && game.installScript!.isNotEmpty) {
+      try {
+        final context = {
+          'id': game.id,
+          'name': game.name,
+          'installPath': installDirectory,
+          'executable': game.executable ?? '',
+          'type': game.type ?? '',
+        };
+
+        _scriptExecutor.executeScriptWithContext(game.installScript!, context);
+
+        return GameOperationResult(
+          success: true,
+          message: 'Successfully installed ${game.name}',
+          installPath: installDirectory,
+        );
+      } catch (e) {
+        return GameOperationResult(success: false, message: 'Error installing ${game.name}: $e');
+      }
+    }
+
+    // No installation method available
+    return GameOperationResult(
+      success: false,
+      message:
+          'No installation method available for ${game.name}. Game must have either archives or an install script.',
+    );
   }
 
   /// Uninstall a game using its uninstall script
@@ -50,39 +102,71 @@ class GameOperationsService {
     }
 
     try {
-      final result = await _scriptExecutor.executeUninstallScript(
-        game.uninstallScript!,
-        workingDirectory: installDirectory,
-      );
+      final context = {
+        'id': game.id,
+        'name': game.name,
+        'installPath': installDirectory,
+        'executable': game.executable ?? '',
+        'type': game.type ?? '',
+      };
 
-      if (result.exitCode == 0) {
-        return GameOperationResult(
-          success: true,
-          message: 'Successfully uninstalled ${game.name}',
-          output: result.stdout.toString(),
-        );
-      } else {
-        return GameOperationResult(
-          success: false,
-          message: 'Failed to uninstall ${game.name}',
-          output: result.stderr.toString(),
-        );
-      }
+      _scriptExecutor.executeScriptWithContext(game.uninstallScript!, context);
+
+      return GameOperationResult(success: true, message: 'Successfully uninstalled ${game.name}');
     } catch (e) {
       return GameOperationResult(success: false, message: 'Error uninstalling ${game.name}: $e');
     }
   }
 
   /// Launch a game using its play script
-  Future<GameOperationResult> playGame(Game game, String installDirectory) async {
+  /// For Steam games, uses the steam:// protocol with the game ID
+  Future<GameOperationResult> playGame(Game game, String? installDirectory) async {
+    // Handle Steam games via Steam protocol
+    if (game.type == 'steam') {
+      if (game.gameID == null || game.gameID!.isEmpty) {
+        return GameOperationResult(success: false, message: 'No Steam game ID available for ${game.name}');
+      }
+
+      try {
+        // Use Steam URL protocol: steam://rungameid/<gameID>
+        final steamUrl = 'steam://rungameid/${game.gameID}';
+
+        // Launch Steam URL based on platform
+        if (Platform.isWindows) {
+          await Process.start('cmd', ['/c', 'start', steamUrl], runInShell: true);
+        } else if (Platform.isLinux) {
+          await Process.start('xdg-open', [steamUrl]);
+        } else if (Platform.isMacOS) {
+          await Process.start('open', [steamUrl]);
+        }
+
+        return GameOperationResult(success: true, message: 'Launched ${game.name} via Steam');
+      } catch (e) {
+        return GameOperationResult(success: false, message: 'Error launching Steam game ${game.name}: $e');
+      }
+    }
+
+    // For non-Steam games, use the play script
     if (game.playScript == null || game.playScript!.isEmpty) {
       return GameOperationResult(success: false, message: 'No play script available for ${game.name}');
     }
 
-    try {
-      final process = await _scriptExecutor.executePlayScript(game.playScript!, workingDirectory: installDirectory);
+    if (installDirectory == null || installDirectory.isEmpty) {
+      return GameOperationResult(success: false, message: 'No install directory specified for ${game.name}');
+    }
 
-      return GameOperationResult(success: true, message: 'Successfully launched ${game.name}', processId: process.pid);
+    try {
+      final context = {
+        'id': game.id,
+        'name': game.name,
+        'installPath': installDirectory,
+        'executable': game.executable ?? '',
+        'type': game.type ?? '',
+      };
+
+      _scriptExecutor.executeScriptWithContext(game.playScript!, context);
+
+      return GameOperationResult(success: true, message: 'Successfully launched ${game.name}');
     } catch (e) {
       return GameOperationResult(success: false, message: 'Error launching ${game.name}: $e');
     }
@@ -112,6 +196,7 @@ class GameOperationResult {
   final String message;
   final String? output;
   final int? processId;
+  final String? installPath;
 
-  GameOperationResult({required this.success, required this.message, this.output, this.processId});
+  GameOperationResult({required this.success, required this.message, this.output, this.processId, this.installPath});
 }

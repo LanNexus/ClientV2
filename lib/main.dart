@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,8 @@ import 'data/datasources/api_game_datasource.dart';
 import 'data/repositories/game_repository_impl.dart';
 import 'data/services/game_storage_service.dart';
 import 'data/services/app_settings_service.dart';
+import 'data/services/js_script_executor_service.dart';
+import 'data/services/game_launcher_service.dart';
 import 'presentation/bloc/game/game_bloc.dart';
 import 'presentation/bloc/game/game_event.dart';
 import 'presentation/pages/server_discovery_page.dart';
@@ -22,6 +25,14 @@ void main() async {
 
   // Initialize window manager
   await windowManager.ensureInitialized();
+
+  // Check for single instance - if another instance exists, focus it and exit
+  final isSingleInstance = await _checkSingleInstance();
+  if (!isSingleInstance) {
+    // Another instance is running, signal it to show and exit this one
+    await _signalExistingInstance();
+    exit(0);
+  }
 
   // Configure window
   WindowOptions windowOptions = const WindowOptions(
@@ -44,6 +55,75 @@ void main() async {
   runApp(const MyApp());
 }
 
+/// Check if another instance is already running using a lock file
+Future<bool> _checkSingleInstance() async {
+  try {
+    final lockFile = File(path.join(Platform.environment['TEMP'] ?? '/tmp', 'lan_nexus.lock'));
+
+    // Try to create lock file exclusively
+    if (await lockFile.exists()) {
+      // Check if the process in the lock file is still running
+      final pidStr = await lockFile.readAsString();
+      final pid = int.tryParse(pidStr.trim());
+
+      if (pid != null && await _isProcessRunning(pid)) {
+        return false; // Another instance is running
+      }
+
+      // Lock file exists but process is dead, clean it up
+      await lockFile.delete();
+    }
+
+    // Write our PID to the lock file
+    await lockFile.writeAsString(pid.toString());
+    return true; // We are the first instance
+  } catch (e) {
+    print('Error checking single instance: $e');
+    return true; // Assume single instance on error
+  }
+}
+
+/// Check if a process with the given PID is running
+Future<bool> _isProcessRunning(int processId) async {
+  try {
+    if (Platform.isWindows) {
+      final result = await Process.run('tasklist', ['/FI', 'PID eq $processId', '/NH'], runInShell: false);
+      return result.exitCode == 0 &&
+          !result.stdout.toString().contains('No tasks') &&
+          result.stdout.toString().contains(processId.toString());
+    } else {
+      final result = await Process.run('ps', ['-p', processId.toString()]);
+      return result.exitCode == 0;
+    }
+  } catch (e) {
+    return false;
+  }
+}
+
+/// Signal the existing instance to show and focus itself
+Future<void> _signalExistingInstance() async {
+  try {
+    final signalFile = File(path.join(Platform.environment['TEMP'] ?? '/tmp', 'lan_nexus.show'));
+    await signalFile.writeAsString(DateTime.now().millisecondsSinceEpoch.toString());
+  } catch (e) {
+    print('Error signaling existing instance: $e');
+  }
+}
+
+/// Check if there's a signal to show the window
+Future<bool> _checkShowSignal() async {
+  try {
+    final signalFile = File(path.join(Platform.environment['TEMP'] ?? '/tmp', 'lan_nexus.show'));
+    if (await signalFile.exists()) {
+      await signalFile.delete();
+      return true;
+    }
+  } catch (e) {
+    // Ignore errors
+  }
+  return false;
+}
+
 class MyApp extends StatefulWidget {
   const MyApp({super.key});
 
@@ -54,6 +134,7 @@ class MyApp extends StatefulWidget {
 class _MyAppState extends State<MyApp> with WindowListener, TrayListener, WidgetsBindingObserver {
   final AppSettingsService _settingsService = AppSettingsService();
   static const platform = MethodChannel('com.lannexus.app/titlebar');
+  Timer? _signalCheckTimer;
 
   @override
   void initState() {
@@ -62,9 +143,20 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
     trayManager.addListener(this);
     WidgetsBinding.instance.addObserver(this);
     _initSystemTray();
+    _startSignalChecking();
     // Delay to ensure window is ready
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _updateTitleBarColor();
+    });
+  }
+
+  /// Start periodic checking for show signals from other instances
+  void _startSignalChecking() {
+    _signalCheckTimer = Timer.periodic(const Duration(milliseconds: 500), (_) async {
+      if (await _checkShowSignal()) {
+        await windowManager.show();
+        await windowManager.focus();
+      }
     });
   }
 
@@ -108,6 +200,7 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
 
   @override
   void dispose() {
+    _signalCheckTimer?.cancel();
     windowManager.removeListener(this);
     trayManager.removeListener(this);
     WidgetsBinding.instance.removeObserver(this);
@@ -179,6 +272,10 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
         final dataSource = GameDataSource();
         final storageService = GameStorageService();
 
+        // Initialize JS executor and launcher service
+        final jsExecutor = JsScriptExecutorService();
+        final launcherService = GameLauncherService(jsExecutor);
+
         // Create API datasource if a server is selected
         ApiGameDataSource? apiDataSource;
         if (SelectedServer.server != null) {
@@ -194,7 +291,7 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
         }
 
         final repository = GameRepositoryImpl(dataSource, storageService, apiDataSource: apiDataSource);
-        final bloc = GameBloc(repository)..add(LoadGames(context: context));
+        final bloc = GameBloc(repository, launcherService: launcherService)..add(LoadGames(context: context));
 
         // Listen to WebSocket updates if API datasource is available
         if (apiDataSource != null) {

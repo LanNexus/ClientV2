@@ -68,7 +68,11 @@ class AuthService {
       final response = await client.post(
         uri,
         headers: {'Content-Type': 'application/json'},
-        body: json.encode({'machine_id': machineId, 'device_name': deviceName, 'name': userName}),
+        body: json.encode({
+          'machine_id': machineId,
+          'device_name': deviceName,
+          'name': userName,
+        }),
       );
 
       if (response.statusCode == 200 || response.statusCode == 201) {
@@ -84,7 +88,9 @@ class AuthService {
         }
       }
 
-      print('Machine login failed: ${response.statusCode} ${response.reasonPhrase}');
+      print(
+        'Machine login failed: ${response.statusCode} ${response.reasonPhrase}',
+      );
       return null;
     } catch (e) {
       print('Error during machine login: $e');

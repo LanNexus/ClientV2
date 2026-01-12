@@ -3,7 +3,11 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_html/flutter_html.dart';
 import '../../domain/entities/game.dart';
+import '../../data/services/game_storage_service.dart';
 import '../providers/install_directories_provider.dart';
+import '../providers/game_operations_provider.dart';
+import '../widgets/install_location_picker_dialog.dart';
+import '../widgets/install_progress_dialog.dart';
 
 class GameDetailPage extends StatefulWidget {
   final Game game;
@@ -18,6 +22,8 @@ class GameDetailPage extends StatefulWidget {
 
 class _GameDetailPageState extends State<GameDetailPage> {
   late InstallDirectoriesProvider _provider;
+  late GameOperationsProvider _opsProvider;
+  late GameStorageService _storageService;
   bool _isInstalled = false;
   final ScrollController _scrollController = ScrollController();
   double _scrollOffset = 0.0;
@@ -30,9 +36,23 @@ class _GameDetailPageState extends State<GameDetailPage> {
   void initState() {
     super.initState();
     _provider = InstallDirectoriesProvider();
-    _checkInstallation();
+    _opsProvider = GameOperationsProvider.create();
+    _storageService = GameStorageService();
+    _initializeProvider();
     _scrollController.addListener(_onScroll);
     _initializeLogoImage();
+  }
+
+  Future<void> _initializeProvider() async {
+    try {
+      await _provider.initialize();
+      if (mounted) {
+        await _checkInstallation();
+      }
+    } catch (e) {
+      debugPrint('Error initializing provider: $e');
+      // Provider initialization failed, but page can still function
+    }
   }
 
   void _initializeLogoImage() {
@@ -56,10 +76,12 @@ class _GameDetailPageState extends State<GameDetailPage> {
   }
 
   @override
+  @override
   void dispose() {
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _provider.dispose();
+    _opsProvider.dispose();
     super.dispose();
   }
 
@@ -97,19 +119,69 @@ class _GameDetailPageState extends State<GameDetailPage> {
     }
   }
 
-  void _checkInstallation() {
-    setState(() {
-      _isInstalled = _provider.isGameInstalled(widget.game.installPath);
-    });
+  Future<void> _checkInstallation() async {
+    // Check if game has an install path saved in storage
+    final savedPath = await _storageService.getGameInstallPath(widget.game.id);
+    final pathToCheck = savedPath ?? widget.game.installPath;
+
+    if (mounted) {
+      setState(() {
+        _isInstalled = _provider.isGameInstalled(pathToCheck);
+      });
+    }
   }
 
-  void _handleInstall() {
+  Future<void> _handleInstall() async {
     if (widget.onInstall != null) {
       widget.onInstall!();
-    } else {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Installing ${widget.game.name}...'), behavior: SnackBarBehavior.floating));
+      return;
+    }
+
+    // Step 1: Ask user to select install location
+    final selectedPath = await InstallLocationPickerDialog.show(context, _provider, widget.game.name);
+
+    if (selectedPath == null || !mounted) {
+      return; // User cancelled
+    }
+
+    // Step 2: Show progress dialog and start installation
+    final progressController = StreamController<InstallProgress>.broadcast();
+
+    // Start the installation in the background
+    final installFuture = _opsProvider.installGameWithProgress(widget.game, selectedPath, progressController);
+
+    // Show progress dialog
+    final success = await InstallProgressDialog.show(context, widget.game.name, progressController.stream);
+
+    // Wait for installation to complete
+    final result = await installFuture;
+
+    if (mounted) {
+      if (result.success) {
+        // Save install path to persistent storage
+        if (result.installPath != null) {
+          await _storageService.saveGameInstallPath(widget.game.id, result.installPath!);
+        }
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${widget.game.name} installed successfully!'),
+            backgroundColor: Colors.green,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+
+        // Re-check installation status
+        await _checkInstallation();
+      } else if (success == false) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to install ${widget.game.name}'),
+            backgroundColor: Colors.red,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     }
   }
 
@@ -171,11 +243,7 @@ class _GameDetailPageState extends State<GameDetailPage> {
     return FutureBuilder<ImageInfo>(
       future: _logoImageInfoFuture,
       builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const SizedBox(width: 200, height: 60, child: Center(child: CircularProgressIndicator()));
-        }
-
-        if (snapshot.hasError || !snapshot.hasData) {
+        if (snapshot.hasError) {
           return Text(
             widget.game.name,
             style: Theme.of(context).textTheme.headlineLarge?.copyWith(
@@ -185,25 +253,22 @@ class _GameDetailPageState extends State<GameDetailPage> {
           );
         }
 
-        final imageInfo = snapshot.data!;
-        final width = imageInfo.image.width.toDouble();
-        final height = imageInfo.image.height.toDouble();
-        final aspectRatio = width / height;
+        // Get aspect ratio if available, otherwise use default
+        double aspectRatio = 2.0; // Default wide logo
+        if (snapshot.hasData) {
+          final imageInfo = snapshot.data!;
+          final width = imageInfo.image.width.toDouble();
+          final height = imageInfo.image.height.toDouble();
+          aspectRatio = width / height;
+        }
 
+        // Build the image widget - it will display immediately if precached
         Widget imageWidget;
         if (isNetwork) {
           imageWidget = Image.network(
             logoPath,
             fit: BoxFit.contain,
-            frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-              if (wasSynchronouslyLoaded) return child;
-              return AnimatedOpacity(
-                opacity: frame == null ? 0 : 1,
-                duration: const Duration(milliseconds: 300),
-                curve: Curves.easeOut,
-                child: child,
-              );
-            },
+            gaplessPlayback: true, // Smooth transition when image loads
             errorBuilder: (context, error, stackTrace) {
               return Text(
                 widget.game.name,
@@ -215,7 +280,7 @@ class _GameDetailPageState extends State<GameDetailPage> {
             },
           );
         } else {
-          imageWidget = Image.asset(logoPath, fit: BoxFit.contain);
+          imageWidget = Image.asset(logoPath, fit: BoxFit.contain, gaplessPlayback: true);
         }
 
         // If wider than tall, constrain by width
@@ -380,31 +445,28 @@ class _GameDetailPageState extends State<GameDetailPage> {
               background: Stack(
                 fit: StackFit.expand,
                 children: [
-                  // Hero background image
-                  Hero(
-                    tag: 'game-image-${widget.game.id}',
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [colorScheme.primaryContainer, colorScheme.surfaceContainerHighest],
-                        ),
+                  // Background image
+                  Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [colorScheme.primaryContainer, colorScheme.surfaceContainerHighest],
                       ),
-                      child: widget.game.heroImage != null
-                          ? _buildImage(widget.game.heroImage!)
-                          : widget.game.headerImage != null
-                          ? _buildImage(widget.game.headerImage!)
-                          : widget.game.imagePath != null
-                          ? _buildImage(widget.game.imagePath!)
-                          : Center(
-                              child: Icon(
-                                Icons.sports_esports_rounded,
-                                size: 120,
-                                color: colorScheme.onPrimaryContainer.withOpacity(0.2),
-                              ),
-                            ),
                     ),
+                    child: widget.game.heroImage != null
+                        ? _buildImage(widget.game.heroImage!)
+                        : widget.game.headerImage != null
+                        ? _buildImage(widget.game.headerImage!)
+                        : widget.game.imagePath != null
+                        ? _buildImage(widget.game.imagePath!)
+                        : Center(
+                            child: Icon(
+                              Icons.sports_esports_rounded,
+                              size: 120,
+                              color: colorScheme.onPrimaryContainer.withOpacity(0.2),
+                            ),
+                          ),
                   ),
                   // Gradient fade at bottom
                   Positioned(

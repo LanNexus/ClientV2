@@ -39,6 +39,7 @@ dependencies:
   equatable: ^2.0.8
   path: ^1.9.0
   http: ^1.2.0
+  archive: ^4.0.0
   flutter_js: ^0.8.1
   path_provider: ^2.1.4
   file_picker: ^8.1.6
@@ -48,6 +49,7 @@ dependencies:
   flutter_html: ^3.0.0-beta.2
   animations: ^2.0.11
   pusher_reverb_flutter: ^0.0.3
+  msix: ^3.16.12
 
 dev_dependencies:
   flutter_test:
@@ -70,7 +72,7 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
-
+  
   # To add assets to your application, add an assets section, like this:
   assets:
     - assets/logo.png
@@ -101,3 +103,10 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+msix_config:
+  display_name: LAN Nexus
+  publisher_display_name: LAN Nexus
+  identity_name: online.lan-nexus
+  msix_version: 1.0.0.0
+  logo_path: assets/icons/icon.png

@@ -41,7 +41,8 @@ class ReverbWebSocketService {
   final http.Client client;
   bool _isInitialized = false;
 
-  ReverbWebSocketService({required this.baseUrl, http.Client? client}) : client = client ?? http.Client() {
+  ReverbWebSocketService({required this.baseUrl, http.Client? client})
+    : client = client ?? http.Client() {
     _gameUpdateController = StreamController<Game>.broadcast();
     _gameDeletionController = StreamController<String>.broadcast();
   }
@@ -58,11 +59,16 @@ class ReverbWebSocketService {
       final uri = Uri.parse('$baseUrl/api/server/reverb');
       print('Fetching Reverb config from: $uri');
 
-      final response = await client.get(uri, headers: {'Accept': 'application/json'});
+      final response = await client.get(
+        uri,
+        headers: {'Accept': 'application/json'},
+      );
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body) as Map<String, dynamic>;
-        print('Reverb config received: ${data['app_key']} at ${data['host']}:${data['port']}');
+        print(
+          'Reverb config received: ${data['app_key']} at ${data['host']}:${data['port']}',
+        );
         return ReverbConfig.fromJson(data);
       } else {
         print('Failed to fetch Reverb config: ${response.statusCode}');
@@ -126,7 +132,8 @@ class ReverbWebSocketService {
       _gamesChannel = _client!.subscribeToChannel(channelName);
       _gamesChannel!.stream.listen((event) {
         print('Received event: ${event.eventName} with data: ${event.data}');
-        if (event.eventName == 'games.created' || event.eventName == 'games.updated') {
+        if (event.eventName == 'games.created' ||
+            event.eventName == 'games.updated') {
           print('Received event: ${event.eventName} with data: ${event.data}');
         }
 
@@ -219,7 +226,10 @@ class ReverbWebSocketService {
       headerImage: json['headerImage']?.toString(),
       imageCard: json['imageCard']?.toString(),
       heroImage: json['heroImage']?.toString(),
-      imagePath: json['headerImage']?.toString() ?? json['imageCard']?.toString() ?? json['heroImage']?.toString(),
+      imagePath:
+          json['headerImage']?.toString() ??
+          json['imageCard']?.toString() ??
+          json['heroImage']?.toString(),
       archives: json['archives']?.toString(),
       type: json['type']?.toString(),
       installScript: json['install']?.toString(),
@@ -227,7 +237,9 @@ class ReverbWebSocketService {
       playScript: json['play']?.toString(),
       needKeys: json['needKeys'] as bool? ?? false,
       executable: json['executable']?.toString(),
-      executables: (json['executables'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
+      executables: (json['executables'] as List<dynamic>?)
+          ?.map((e) => e.toString())
+          .toList(),
       status: json['status']?.toString(),
     );
   }

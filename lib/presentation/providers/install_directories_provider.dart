@@ -11,17 +11,22 @@ class InstallDirectory {
   InstallDirectory({required this.path, required this.isDefault});
 
   InstallDirectory copyWith({String? path, bool? isDefault}) {
-    return InstallDirectory(path: path ?? this.path, isDefault: isDefault ?? this.isDefault);
+    return InstallDirectory(
+      path: path ?? this.path,
+      isDefault: isDefault ?? this.isDefault,
+    );
   }
 }
 
 class InstallDirectoriesProvider {
-  final StreamController<List<InstallDirectory>> _controller = StreamController<List<InstallDirectory>>.broadcast();
+  final StreamController<List<InstallDirectory>> _controller =
+      StreamController<List<InstallDirectory>>.broadcast();
   List<InstallDirectory> _directories = [];
   LocalStorageDataSource? _storage;
 
   Stream<List<InstallDirectory>> get directories => _controller.stream;
-  List<InstallDirectory> get currentDirectories => List.unmodifiable(_directories);
+  List<InstallDirectory> get currentDirectories =>
+      List.unmodifiable(_directories);
 
   Future<void> initialize() async {
     // Initialize storage
@@ -46,7 +51,9 @@ class InstallDirectoriesProvider {
     final savedDirs = await _storage!.getInstallDirectories();
     final defaultDir = await _storage!.getDefaultInstallDirectory();
 
-    _directories = savedDirs.map((dir) => InstallDirectory(path: dir, isDefault: dir == defaultDir)).toList();
+    _directories = savedDirs
+        .map((dir) => InstallDirectory(path: dir, isDefault: dir == defaultDir))
+        .toList();
 
     if (_directories.isNotEmpty) {
       _controller.add(_directories);
@@ -59,7 +66,10 @@ class InstallDirectoriesProvider {
     final dirPaths = _directories.map((dir) => dir.path).toList();
     await _storage!.saveInstallDirectories(dirPaths);
 
-    final defaultDir = _directories.firstWhere((dir) => dir.isDefault, orElse: () => _directories.first);
+    final defaultDir = _directories.firstWhere(
+      (dir) => dir.isDefault,
+      orElse: () => _directories.first,
+    );
     await _storage!.saveDefaultInstallDirectory(defaultDir.path);
   }
 
@@ -97,7 +107,9 @@ class InstallDirectoriesProvider {
     // If this is the first directory, make it default
     bool isDefault = _directories.isEmpty;
 
-    _directories.add(InstallDirectory(path: directoryPath, isDefault: isDefault));
+    _directories.add(
+      InstallDirectory(path: directoryPath, isDefault: isDefault),
+    );
     _saveDirectories();
     _controller.add(_directories);
   }
@@ -132,6 +144,13 @@ class InstallDirectoriesProvider {
       return false;
     }
 
+    // Check if it's a directory or file
+    final directory = Directory(installPath);
+    if (directory.existsSync()) {
+      return true;
+    }
+
+    // Fallback to checking as a file (for legacy data)
     final file = File(installPath);
     return file.existsSync();
   }

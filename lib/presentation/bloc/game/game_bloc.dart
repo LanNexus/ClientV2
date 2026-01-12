@@ -2,13 +2,15 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter/material.dart';
 import '../../../domain/entities/game.dart';
 import '../../../domain/repositories/game_repository.dart';
+import '../../../data/services/game_launcher_service.dart';
 import 'game_event.dart';
 import 'game_state.dart';
 
 class GameBloc extends Bloc<GameEvent, GameState> {
   final GameRepository repository;
+  final GameLauncherService? launcherService;
 
-  GameBloc(this.repository) : super(const GameInitial()) {
+  GameBloc(this.repository, {this.launcherService}) : super(const GameInitial()) {
     on<LoadGames>(_onLoadGames);
     on<LaunchGame>(_onLaunchGame);
     on<AddGame>(_onAddGame);
@@ -21,8 +23,8 @@ class GameBloc extends Bloc<GameEvent, GameState> {
   List<Game> _sortGames(List<Game> games) {
     final sortedGames = List<Game>.from(games);
     sortedGames.sort((a, b) {
-      final nameA = (a.name ?? '').toLowerCase();
-      final nameB = (b.name ?? '').toLowerCase();
+      final nameA = a.name.toLowerCase();
+      final nameB = b.name.toLowerCase();
       return nameA.compareTo(nameB);
     });
     return sortedGames;
@@ -97,12 +99,51 @@ class GameBloc extends Bloc<GameEvent, GameState> {
 
   Future<void> _onLaunchGame(LaunchGame event, Emitter<GameState> emit) async {
     try {
+      // Get the game from current state (use cached data for faster launch)
+      Game? game;
+      if (state is GameLoaded) {
+        final currentGames = (state as GameLoaded).games;
+        try {
+          game = currentGames.firstWhere((g) => g.id == event.gameId || g.gameID == event.gameId);
+        } catch (_) {
+          // Game not found in current state
+        }
+      }
+
+      // Fallback to repository if not in state
+      if (game == null) {
+        game = await repository.getGameById(event.gameId, fetchFromApi: false);
+      }
+
+      if (game == null) {
+        throw Exception('Game not found: ${event.gameId}');
+      }
+
+      // Launch the game using the launcher service if available
+      if (launcherService != null) {
+        await launcherService!.launchGame(game);
+      } else {
+        print('Warning: No launcher service available, cannot launch game');
+      }
+
+      // Update last played
       await repository.updateLastPlayed(event.gameId);
-      final games = await repository.getGames();
-      final sortedGames = _sortGames(games);
-      emit(GameLoaded(sortedGames));
+
+      // Reload games from state, only updating lastPlayed locally
+      if (state is GameLoaded) {
+        final currentGames = (state as GameLoaded).games;
+        final updatedGames = currentGames.map((g) {
+          if (g.id == event.gameId || g.gameID == event.gameId) {
+            return g.copyWith(lastPlayed: DateTime.now());
+          }
+          return g;
+        }).toList();
+        final sortedGames = _sortGames(updatedGames);
+        emit(GameLoaded(sortedGames));
+      }
     } catch (e) {
-      emit(GameError(e.toString()));
+      print('Error launching game: $e');
+      emit(GameError('Failed to launch game: $e'));
     }
   }
 

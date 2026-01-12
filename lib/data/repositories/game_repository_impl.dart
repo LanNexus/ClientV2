@@ -9,48 +9,74 @@ class GameRepositoryImpl implements GameRepository {
   final GameStorageService _storageService;
   final ApiGameDataSource? _apiDataSource;
 
+  // Cache for last successful API response
+  List<Game>? _cachedGames;
+
   GameRepositoryImpl(this._dataSource, this._storageService, {ApiGameDataSource? apiDataSource})
     : _apiDataSource = apiDataSource;
 
   @override
-  Future<List<Game>> getGames() async {
-    // Try to fetch from API first, fall back to local datasource
+  Future<List<Game>> getGames({bool fetchFromApi = true}) async {
+    // Try to fetch from API first
     try {
-      if (_apiDataSource != null) {
+      if (_apiDataSource != null && fetchFromApi) {
         print('=== Attempting to fetch games from API ===');
         final games = await _apiDataSource.fetchGames();
         print('=== Successfully fetched ${games.length} games from API ===');
-        return await _storageService.loadGamesWithInstallPaths(games);
-      } else {
-        print('=== No API datasource configured, using local dummy data ===');
+        final gamesWithPaths = await _storageService.loadGamesWithInstallPaths(games);
+        // Cache the successful response
+        _cachedGames = gamesWithPaths;
+        return gamesWithPaths;
       }
     } catch (e, stackTrace) {
-      print('=== Failed to fetch games from API, using local data ===');
+      print('=== Failed to fetch games from API ===');
       print('Error: $e');
-      print('StackTrace: $stackTrace');
+
+      // If we have cached games, return those
+      if (_cachedGames != null && _cachedGames!.isNotEmpty) {
+        print('=== Using cached games from previous successful API call ===');
+        return _cachedGames!;
+      }
+
+      // No cached games available - throw error to show to user
+      print('=== No cached games available ===');
+      throw Exception('Unable to reach server. Please check your internet connection.');
     }
 
-    // Fallback to local datasource
-    print('=== Using local dummy data ===');
-    final games = await _dataSource.getGames();
-    return await _storageService.loadGamesWithInstallPaths(games);
+    // If fetchFromApi is false, return cached games or throw error
+    if (_cachedGames != null && _cachedGames!.isNotEmpty) {
+      return _cachedGames!;
+    }
+
+    throw Exception('No games available. Please connect to the server.');
   }
 
   @override
-  Future<Game?> getGameById(String id) async {
-    // Try to fetch from API first, fall back to local datasource
+  Future<Game?> getGameById(String id, {bool fetchFromApi = true}) async {
+    // Try to fetch from API first
     Game? game;
     try {
-      if (_apiDataSource != null) {
+      if (_apiDataSource != null && fetchFromApi) {
         game = await _apiDataSource.fetchGameById(id);
+        if (game != null) {
+          return await _storageService.loadGameWithInstallPath(game);
+        }
       }
     } catch (e) {
-      print('Failed to fetch game from API, using local data: $e');
+      print('Failed to fetch game from API: $e');
     }
 
-    game ??= await _dataSource.getGameById(id);
-    if (game == null) return null;
-    return await _storageService.loadGameWithInstallPath(game);
+    // Fallback to cached games
+    if (_cachedGames != null) {
+      try {
+        game = _cachedGames!.firstWhere((g) => g.id == id || g.gameID == id);
+        return game;
+      } catch (_) {
+        // Game not found in cache
+      }
+    }
+
+    return null;
   }
 
   @override

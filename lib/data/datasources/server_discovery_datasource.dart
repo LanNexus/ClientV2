@@ -21,7 +21,10 @@ class DiscoveredServer {
     this.isLan = true,
   });
 
-  factory DiscoveredServer.fromJson(Map<String, dynamic> json, String ipAddress) {
+  factory DiscoveredServer.fromJson(
+    Map<String, dynamic> json,
+    String ipAddress,
+  ) {
     return DiscoveredServer(
       protocol: json['protocol'] as String,
       port: json['port'] as int,
@@ -49,12 +52,16 @@ class DiscoveredServer {
 class ServerDiscoveryDataSource {
   final int listenPort;
   final int broadcastPort;
-  final StreamController<DiscoveredServer> _controller = StreamController.broadcast();
+  final StreamController<DiscoveredServer> _controller =
+      StreamController.broadcast();
   UDP? _udp;
   Timer? _pingTimer;
   bool _running = false;
 
-  ServerDiscoveryDataSource({this.listenPort = 50001, this.broadcastPort = 50000});
+  ServerDiscoveryDataSource({
+    this.listenPort = 50001,
+    this.broadcastPort = 50000,
+  });
 
   Stream<DiscoveredServer> get discoveredServers => _controller.stream;
 
@@ -78,7 +85,10 @@ class ServerDiscoveryDataSource {
   }
 
   void _sendPing() {
-    _udp?.send('lanlauncher://get_ip'.codeUnits, Endpoint.broadcast(port: Port(broadcastPort)));
+    _udp?.send(
+      'lanlauncher://get_ip'.codeUnits,
+      Endpoint.broadcast(port: Port(broadcastPort)),
+    );
   }
 
   Future<void> stopDiscovery() async {

@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../domain/entities/game.dart';
 import '../../data/services/js_script_executor_service.dart';
 import '../../data/services/game_operations_service.dart';
+import '../widgets/install_progress_dialog.dart';
 
 /// Provider for game operations (install, uninstall, play)
 /// This can be used in the widget tree to manage game lifecycle
@@ -30,7 +32,80 @@ class GameOperationsProvider extends ChangeNotifier {
   /// Check if a game is currently running
   bool isRunning(String gameId) => _running[gameId] ?? false;
 
-  /// Install a game
+  /// Install a game with progress tracking
+  Future<GameOperationResult> installGameWithProgress(
+    Game game,
+    String installDirectory,
+    StreamController<InstallProgress> progressController,
+  ) async {
+    _installing[game.id] = true;
+    notifyListeners();
+
+    try {
+      progressController.add(
+        InstallProgress(status: 'Starting installation...', downloadProgress: 0.0, isComplete: false),
+      );
+
+      final result = await _operationsService.installGame(
+        game,
+        installDirectory,
+        onDownloadProgress: (bytesReceived, totalBytes) {
+          if (totalBytes > 0) {
+            final progress = bytesReceived / totalBytes;
+            final mbReceived = bytesReceived / (1024 * 1024);
+            final mbTotal = totalBytes / (1024 * 1024);
+
+            progressController.add(
+              InstallProgress(
+                status: 'Downloading: ${mbReceived.toStringAsFixed(1)} MB / ${mbTotal.toStringAsFixed(1)} MB',
+                downloadProgress: progress,
+                isComplete: false,
+              ),
+            );
+          }
+        },
+        onStatusUpdate: (status) {
+          progressController.add(
+            InstallProgress(
+              status: status,
+              downloadProgress: status.contains('Downloading') ? 0.0 : 1.0,
+              isComplete: false,
+            ),
+          );
+        },
+      );
+
+      // Send completion status
+      progressController.add(
+        InstallProgress(
+          status: result.success ? 'Installation complete!' : result.message,
+          downloadProgress: 1.0,
+          isComplete: true,
+          hasError: !result.success,
+        ),
+      );
+
+      return result;
+    } catch (e) {
+      progressController.add(
+        InstallProgress(status: 'Error: $e', downloadProgress: 0.0, isComplete: true, hasError: true),
+      );
+
+      return GameOperationResult(success: false, message: 'Error during installation: $e');
+    } finally {
+      _installing[game.id] = false;
+      notifyListeners();
+
+      // Don't close immediately to allow the dialog to read the final state
+      Future.delayed(const Duration(milliseconds: 500), () {
+        if (!progressController.isClosed) {
+          progressController.close();
+        }
+      });
+    }
+  }
+
+  /// Install a game (without progress tracking)
   Future<GameOperationResult> installGame(Game game, String installDirectory) async {
     _installing[game.id] = true;
     notifyListeners();
@@ -59,15 +134,17 @@ class GameOperationsProvider extends ChangeNotifier {
   }
 
   /// Launch a game
-  Future<GameOperationResult> playGame(Game game, String installDirectory) async {
+  Future<GameOperationResult> playGame(Game game, String? installDirectory) async {
     final result = await _operationsService.playGame(game, installDirectory);
 
     if (result.success) {
       _running[game.id] = true;
       notifyListeners();
 
-      // Start monitoring the game process
-      _monitorGameProcess(game);
+      // Start monitoring the game process (not for Steam games as they're handled by Steam)
+      if (game.type != 'steam') {
+        _monitorGameProcess(game);
+      }
     }
 
     return result;

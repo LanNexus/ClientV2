@@ -6,7 +6,8 @@ class ServerProvider {
   final ServerRepository repository;
   final Duration serverTimeout;
   final Map<String, DiscoveredServer> _servers = {};
-  final StreamController<List<DiscoveredServer>> _serversController = StreamController.broadcast();
+  final StreamController<List<DiscoveredServer>> _serversController =
+      StreamController.broadcast();
   Timer? _cleanupTimer;
   StreamSubscription? _subscription;
 
@@ -21,14 +22,20 @@ class ServerProvider {
     isLan: false,
   );
 
-  ServerProvider(this.repository, {this.serverTimeout = const Duration(seconds: 5)});
+  ServerProvider(
+    this.repository, {
+    this.serverTimeout = const Duration(seconds: 5),
+  });
 
   Stream<List<DiscoveredServer>> get servers => _serversController.stream;
 
   Future<void> start() async {
     await repository.startDiscovery();
     _subscription = repository.discoveredServers.listen(_onServerDiscovered);
-    _cleanupTimer = Timer.periodic(const Duration(seconds: 2), (_) => _cleanupServers());
+    _cleanupTimer = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => _cleanupServers(),
+    );
   }
 
   void _onServerDiscovered(DiscoveredServer server) {
@@ -39,7 +46,9 @@ class ServerProvider {
 
   void _cleanupServers() {
     final now = DateTime.now();
-    _servers.removeWhere((_, server) => now.difference(server.lastSeen) > serverTimeout);
+    _servers.removeWhere(
+      (_, server) => now.difference(server.lastSeen) > serverTimeout,
+    );
     _serversController.add([cloudServer, ..._servers.values.toList()]);
   }
 

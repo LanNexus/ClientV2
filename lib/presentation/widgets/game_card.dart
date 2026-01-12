@@ -105,27 +105,24 @@ class _GameCardState extends State<GameCard> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                // Background image/gradient with Hero animation
-                Hero(
-                  tag: 'game-image-${widget.game.id}',
-                  child: Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [colorScheme.primaryContainer.withOpacity(0.8), colorScheme.surfaceContainerHighest],
-                      ),
+                // Background image/gradient
+                Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [colorScheme.primaryContainer.withOpacity(0.8), colorScheme.surfaceContainerHighest],
                     ),
-                    child: widget.game.imageCard != null
-                        ? _buildImage(widget.game.imageCard!)
-                        : Center(
-                            child: Icon(
-                              Icons.sports_esports_rounded,
-                              size: 56,
-                              color: colorScheme.onPrimaryContainer.withOpacity(0.3),
-                            ),
-                          ),
                   ),
+                  child: widget.game.imageCard != null
+                      ? _buildImage(widget.game.imageCard!)
+                      : Center(
+                          child: Icon(
+                            Icons.sports_esports_rounded,
+                            size: 56,
+                            color: colorScheme.onPrimaryContainer.withOpacity(0.3),
+                          ),
+                        ),
                 ),
                 // Gradient overlay for text readability
                 Positioned(
@@ -180,7 +177,7 @@ class _GameCardState extends State<GameCard> {
                       ),
                     ),
                   ),
-                // Game info at bottom with Hero animation on title
+                // Game info at bottom
                 if (widget.game.imageCard == null)
                   Positioned(
                     left: 12,
@@ -190,20 +187,14 @@ class _GameCardState extends State<GameCard> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Hero(
-                          tag: 'game-title-${widget.game.id}',
-                          child: Material(
-                            color: Colors.transparent,
-                            child: Text(
-                              widget.game.name,
-                              style: textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                color: colorScheme.onSurface,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                        Text(
+                          widget.game.name,
+                          style: textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: colorScheme.onSurface,
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                         const SizedBox(height: 2),
                         Text(
