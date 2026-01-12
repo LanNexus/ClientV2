@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import '../widgets/custom_title_bar.dart';
 import '../../domain/entities/game.dart';
+import '../providers/server_provider.dart';
+import '../bloc/game/game_bloc.dart';
+import '../bloc/game/game_event.dart';
 
 /// Shell layout that wraps all pages with a persistent custom title bar
 class ShellLayout extends StatelessWidget {
@@ -30,7 +34,10 @@ class ShellLayout extends StatelessWidget {
 
   Widget? _getLeadingForRoute(BuildContext context, String location) {
     if (location == '/') {
-      return null; // No leading for discovery page
+      return Builder(
+        builder: (context) =>
+            IconButton(icon: const Icon(Icons.menu), onPressed: () => Scaffold.of(context).openDrawer()),
+      );
     } else if (location == '/dashboard') {
       return Builder(
         builder: (context) =>
@@ -43,8 +50,12 @@ class ShellLayout extends StatelessWidget {
   }
 
   Widget? _getDrawerForRoute(BuildContext context, String location) {
-    if (location == '/dashboard') {
+    if (location == '/' || location == '/dashboard') {
       final colorScheme = Theme.of(context).colorScheme;
+      final isOnDiscovery = location == '/';
+      final isOnDashboard = location == '/dashboard';
+      final hasSelectedServer = SelectedServer.server != null;
+
       return Drawer(
         child: ListView(
           padding: EdgeInsets.zero,
@@ -64,13 +75,31 @@ class ShellLayout extends StatelessWidget {
               ),
             ),
             ListTile(
-              leading: const Icon(Icons.dashboard),
-              title: const Text('Game Library'),
-              selected: true,
+              leading: const Icon(Icons.router),
+              title: const Text('Server Discovery'),
+              selected: isOnDiscovery,
               onTap: () {
                 Navigator.pop(context);
+                if (!isOnDiscovery) {
+                  // Clear selected server and game data when going to discovery
+                  SelectedServer.server = null;
+                  context.read<GameBloc>().add(const ClearGames());
+                  context.go('/');
+                }
               },
             ),
+            if (hasSelectedServer)
+              ListTile(
+                leading: const Icon(Icons.dashboard),
+                title: const Text('Game Library'),
+                selected: isOnDashboard,
+                onTap: () {
+                  Navigator.pop(context);
+                  if (!isOnDashboard) {
+                    context.push('/dashboard');
+                  }
+                },
+              ),
             ListTile(
               leading: const Icon(Icons.settings),
               title: const Text('Settings'),

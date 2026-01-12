@@ -62,3 +62,7 @@ class GameDeletedFromWebSocket extends GameEvent {
   @override
   List<Object?> get props => [gameId];
 }
+
+class ClearGames extends GameEvent {
+  const ClearGames();
+}

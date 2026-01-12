@@ -20,6 +20,15 @@ class _DashboardPageState extends State<DashboardPage> {
   final GlobalKey<AnimatedGridState> _gridKey = GlobalKey<AnimatedGridState>();
   List<Game> _games = [];
 
+  @override
+  void initState() {
+    super.initState();
+    // Trigger load games when dashboard is opened
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<GameBloc>().add(LoadGames(context: context));
+    });
+  }
+
   void _onPlayGame(BuildContext context, Game game) {
     // Show launching message
     ScaffoldMessenger.of(context).showSnackBar(

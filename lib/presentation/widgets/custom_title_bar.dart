@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
+import '../providers/download_state_provider.dart';
 
 class CustomTitleBar extends StatefulWidget {
   final String title;
@@ -58,64 +59,107 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
     final backgroundColor = widget.backgroundColor ?? colorScheme.surface;
     final foregroundColor = widget.foregroundColor ?? colorScheme.onSurface;
 
-    return GestureDetector(
-      onPanStart: (details) {
-        windowManager.startDragging();
-      },
-      child: Container(
-        height: 40,
-        decoration: BoxDecoration(
-          color: backgroundColor,
-          border: Border(bottom: BorderSide(color: colorScheme.outlineVariant.withOpacity(0.2), width: 1)),
-        ),
-        child: Row(
-          children: [
-            // Leading widget (optional icon or back button)
-            if (widget.leading != null) widget.leading!,
+    return Container(
+      height: 40,
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        border: Border(bottom: BorderSide(color: colorScheme.outlineVariant.withOpacity(0.2), width: 1)),
+      ),
+      child: Row(
+        children: [
+          // Leading widget (optional icon or back button)
+          if (widget.leading != null) widget.leading!,
 
-            // Title
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(left: 16),
-                child: Text(
-                  widget.title,
-                  style: TextStyle(color: foregroundColor, fontSize: 13, fontWeight: FontWeight.w500),
-                ),
-              ),
-            ),
-
-            // Window control buttons
-            _WindowButton(
-              icon: Icons.remove,
-              tooltip: 'Minimize',
-              foregroundColor: foregroundColor,
-              onPressed: () {
-                windowManager.minimize();
+          // Title - draggable area with double-tap to maximize
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onPanStart: (details) {
+                windowManager.startDragging();
               },
-            ),
-            _WindowButton(
-              icon: _isMaximized ? Icons.filter_none : Icons.crop_square,
-              tooltip: _isMaximized ? 'Restore' : 'Maximize',
-              foregroundColor: foregroundColor,
-              onPressed: () async {
+              onDoubleTap: () async {
+                // Double-click to maximize/restore window (Windows standard behavior)
                 if (await windowManager.isMaximized()) {
                   windowManager.unmaximize();
                 } else {
                   windowManager.maximize();
                 }
               },
+              child: Padding(
+                padding: const EdgeInsets.only(left: 16),
+                child: Row(
+                  children: [
+                    Text(
+                      widget.title,
+                      style: TextStyle(color: foregroundColor, fontSize: 13, fontWeight: FontWeight.w500),
+                    ),
+                    // Download indicator
+                    ListenableBuilder(
+                      listenable: DownloadStateProvider(),
+                      builder: (context, child) {
+                        final downloadState = DownloadStateProvider();
+                        if (!downloadState.hasActiveDownloads) return const SizedBox.shrink();
+
+                        return Padding(
+                          padding: const EdgeInsets.only(left: 16),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 12,
+                                height: 12,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  valueColor: AlwaysStoppedAnimation<Color>(colorScheme.primary),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                '${downloadState.activeDownloadCount} downloading',
+                                style: TextStyle(color: foregroundColor.withOpacity(0.7), fontSize: 11),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
             ),
-            _WindowButton(
-              icon: Icons.close,
-              tooltip: 'Close',
-              foregroundColor: foregroundColor,
-              isClose: true,
-              onPressed: () {
-                windowManager.close();
-              },
-            ),
-          ],
-        ),
+          ),
+
+          // Window control buttons
+          _WindowButton(
+            icon: Icons.remove,
+            tooltip: 'Minimize',
+            foregroundColor: foregroundColor,
+            onPressed: () {
+              windowManager.minimize();
+            },
+          ),
+          _WindowButton(
+            icon: _isMaximized ? Icons.filter_none : Icons.crop_square,
+            tooltip: _isMaximized ? 'Restore' : 'Maximize',
+            foregroundColor: foregroundColor,
+            onPressed: () async {
+              if (await windowManager.isMaximized()) {
+                windowManager.unmaximize();
+              } else {
+                windowManager.maximize();
+              }
+            },
+          ),
+          _WindowButton(
+            icon: Icons.close,
+            tooltip: 'Close',
+            foregroundColor: foregroundColor,
+            isClose: true,
+            onPressed: () {
+              windowManager.close();
+            },
+          ),
+        ],
       ),
     );
   }

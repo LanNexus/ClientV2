@@ -1,10 +1,16 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:go_router/go_router.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import '../providers/server_provider.dart';
 import '../widgets/network_background.dart';
 import '../../data/datasources/server_discovery_datasource.dart';
 import '../../domain/repositories/server_repository.dart';
+import '../../data/datasources/game_datasource.dart';
+import '../../data/datasources/api_game_datasource.dart';
+import '../../data/repositories/game_repository_impl.dart';
+import '../../data/services/game_storage_service.dart';
+import '../bloc/game/game_bloc.dart';
 
 class ServerDiscoveryPage extends StatefulWidget {
   const ServerDiscoveryPage({super.key});
@@ -64,7 +70,26 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
     setState(() {
       _scanning = false;
     });
-    if (mounted) context.go('/dashboard');
+
+    // Update GameBloc repository with new server
+    if (mounted) {
+      final dataSource = GameDataSource();
+      final storageService = GameStorageService();
+
+      // Build baseUrl - omit default ports (443 for https, 80 for http)
+      String baseUrl;
+      if ((server.protocol == 'https' && server.port == 443) || (server.protocol == 'http' && server.port == 80)) {
+        baseUrl = '${server.protocol}://${server.ipAddress}';
+      } else {
+        baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
+      }
+      final apiDataSource = ApiGameDataSource(baseUrl: baseUrl);
+
+      final repository = GameRepositoryImpl(dataSource, storageService, apiDataSource: apiDataSource);
+      context.read<GameBloc>().updateRepository(repository);
+
+      context.go('/dashboard');
+    }
   }
 
   @override

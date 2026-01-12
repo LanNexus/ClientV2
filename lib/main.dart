@@ -22,6 +22,7 @@ import 'presentation/pages/settings_page.dart';
 import 'presentation/pages/game_detail_page.dart';
 import 'presentation/layouts/shell_layout.dart';
 import 'presentation/providers/server_provider.dart';
+import 'presentation/providers/download_state_provider.dart';
 import 'domain/entities/game.dart';
 
 void main() async {
@@ -59,6 +60,9 @@ void main() async {
 
   runApp(const MyApp());
 }
+
+// Global navigator key for accessing context outside of build
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
 /// Check if another instance is already running using a lock file
 Future<bool> _checkSingleInstance() async {
@@ -254,6 +258,21 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
 
   @override
   Future<void> onWindowClose() async {
+    // Check if there are active downloads
+    final downloadState = DownloadStateProvider();
+
+    if (downloadState.hasActiveDownloads) {
+      // Show confirmation dialog for active downloads
+      final shouldClose = await _showDownloadConfirmationDialog();
+
+      if (!shouldClose) {
+        return; // User cancelled, don't close
+      }
+
+      // User confirmed, clean up downloads
+      downloadState.clearAll();
+    }
+
     // Check if close to tray is enabled
     final closeToTray = await _settingsService.getCloseToTray();
 
@@ -265,6 +284,52 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
       await trayManager.destroy();
       await windowManager.destroy();
     }
+  }
+
+  /// Show confirmation dialog when closing with active downloads
+  Future<bool> _showDownloadConfirmationDialog() async {
+    final downloadState = DownloadStateProvider();
+    final gameNames = downloadState.activeGameNames;
+    final count = downloadState.activeDownloadCount;
+
+    // Get context from the current navigation
+    final context = navigatorKey.currentContext;
+    if (context == null) return true; // No context, allow close
+
+    return await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.warning_amber_rounded, color: Colors.orange),
+                SizedBox(width: 16),
+                Text('Downloads In Progress'),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('$count game${count > 1 ? 's are' : ' is'} currently downloading:'),
+                const SizedBox(height: 8),
+                ...gameNames.map(
+                  (name) => Padding(padding: const EdgeInsets.only(left: 16, top: 4), child: Text('• $name')),
+                ),
+                const SizedBox(height: 16),
+                const Text('Are you sure you want to close? Downloads will be cancelled.'),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Keep Downloading')),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+                child: const Text('Close Anyway'),
+              ),
+            ],
+          ),
+        ) ??
+        false; // Return false if dialog dismissed
   }
 
   @override
@@ -361,6 +426,7 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
 
 // Router configuration
 final GoRouter _router = GoRouter(
+  navigatorKey: navigatorKey,
   initialLocation: '/',
   routes: [
     ShellRoute(

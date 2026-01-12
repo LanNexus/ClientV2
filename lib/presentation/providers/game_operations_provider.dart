@@ -1,14 +1,17 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:window_manager/window_manager.dart';
 import '../../domain/entities/game.dart';
 import '../../data/services/js_script_executor_service.dart';
 import '../../data/services/game_operations_service.dart';
 import '../widgets/install_progress_dialog.dart';
+import 'download_state_provider.dart';
 
 /// Provider for game operations (install, uninstall, play)
 /// This can be used in the widget tree to manage game lifecycle
 class GameOperationsProvider extends ChangeNotifier {
   final GameOperationsService _operationsService;
+  final DownloadStateProvider _downloadState = DownloadStateProvider();
 
   // Track ongoing operations
   final Map<String, bool> _installing = {};
@@ -39,6 +42,7 @@ class GameOperationsProvider extends ChangeNotifier {
     StreamController<InstallProgress> progressController,
   ) async {
     _installing[game.id] = true;
+    _downloadState.startDownload(game.id, game.name);
     notifyListeners();
 
     try {
@@ -54,6 +58,9 @@ class GameOperationsProvider extends ChangeNotifier {
             final progress = bytesReceived / totalBytes;
             final mbReceived = bytesReceived / (1024 * 1024);
             final mbTotal = totalBytes / (1024 * 1024);
+
+            // Update taskbar progress
+            windowManager.setProgressBar(progress);
 
             progressController.add(
               InstallProgress(
@@ -94,6 +101,11 @@ class GameOperationsProvider extends ChangeNotifier {
       return GameOperationResult(success: false, message: 'Error during installation: $e');
     } finally {
       _installing[game.id] = false;
+      _downloadState.completeDownload(game.id);
+
+      // Clear taskbar progress bar (-1 removes it)
+      windowManager.setProgressBar(-1);
+
       notifyListeners();
 
       // Don't close immediately to allow the dialog to read the final state
@@ -108,6 +120,7 @@ class GameOperationsProvider extends ChangeNotifier {
   /// Install a game (without progress tracking)
   Future<GameOperationResult> installGame(Game game, String installDirectory) async {
     _installing[game.id] = true;
+    _downloadState.startDownload(game.id, game.name);
     notifyListeners();
 
     try {
@@ -115,6 +128,11 @@ class GameOperationsProvider extends ChangeNotifier {
       return result;
     } finally {
       _installing[game.id] = false;
+      _downloadState.completeDownload(game.id);
+
+      // Clear taskbar progress bar
+      windowManager.setProgressBar(-1);
+
       notifyListeners();
     }
   }

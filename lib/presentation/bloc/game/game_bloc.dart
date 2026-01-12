@@ -7,7 +7,7 @@ import 'game_event.dart';
 import 'game_state.dart';
 
 class GameBloc extends Bloc<GameEvent, GameState> {
-  final GameRepository repository;
+  GameRepository repository;
   final GameLauncherService? launcherService;
 
   GameBloc(this.repository, {this.launcherService}) : super(const GameInitial()) {
@@ -17,6 +17,12 @@ class GameBloc extends Bloc<GameEvent, GameState> {
     on<RemoveGame>(_onRemoveGame);
     on<GameUpdatedFromWebSocket>(_onGameUpdatedFromWebSocket);
     on<GameDeletedFromWebSocket>(_onGameDeletedFromWebSocket);
+    on<ClearGames>(_onClearGames);
+  }
+
+  /// Update the repository (used when server changes)
+  void updateRepository(GameRepository newRepository) {
+    repository = newRepository;
   }
 
   /// Sort games alphabetically by name (case-insensitive, handles numbers)
@@ -95,6 +101,10 @@ class GameBloc extends Bloc<GameEvent, GameState> {
     } catch (e) {
       emit(GameError(e.toString()));
     }
+  }
+
+  Future<void> _onClearGames(ClearGames event, Emitter<GameState> emit) async {
+    emit(const GameInitial());
   }
 
   Future<void> _onLaunchGame(LaunchGame event, Emitter<GameState> emit) async {
