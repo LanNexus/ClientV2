@@ -212,7 +212,26 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
     // Get the directory where the executable is located
     String exePath = Platform.resolvedExecutable;
     String exeDir = path.dirname(exePath);
-    String iconPath = path.join(exeDir, 'app_icon.ico');
+
+    // Try multiple icon locations
+    List<String> iconPaths = [
+      path.join(exeDir, 'data', 'flutter_assets', 'assets', 'icons', 'icon.ico'),
+      path.join(exeDir, 'app_icon.ico'),
+      path.join(exeDir, '..', 'windows', 'runner', 'resources', 'app_icon.ico'),
+    ];
+
+    String? iconPath;
+    for (String tryPath in iconPaths) {
+      if (await File(tryPath).exists()) {
+        iconPath = tryPath;
+        break;
+      }
+    }
+
+    if (iconPath == null) {
+      print('Warning: Could not find tray icon file');
+      return;
+    }
 
     await trayManager.setIcon(iconPath);
 

@@ -78,6 +78,7 @@ flutter:
     - assets/logo.png
     - assets/logo-white.png
     - assets/icons/48x48.png
+    - assets/icons/icon.ico
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
 
