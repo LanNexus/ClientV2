@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'dart:async';
+import 'package:go_router/go_router.dart';
 import '../providers/server_provider.dart';
 import '../widgets/network_background.dart';
 import '../../data/datasources/server_discovery_datasource.dart';
@@ -12,8 +13,7 @@ class ServerDiscoveryPage extends StatefulWidget {
   State<ServerDiscoveryPage> createState() => _ServerDiscoveryPageState();
 }
 
-class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
-    with SingleTickerProviderStateMixin {
+class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTickerProviderStateMixin {
   late final ServerProvider _provider;
   late final ServerRepository _repository;
   late final ServerDiscoveryDataSource _dataSource;
@@ -28,10 +28,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
   @override
   void initState() {
     super.initState();
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1500),
-    )..repeat();
+    _pulseController = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500))..repeat();
     _dataSource = ServerDiscoveryDataSource();
     _repository = ServerRepositoryImpl(_dataSource);
     _provider = ServerProvider(_repository);
@@ -67,7 +64,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
     setState(() {
       _scanning = false;
     });
-    Navigator.pushReplacementNamed(context, '/dashboard');
+    if (mounted) context.go('/dashboard');
   }
 
   @override
@@ -87,10 +84,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
               flexibleSpace: FlexibleSpaceBar(
                 title: Text(
                   'Discover',
-                  style: textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: colorScheme.onSurface,
-                  ),
+                  style: textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold, color: colorScheme.onSurface),
                 ),
                 titlePadding: const EdgeInsets.only(left: 24, bottom: 16),
               ),
@@ -100,13 +94,9 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
                   child: IconButton(
                     icon: Icon(
                       _hideOnlineServers ? Icons.cloud_off : Icons.cloud_queue,
-                      color: _hideOnlineServers
-                          ? colorScheme.primary
-                          : colorScheme.onSurfaceVariant,
+                      color: _hideOnlineServers ? colorScheme.primary : colorScheme.onSurfaceVariant,
                     ),
-                    tooltip: _hideOnlineServers
-                        ? 'Show online servers'
-                        : 'Hide online servers',
+                    tooltip: _hideOnlineServers ? 'Show online servers' : 'Hide online servers',
                     onPressed: () {
                       setState(() {
                         _hideOnlineServers = !_hideOnlineServers;
@@ -122,10 +112,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
                       animation: _pulseController,
                       builder: (context, child) {
                         return Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 8,
-                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                           decoration: BoxDecoration(
                             color: colorScheme.primaryContainer,
                             borderRadius: BorderRadius.circular(24),
@@ -136,10 +123,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
                               SizedBox(
                                 width: 14,
                                 height: 14,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: colorScheme.primary,
-                                ),
+                                child: CircularProgressIndicator(strokeWidth: 2, color: colorScheme.primary),
                               ),
                               const SizedBox(width: 8),
                               Text(
@@ -160,13 +144,9 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
 
             // Content
             if (_loading)
-              SliverFillRemaining(
-                child: _buildLoadingState(context, colorScheme, textTheme),
-              )
+              SliverFillRemaining(child: _buildLoadingState(context, colorScheme, textTheme))
             else if (_filteredServers.isEmpty)
-              SliverFillRemaining(
-                child: _buildEmptyState(context, colorScheme, textTheme),
-              )
+              SliverFillRemaining(child: _buildEmptyState(context, colorScheme, textTheme))
             else ...[
               // Server count header
               SliverToBoxAdapter(
@@ -175,10 +155,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
                   child: Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                         decoration: BoxDecoration(
                           color: colorScheme.secondaryContainer,
                           borderRadius: BorderRadius.circular(20),
@@ -203,21 +180,13 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
                   delegate: SliverChildBuilderDelegate((context, index) {
                     final server = _filteredServers[index];
                     final isSelected = SelectedServer.server == server;
-                    return _buildServerCard(
-                      context,
-                      server,
-                      isSelected,
-                      colorScheme,
-                      textTheme,
-                    );
+                    return _buildServerCard(context, server, isSelected, colorScheme, textTheme);
                   }, childCount: _filteredServers.length),
                 ),
               ),
 
               // Security notice
-              SliverToBoxAdapter(
-                child: _buildSecurityNotice(context, colorScheme, textTheme),
-              ),
+              SliverToBoxAdapter(child: _buildSecurityNotice(context, colorScheme, textTheme)),
 
               // Bottom spacing
               const SliverToBoxAdapter(child: SizedBox(height: 24)),
@@ -228,11 +197,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
     );
   }
 
-  Widget _buildLoadingState(
-    BuildContext context,
-    ColorScheme colorScheme,
-    TextTheme textTheme,
-  ) {
+  Widget _buildLoadingState(BuildContext context, ColorScheme colorScheme, TextTheme textTheme) {
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -245,15 +210,8 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
                 child: Container(
                   width: 120,
                   height: 120,
-                  decoration: BoxDecoration(
-                    color: colorScheme.primaryContainer,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.wifi_find_rounded,
-                    size: 56,
-                    color: colorScheme.primary,
-                  ),
+                  decoration: BoxDecoration(color: colorScheme.primaryContainer, shape: BoxShape.circle),
+                  child: Icon(Icons.wifi_find_rounded, size: 56, color: colorScheme.primary),
                 ),
               );
             },
@@ -261,17 +219,12 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
           const SizedBox(height: 32),
           Text(
             'Looking for servers',
-            style: textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.bold,
-              color: colorScheme.onSurface,
-            ),
+            style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold, color: colorScheme.onSurface),
           ),
           const SizedBox(height: 8),
           Text(
             'Scanning your local network...',
-            style: textTheme.bodyLarge?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
+            style: textTheme.bodyLarge?.copyWith(color: colorScheme.onSurfaceVariant),
           ),
           const SizedBox(height: 24),
           SizedBox(
@@ -286,11 +239,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
     );
   }
 
-  Widget _buildEmptyState(
-    BuildContext context,
-    ColorScheme colorScheme,
-    TextTheme textTheme,
-  ) {
+  Widget _buildEmptyState(BuildContext context, ColorScheme colorScheme, TextTheme textTheme) {
     return Padding(
       padding: const EdgeInsets.all(32),
       child: Column(
@@ -299,32 +248,19 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
           Container(
             width: 120,
             height: 120,
-            decoration: BoxDecoration(
-              color: colorScheme.errorContainer,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.cloud_off_rounded,
-              size: 56,
-              color: colorScheme.error,
-            ),
+            decoration: BoxDecoration(color: colorScheme.errorContainer, shape: BoxShape.circle),
+            child: Icon(Icons.cloud_off_rounded, size: 56, color: colorScheme.error),
           ),
           const SizedBox(height: 32),
           Text(
             'No servers found',
-            style: textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.bold,
-              color: colorScheme.onSurface,
-            ),
+            style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold, color: colorScheme.onSurface),
           ),
           const SizedBox(height: 12),
           Text(
             'Make sure servers are running\non your local network',
             textAlign: TextAlign.center,
-            style: textTheme.bodyLarge?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-              height: 1.5,
-            ),
+            style: textTheme.bodyLarge?.copyWith(color: colorScheme.onSurfaceVariant, height: 1.5),
           ),
         ],
       ),
@@ -346,10 +282,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
         decoration: BoxDecoration(
           gradient: isSelected
               ? LinearGradient(
-                  colors: [
-                    colorScheme.primaryContainer,
-                    colorScheme.primaryContainer.withOpacity(0.8),
-                  ],
+                  colors: [colorScheme.primaryContainer, colorScheme.primaryContainer.withOpacity(0.8)],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 )
@@ -360,13 +293,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
               ? Border.all(color: colorScheme.primary, width: 2)
               : Border.all(color: colorScheme.outlineVariant, width: 1),
           boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: colorScheme.primary.withOpacity(0.2),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
+              ? [BoxShadow(color: colorScheme.primary.withOpacity(0.2), blurRadius: 8, offset: const Offset(0, 2))]
               : null,
         ),
         child: Material(
@@ -384,16 +311,12 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: isSelected
-                          ? colorScheme.primary
-                          : colorScheme.primaryContainer,
+                      color: isSelected ? colorScheme.primary : colorScheme.primaryContainer,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Icon(
                       Icons.dns_rounded,
-                      color: isSelected
-                          ? colorScheme.onPrimary
-                          : colorScheme.onPrimaryContainer,
+                      color: isSelected ? colorScheme.onPrimary : colorScheme.onPrimaryContainer,
                       size: 20,
                     ),
                   ),
@@ -410,22 +333,15 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
                                 server.serverName,
                                 style: textTheme.titleSmall?.copyWith(
                                   fontWeight: FontWeight.w600,
-                                  color: isSelected
-                                      ? colorScheme.onPrimaryContainer
-                                      : colorScheme.onSurface,
+                                  color: isSelected ? colorScheme.onPrimaryContainer : colorScheme.onSurface,
                                 ),
                               ),
                             ),
                             const SizedBox(width: 8),
                             Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: server.isLan
-                                    ? colorScheme.tertiaryContainer
-                                    : colorScheme.secondaryContainer,
+                                color: server.isLan ? colorScheme.tertiaryContainer : colorScheme.secondaryContainer,
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
@@ -445,20 +361,13 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
                         Text(
                           '${server.ipAddress} · ${server.protocol} · Port ${server.port}',
                           style: textTheme.bodySmall?.copyWith(
-                            color: isSelected
-                                ? colorScheme.onPrimaryContainer
-                                : colorScheme.onSurfaceVariant,
+                            color: isSelected ? colorScheme.onPrimaryContainer : colorScheme.onSurfaceVariant,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  if (isSelected)
-                    Icon(
-                      Icons.check_circle_rounded,
-                      color: colorScheme.primary,
-                      size: 24,
-                    ),
+                  if (isSelected) Icon(Icons.check_circle_rounded, color: colorScheme.primary, size: 24),
                 ],
               ),
             ),
@@ -468,39 +377,27 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
     );
   }
 
-  Widget _buildExpressiveChip(
-    BuildContext context,
-    String label,
-    bool isSelected,
-  ) {
+  Widget _buildExpressiveChip(BuildContext context, String label, bool isSelected) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        color: isSelected
-            ? colorScheme.primary.withOpacity(0.2)
-            : colorScheme.surfaceContainerHighest,
+        color: isSelected ? colorScheme.primary.withOpacity(0.2) : colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Text(
         label,
         style: textTheme.labelMedium?.copyWith(
-          color: isSelected
-              ? colorScheme.primary
-              : colorScheme.onSurfaceVariant,
+          color: isSelected ? colorScheme.primary : colorScheme.onSurfaceVariant,
           fontWeight: FontWeight.w600,
         ),
       ),
     );
   }
 
-  Widget _buildSecurityNotice(
-    BuildContext context,
-    ColorScheme colorScheme,
-    TextTheme textTheme,
-  ) {
+  Widget _buildSecurityNotice(BuildContext context, ColorScheme colorScheme, TextTheme textTheme) {
     return Padding(
       padding: const EdgeInsets.all(16),
       child: Container(
@@ -520,11 +417,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
                 color: colorScheme.tertiary.withOpacity(0.2),
                 borderRadius: BorderRadius.circular(14),
               ),
-              child: Icon(
-                Icons.shield_rounded,
-                color: colorScheme.tertiary,
-                size: 28,
-              ),
+              child: Icon(Icons.shield_rounded, color: colorScheme.tertiary, size: 28),
             ),
             const SizedBox(width: 16),
             Expanded(
@@ -555,18 +448,12 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
     );
   }
 
-  Widget _buildBottomBar(
-    BuildContext context,
-    ColorScheme colorScheme,
-    TextTheme textTheme,
-  ) {
+  Widget _buildBottomBar(BuildContext context, ColorScheme colorScheme, TextTheme textTheme) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: colorScheme.surface,
-        border: Border(
-          top: BorderSide(color: colorScheme.outlineVariant.withOpacity(0.5)),
-        ),
+        border: Border(top: BorderSide(color: colorScheme.outlineVariant.withOpacity(0.5))),
       ),
       child: SafeArea(
         top: false,
@@ -577,16 +464,9 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
                 onPressed: () => Navigator.pushNamed(context, '/dashboard'),
                 style: FilledButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 20),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
-                  ),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                 ),
-                child: Text(
-                  'Dashboard',
-                  style: textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                child: Text('Dashboard', style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
               ),
             ),
             const SizedBox(width: 12),
@@ -595,16 +475,11 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage>
                 onPressed: () => Navigator.pushNamed(context, '/settings'),
                 style: FilledButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 20),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
-                  ),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                 ),
                 child: Text(
                   'Settings',
-                  style: textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onPrimary,
-                  ),
+                  style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600, color: colorScheme.onPrimary),
                 ),
               ),
             ),

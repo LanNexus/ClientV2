@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_html/flutter_html.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:go_router/go_router.dart';
 import '../../domain/entities/game.dart';
 import '../../data/services/game_storage_service.dart';
 import '../providers/install_directories_provider.dart';
@@ -27,6 +28,7 @@ class _GameDetailPageState extends State<GameDetailPage> {
   late GameOperationsProvider _opsProvider;
   late GameStorageService _storageService;
   bool _isInstalled = false;
+  String? _currentInstallPath;
   final ScrollController _scrollController = ScrollController();
   double _scrollOffset = 0.0;
   double _maxScrollExtent = 0.0;
@@ -75,9 +77,9 @@ class _GameDetailPageState extends State<GameDetailPage> {
     late final maxWidth;
 
     if (aspectRatio > 1.2) {
-      maxWidth = (expandedHeight * 0.5).clamp(100.0, 200.0);
+      maxWidth = (expandedHeight * 0.85);
     } else {
-      maxWidth = (MediaQuery.of(context).size.width * 0.5).clamp(100.0, 200.0);
+      maxWidth = (expandedHeight * 0.55);
     }
 
     return (maxWidth / aspectRatio).clamp(60.0, 300.0);
@@ -143,6 +145,7 @@ class _GameDetailPageState extends State<GameDetailPage> {
 
     if (mounted) {
       setState(() {
+        _currentInstallPath = savedPath; // Store the saved path
         _isInstalled = _provider.isGameInstalled(pathToCheck);
       });
     }
@@ -185,6 +188,10 @@ class _GameDetailPageState extends State<GameDetailPage> {
         // Save install path to persistent storage
         if (result.installPath != null) {
           await _storageService.saveGameInstallPath(widget.game.id, result.installPath!);
+          // Update local state immediately
+          setState(() {
+            _currentInstallPath = result.installPath;
+          });
         }
 
         ScaffoldMessenger.of(context).showSnackBar(
@@ -401,11 +408,7 @@ class _GameDetailPageState extends State<GameDetailPage> {
         // If wider than tall, constrain by width
         if (aspectRatio > 1.2) {
           return ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.35),
-              child: imageWidget,
-            ),
+            child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 320), child: imageWidget),
           );
         }
         // If taller than wide, constrain by width
@@ -502,21 +505,7 @@ class _GameDetailPageState extends State<GameDetailPage> {
             pinned: true,
             stretch: true,
             backgroundColor: colorScheme.surface,
-            leading: _showActionBarInAppBar
-                ? IconButton(
-                    icon: Icon(Icons.arrow_back, color: colorScheme.onSurface),
-                    onPressed: () => Navigator.pop(context),
-                  )
-                : Padding(
-                    padding: const EdgeInsets.all(8.0),
-                    child: CircleAvatar(
-                      backgroundColor: colorScheme.surface.withOpacity(0.8),
-                      child: IconButton(
-                        icon: Icon(Icons.arrow_back, color: colorScheme.onSurface),
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                    ),
-                  ),
+            automaticallyImplyLeading: false,
             title: _showActionBarInAppBar
                 ? Text(
                     widget.game.name,
@@ -812,11 +801,11 @@ class _GameDetailPageState extends State<GameDetailPage> {
                     textTheme: textTheme,
                   ),
                   const SizedBox(height: 12),
-                  if (widget.game.installPath != null) ...[
+                  if (_currentInstallPath != null || widget.game.installPath != null) ...[
                     _DetailRow(
                       icon: Icons.folder_rounded,
                       label: 'Install Path',
-                      value: widget.game.installPath!,
+                      value: _currentInstallPath ?? widget.game.installPath!,
                       colorScheme: colorScheme,
                       textTheme: textTheme,
                     ),
@@ -913,8 +902,7 @@ class _GameDetailPageState extends State<GameDetailPage> {
 
   Future<void> _openInstallLocation() async {
     try {
-      final savedPath = await _storageService.getGameInstallPath(widget.game.id);
-      final installPath = savedPath ?? widget.game.installPath;
+      final installPath = _currentInstallPath ?? widget.game.installPath;
 
       if (installPath == null) {
         if (mounted) {
@@ -966,8 +954,7 @@ class _GameDetailPageState extends State<GameDetailPage> {
 
     try {
       // Get install path
-      final savedPath = await _storageService.getGameInstallPath(widget.game.id);
-      final installPath = savedPath ?? widget.game.installPath;
+      final installPath = _currentInstallPath ?? widget.game.installPath;
 
       if (installPath != null) {
         // Check if it's a file or directory
@@ -991,6 +978,9 @@ class _GameDetailPageState extends State<GameDetailPage> {
 
         // Remove saved install path
         await _storageService.removeGameInstallPath(widget.game.id);
+        setState(() {
+          _currentInstallPath = null;
+        });
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:tray_manager/tray_manager.dart';
+import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as path;
 import 'data/datasources/game_datasource.dart';
 import 'data/datasources/api_game_datasource.dart';
@@ -18,7 +19,10 @@ import 'presentation/bloc/game/game_event.dart';
 import 'presentation/pages/server_discovery_page.dart';
 import 'presentation/pages/dashboard_page.dart';
 import 'presentation/pages/settings_page.dart';
+import 'presentation/pages/game_detail_page.dart';
+import 'presentation/layouts/shell_layout.dart';
 import 'presentation/providers/server_provider.dart';
+import 'domain/entities/game.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -41,7 +45,8 @@ void main() async {
     center: true,
     backgroundColor: Colors.transparent,
     skipTaskbar: false,
-    titleBarStyle: TitleBarStyle.normal,
+    titleBarStyle: TitleBarStyle.hidden,
+    windowButtonVisibility: false,
   );
 
   windowManager.waitUntilReadyToShow(windowOptions, () async {
@@ -327,7 +332,7 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
 
         return bloc;
       },
-      child: MaterialApp(
+      child: MaterialApp.router(
         title: 'Flutter Clean Architecture Demo',
         theme: ThemeData(
           colorScheme: ColorScheme.fromSeed(
@@ -347,19 +352,33 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
           ),
           useMaterial3: true,
         ),
-        themeMode: ThemeMode.system, // Follows system setting, or use ThemeMode.dark to force dark
-        initialRoute: '/',
-        routes: {
-          '/': (context) => const ServerDiscoveryPage(),
-          '/dashboard': (context) => const DashboardPage(),
-          '/settings': (context) => const SettingsPage(),
-        },
+        themeMode: ThemeMode.system,
+        routerConfig: _router,
       ),
     );
   }
 }
 
-// Presentation Layer: Pages
-// ...existing code...
-
-// ...existing code...
+// Router configuration
+final GoRouter _router = GoRouter(
+  initialLocation: '/',
+  routes: [
+    ShellRoute(
+      builder: (context, state, child) {
+        return ShellLayout(state: state, child: child);
+      },
+      routes: [
+        GoRoute(path: '/', builder: (context, state) => const ServerDiscoveryPage()),
+        GoRoute(path: '/dashboard', builder: (context, state) => const DashboardPage()),
+        GoRoute(path: '/settings', builder: (context, state) => const SettingsPage()),
+        GoRoute(
+          path: '/game/:id',
+          builder: (context, state) {
+            final game = state.extra as Game;
+            return GameDetailPage(game: game);
+          },
+        ),
+      ],
+    ),
+  ],
+);

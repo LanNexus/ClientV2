@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:go_router/go_router.dart';
 import '../providers/install_directories_provider.dart';
 import '../../data/services/app_settings_service.dart';
 
@@ -61,14 +62,9 @@ class _SettingsPageState extends State<SettingsPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Remove Directory'),
-        content: Text(
-          'Are you sure you want to remove this directory?\n\n$directory',
-        ),
+        content: Text('Are you sure you want to remove this directory?\n\n$directory'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
           FilledButton(
             onPressed: () {
               _provider.removeDirectory(directory);
@@ -86,13 +82,6 @@ class _SettingsPageState extends State<SettingsPage> {
     final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Settings'),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
       body: Row(
         children: [
           // Sidebar
@@ -100,18 +89,12 @@ class _SettingsPageState extends State<SettingsPage> {
             width: 240,
             decoration: BoxDecoration(
               color: colorScheme.surfaceContainerLow,
-              border: Border(
-                right: BorderSide(color: colorScheme.outlineVariant),
-              ),
+              border: Border(right: BorderSide(color: colorScheme.outlineVariant)),
             ),
             child: ListView(
               padding: const EdgeInsets.symmetric(vertical: 16),
               children: [
-                _buildSidebarItem(
-                  icon: Icons.tune_rounded,
-                  label: 'General',
-                  section: SettingsSection.general,
-                ),
+                _buildSidebarItem(icon: Icons.tune_rounded, label: 'General', section: SettingsSection.general),
                 _buildSidebarItem(
                   icon: Icons.folder_rounded,
                   label: 'Install Directories',
@@ -123,11 +106,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 //   label: 'Appearance',
                 //   section: SettingsSection.appearance,
                 // ),
-                _buildSidebarItem(
-                  icon: Icons.info_rounded,
-                  label: 'About',
-                  section: SettingsSection.about,
-                ),
+                _buildSidebarItem(icon: Icons.info_rounded, label: 'About', section: SettingsSection.about),
               ],
             ),
           ),
@@ -139,11 +118,7 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _buildSidebarItem({
-    required IconData icon,
-    required String label,
-    required SettingsSection section,
-  }) {
+  Widget _buildSidebarItem({required IconData icon, required String label, required SettingsSection section}) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final isSelected = _selectedSection == section;
@@ -163,20 +138,14 @@ class _SettingsPageState extends State<SettingsPage> {
                 Icon(
                   icon,
                   size: 20,
-                  color: isSelected
-                      ? colorScheme.onSecondaryContainer
-                      : colorScheme.onSurfaceVariant,
+                  color: isSelected ? colorScheme.onSecondaryContainer : colorScheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: 16),
                 Text(
                   label,
                   style: textTheme.bodyMedium?.copyWith(
-                    color: isSelected
-                        ? colorScheme.onSecondaryContainer
-                        : colorScheme.onSurface,
-                    fontWeight: isSelected
-                        ? FontWeight.w600
-                        : FontWeight.normal,
+                    color: isSelected ? colorScheme.onSecondaryContainer : colorScheme.onSurface,
+                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
                   ),
                 ),
               ],
@@ -210,26 +179,15 @@ class _SettingsPageState extends State<SettingsPage> {
           children: [
             Row(
               children: [
-                Icon(
-                  Icons.folder_rounded,
-                  size: 32,
-                  color: colorScheme.primary,
-                ),
+                Icon(Icons.folder_rounded, size: 32, color: colorScheme.primary),
                 const SizedBox(width: 16),
-                Text(
-                  'Install Directories',
-                  style: textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+                Text('Install Directories', style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
               ],
             ),
             const SizedBox(height: 8),
             Text(
               'Manage where games are installed. The default directory will be used for new game installations.',
-              style: textTheme.bodyMedium?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-              ),
+              style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
             ),
             const SizedBox(height: 32),
 
@@ -241,27 +199,18 @@ class _SettingsPageState extends State<SettingsPage> {
                   decoration: BoxDecoration(
                     color: colorScheme.surfaceContainerLow,
                     borderRadius: BorderRadius.circular(12),
-                    border: dir.isDefault
-                        ? Border.all(color: colorScheme.primary, width: 2)
-                        : null,
+                    border: dir.isDefault ? Border.all(color: colorScheme.primary, width: 2) : null,
                   ),
                   child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                     leading: Icon(
                       Icons.folder_rounded,
-                      color: dir.isDefault
-                          ? colorScheme.primary
-                          : colorScheme.onSurfaceVariant,
+                      color: dir.isDefault ? colorScheme.primary : colorScheme.onSurfaceVariant,
                     ),
                     title: Text(
                       dir.path,
                       style: textTheme.bodyLarge?.copyWith(
-                        fontWeight: dir.isDefault
-                            ? FontWeight.w600
-                            : FontWeight.normal,
+                        fontWeight: dir.isDefault ? FontWeight.w600 : FontWeight.normal,
                       ),
                     ),
                     subtitle: dir.isDefault
@@ -269,18 +218,9 @@ class _SettingsPageState extends State<SettingsPage> {
                             padding: const EdgeInsets.only(top: 4),
                             child: Row(
                               children: [
-                                Icon(
-                                  Icons.check_circle,
-                                  size: 16,
-                                  color: colorScheme.primary,
-                                ),
+                                Icon(Icons.check_circle, size: 16, color: colorScheme.primary),
                                 const SizedBox(width: 4),
-                                Text(
-                                  'Default',
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: colorScheme.primary,
-                                  ),
-                                ),
+                                Text('Default', style: textTheme.labelSmall?.copyWith(color: colorScheme.primary)),
                               ],
                             ),
                           )
@@ -292,8 +232,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           IconButton(
                             icon: const Icon(Icons.favorite_border_rounded),
                             tooltip: 'Set as default',
-                            onPressed: () =>
-                                _provider.setDefaultDirectory(dir.path),
+                            onPressed: () => _provider.setDefaultDirectory(dir.path),
                           ),
                         IconButton(
                           icon: const Icon(Icons.delete_outline_rounded),
@@ -313,9 +252,7 @@ class _SettingsPageState extends State<SettingsPage> {
               onPressed: _addDirectory,
               icon: const Icon(Icons.add_rounded),
               label: const Text('Add Directory'),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-              ),
+              style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
             ),
           ],
         );
@@ -334,12 +271,7 @@ class _SettingsPageState extends State<SettingsPage> {
           children: [
             Icon(Icons.tune_rounded, size: 32, color: colorScheme.primary),
             const SizedBox(width: 16),
-            Text(
-              'General',
-              style: textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+            Text('General', style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
           ],
         ),
         const SizedBox(height: 32),
@@ -347,16 +279,10 @@ class _SettingsPageState extends State<SettingsPage> {
         // Close to Tray Setting
         Container(
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(12),
-          ),
+          decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
           child: _isLoadingSettings
               ? const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(8.0),
-                    child: CircularProgressIndicator(),
-                  ),
+                  child: Padding(padding: EdgeInsets.all(8.0), child: CircularProgressIndicator()),
                 )
               : SwitchListTile(
                   value: _closeToTray,
@@ -364,18 +290,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   title: const Text('Close to System Tray'),
                   subtitle: Text(
                     'When enabled, closing the window will minimize to the system tray instead of exiting the application. Right-click the tray icon to access the menu.',
-                    style: textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
+                    style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
                   ),
-                  secondary: Icon(
-                    Icons.minimize_rounded,
-                    color: colorScheme.primary,
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 8,
-                  ),
+                  secondary: Icon(Icons.minimize_rounded, color: colorScheme.primary),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                 ),
         ),
       ],
@@ -393,49 +311,28 @@ class _SettingsPageState extends State<SettingsPage> {
           children: [
             Icon(Icons.palette_rounded, size: 32, color: colorScheme.primary),
             const SizedBox(width: 16),
-            Text(
-              'Appearance',
-              style: textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+            Text('Appearance', style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
           ],
         ),
         const SizedBox(height: 8),
         Text(
           'Customize the look and feel of the application.',
-          style: textTheme.bodyMedium?.copyWith(
-            color: colorScheme.onSurfaceVariant,
-          ),
+          style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
         ),
         const SizedBox(height: 32),
         Container(
           padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(12),
-          ),
+          decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
           child: Center(
             child: Column(
               children: [
-                Icon(
-                  Icons.palette_outlined,
-                  size: 48,
-                  color: colorScheme.onSurfaceVariant,
-                ),
+                Icon(Icons.palette_outlined, size: 48, color: colorScheme.onSurfaceVariant),
                 const SizedBox(height: 16),
-                Text(
-                  'Theme Settings',
-                  style: textTheme.titleMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
+                Text('Theme Settings', style: textTheme.titleMedium?.copyWith(color: colorScheme.onSurfaceVariant)),
                 const SizedBox(height: 8),
                 Text(
                   'Theme customization options coming soon',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
+                  style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
                 ),
               ],
             ),
@@ -456,50 +353,31 @@ class _SettingsPageState extends State<SettingsPage> {
           children: [
             Icon(Icons.info_rounded, size: 32, color: colorScheme.primary),
             const SizedBox(width: 16),
-            Text(
-              'About',
-              style: textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+            Text('About', style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
           ],
         ),
         const SizedBox(height: 32),
         Container(
           padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(12),
-          ),
+          decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Center(
-                child: Image.asset('assets/logo.png', width: 200, height: 100),
-              ),
+              Center(child: Image.asset('assets/logo.png', width: 200, height: 100)),
               Center(
                 child: Text(
                   'Version 1.0.0',
-                  style: textTheme.bodyMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
+                  style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
                 ),
               ),
               const SizedBox(height: 24),
               const Divider(),
               const SizedBox(height: 24),
-              Text(
-                'About LAN Nexus',
-                style: textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
+              Text('About LAN Nexus', style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
               Text(
                 'A Flutter application for discovering and launching games on your local area network. Built with Clean Architecture and Material Design 3.',
-                style: textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
+                style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
               ),
             ],
           ),
