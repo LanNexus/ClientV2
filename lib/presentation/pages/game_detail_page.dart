@@ -313,7 +313,7 @@ class _GameDetailPageState extends State<GameDetailPage> {
     } else {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('Launching ${widget.game.name}...'), behavior: SnackBarBehavior.floating));
+      ).showSnackBar(SnackBar(content: Text('No play script handler available'), behavior: SnackBarBehavior.floating));
     }
   }
 

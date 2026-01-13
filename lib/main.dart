@@ -441,7 +441,7 @@ final GoRouter _router = GoRouter(
           path: '/game/:id',
           builder: (context, state) {
             final game = state.extra as Game;
-            return GameDetailPage(game: game);
+            return GameDetailPage(game: game, onPlay: () => context.read<GameBloc>().add(LaunchGame(game.id)));
           },
         ),
       ],
