@@ -23,7 +23,7 @@ class GameDetailPage extends StatefulWidget {
   State<GameDetailPage> createState() => _GameDetailPageState();
 }
 
-class _GameDetailPageState extends State<GameDetailPage> {
+class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObserver {
   late InstallDirectoriesProvider _provider;
   late GameOperationsProvider _opsProvider;
   late GameStorageService _storageService;
@@ -45,6 +45,7 @@ class _GameDetailPageState extends State<GameDetailPage> {
     _initializeProvider();
     _scrollController.addListener(_onScroll);
     _initializeLogoImage();
+    WidgetsBinding.instance.addObserver(this);
   }
 
   Future<void> _initializeProvider() async {
@@ -86,13 +87,27 @@ class _GameDetailPageState extends State<GameDetailPage> {
   }
 
   @override
-  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _provider.dispose();
     _opsProvider.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    // Window was resized, update scroll-dependent state after the frame is built
+    // to ensure MediaQuery has the new dimensions
+    if (mounted && _scrollController.hasClients) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scrollController.hasClients) {
+          _onScroll();
+        }
+      });
+    }
   }
 
   void _onScroll() {
