@@ -14,6 +14,7 @@ class InstallProgressDialog extends StatefulWidget {
   static Future<bool?> show(BuildContext context, String gameName, Stream<InstallProgress> progressStream) {
     return showDialog<bool>(
       context: context,
+      useRootNavigator: false,
       barrierDismissible: false,
       builder: (context) => InstallProgressDialog(gameName: gameName, progressStream: progressStream),
     );

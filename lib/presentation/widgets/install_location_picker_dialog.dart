@@ -16,6 +16,7 @@ class InstallLocationPickerDialog extends StatefulWidget {
   static Future<String?> show(BuildContext context, InstallDirectoriesProvider provider, String gameName) {
     return showDialog<String>(
       context: context,
+      useRootNavigator: false,
       builder: (context) => InstallLocationPickerDialog(provider: provider, gameName: gameName),
     );
   }

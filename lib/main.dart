@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:dynamic_color/dynamic_color.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:go_router/go_router.dart';
@@ -173,6 +174,8 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
   void didChangePlatformBrightness() {
     super.didChangePlatformBrightness();
     _updateTitleBarColor();
+    // Force rebuild to pick up new system colors
+    setState(() {});
   }
 
   Future<void> _updateTitleBarColor() async {
@@ -298,6 +301,7 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
 
     return await showDialog<bool>(
           context: context,
+          useRootNavigator: false,
           builder: (context) => AlertDialog(
             title: const Row(
               children: [
@@ -397,28 +401,56 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
 
         return bloc;
       },
-      child: MaterialApp.router(
-        title: 'Flutter Clean Architecture Demo',
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-            contrastLevel: 0.5,
-            dynamicSchemeVariant: DynamicSchemeVariant.vibrant,
-            seedColor: Colors.pink,
-            brightness: Brightness.light,
-          ),
-          useMaterial3: true,
-        ),
-        darkTheme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-            contrastLevel: 0.3,
-            dynamicSchemeVariant: DynamicSchemeVariant.vibrant,
-            seedColor: Colors.pink,
-            brightness: Brightness.dark,
-          ),
-          useMaterial3: true,
-        ),
-        themeMode: ThemeMode.system,
-        routerConfig: _router,
+      child: DynamicColorBuilder(
+        key: ValueKey(MediaQuery.platformBrightnessOf(context)),
+        builder: (ColorScheme? lightDynamic, ColorScheme? darkDynamic) {
+          // Use Windows accent color if available, otherwise fallback to pink
+          ColorScheme lightColorScheme;
+          ColorScheme darkColorScheme;
+
+          if (lightDynamic != null && darkDynamic != null) {
+            // Use system colors directly
+            lightColorScheme = lightDynamic;
+            darkColorScheme = darkDynamic.copyWith(
+              surface: const Color(0xFF121212),
+              surfaceContainerLowest: const Color(0xFF0D0D0D),
+              surfaceContainerLow: const Color(0xFF1A1A1A),
+              surfaceContainer: const Color(0xFF202020),
+              surfaceContainerHigh: const Color(0xFF2A2A2A),
+              surfaceContainerHighest: const Color(0xFF333333),
+            );
+          } else {
+            // Fallback to pink theme
+            lightColorScheme = ColorScheme.fromSeed(
+              contrastLevel: 0.5,
+              dynamicSchemeVariant: DynamicSchemeVariant.vibrant,
+              seedColor: Colors.pink,
+              brightness: Brightness.light,
+            );
+            darkColorScheme =
+                ColorScheme.fromSeed(
+                  contrastLevel: 0.3,
+                  dynamicSchemeVariant: DynamicSchemeVariant.vibrant,
+                  seedColor: Colors.pink,
+                  brightness: Brightness.dark,
+                ).copyWith(
+                  surface: const Color(0xFF121212),
+                  surfaceContainerLowest: const Color(0xFF0D0D0D),
+                  surfaceContainerLow: const Color(0xFF1A1A1A),
+                  surfaceContainer: const Color(0xFF202020),
+                  surfaceContainerHigh: const Color(0xFF2A2A2A),
+                  surfaceContainerHighest: const Color(0xFF333333),
+                );
+          }
+
+          return MaterialApp.router(
+            title: 'Flutter Clean Architecture Demo',
+            theme: ThemeData(colorScheme: lightColorScheme, useMaterial3: true),
+            darkTheme: ThemeData(colorScheme: darkColorScheme, useMaterial3: true),
+            themeMode: ThemeMode.system,
+            routerConfig: _router,
+          );
+        },
       ),
     );
   }

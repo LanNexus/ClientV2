@@ -951,6 +951,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     // Show confirmation dialog
     final confirmed = await showDialog<bool>(
       context: context,
+      useRootNavigator: false,
       builder: (context) => AlertDialog(
         title: const Text('Uninstall Game'),
         content: Text('Are you sure you want to uninstall ${widget.game.name}?'),

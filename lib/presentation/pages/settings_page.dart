@@ -60,6 +60,7 @@ class _SettingsPageState extends State<SettingsPage> {
   void _removeDirectory(String directory) {
     showDialog(
       context: context,
+      useRootNavigator: false,
       builder: (context) => AlertDialog(
         title: const Text('Remove Directory'),
         content: Text('Are you sure you want to remove this directory?\n\n$directory'),

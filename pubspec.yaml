@@ -52,6 +52,7 @@ dependencies:
   msix: ^3.16.12
   url_launcher: ^6.3.2
   go_router: ^14.6.2
+  dynamic_color: ^1.7.0
 
 dev_dependencies:
   flutter_test:

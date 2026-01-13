@@ -83,6 +83,9 @@ class GameOperationsProvider extends ChangeNotifier {
       );
 
       // Send completion status
+      // Add a small delay to ensure the dialog is ready to receive updates
+      await Future.delayed(const Duration(milliseconds: 100));
+
       progressController.add(
         InstallProgress(
           status: result.success ? 'Installation complete!' : result.message,
