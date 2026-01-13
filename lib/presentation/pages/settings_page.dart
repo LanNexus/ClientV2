@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:go_router/go_router.dart';
 import '../providers/install_directories_provider.dart';
 import '../../data/services/app_settings_service.dart';
+import 'licenses_page.dart';
 
 enum SettingsSection { directories, general, appearance, about }
 
@@ -18,7 +18,7 @@ class _SettingsPageState extends State<SettingsPage> {
   final AppSettingsService _settingsService = AppSettingsService();
   bool _closeToTray = true;
   bool _isLoadingSettings = true;
-  SettingsSection _selectedSection = SettingsSection.directories;
+  SettingsSection _selectedSection = SettingsSection.general;
 
   @override
   void initState() {
@@ -378,6 +378,18 @@ class _SettingsPageState extends State<SettingsPage> {
               Text(
                 'A Flutter application for discovering and launching games on your local area network. Built with Clean Architecture and Material Design 3.',
                 style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 24),
+              Center(
+                child: FilledButton.tonal(
+                  onPressed: () {
+                    Navigator.push(context, MaterialPageRoute(builder: (context) => const LicensesPage()));
+                  },
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [Icon(Icons.description_outlined, size: 18), SizedBox(width: 8), Text('View Licenses')],
+                  ),
+                ),
               ),
             ],
           ),

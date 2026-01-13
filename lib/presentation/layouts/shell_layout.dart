@@ -57,23 +57,50 @@ class ShellLayout extends StatelessWidget {
       final hasSelectedServer = SelectedServer.server != null;
 
       return Drawer(
-        child: ListView(
-          padding: EdgeInsets.zero,
+        child: Column(
           children: [
-            DrawerHeader(
-              decoration: BoxDecoration(color: colorScheme.primaryContainer),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.end,
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.zero,
                 children: [
-                  Image.asset(
-                    Theme.of(context).brightness == Brightness.dark ? 'assets/logo-white.png' : 'assets/logo.png',
-                    width: 150,
-                    fit: BoxFit.contain,
+                  DrawerHeader(
+                    decoration: BoxDecoration(color: colorScheme.primaryContainer),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Image.asset(
+                          Theme.of(context).brightness == Brightness.dark ? 'assets/logo-white.png' : 'assets/logo.png',
+                          width: 150,
+                          fit: BoxFit.contain,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (hasSelectedServer)
+                    ListTile(
+                      leading: const Icon(Icons.dashboard),
+                      title: const Text('Game Library'),
+                      selected: isOnDashboard,
+                      onTap: () {
+                        Navigator.pop(context);
+                        if (!isOnDashboard) {
+                          context.push('/dashboard');
+                        }
+                      },
+                    ),
+                  ListTile(
+                    leading: const Icon(Icons.settings),
+                    title: const Text('Settings'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      context.push('/settings');
+                    },
                   ),
                 ],
               ),
             ),
+            const Divider(height: 1),
             ListTile(
               leading: const Icon(Icons.router),
               title: const Text('Server Discovery'),
@@ -86,41 +113,6 @@ class ShellLayout extends StatelessWidget {
                   context.read<GameBloc>().add(const ClearGames());
                   context.go('/');
                 }
-              },
-            ),
-            if (hasSelectedServer)
-              ListTile(
-                leading: const Icon(Icons.dashboard),
-                title: const Text('Game Library'),
-                selected: isOnDashboard,
-                onTap: () {
-                  Navigator.pop(context);
-                  if (!isOnDashboard) {
-                    context.push('/dashboard');
-                  }
-                },
-              ),
-            ListTile(
-              leading: const Icon(Icons.settings),
-              title: const Text('Settings'),
-              onTap: () {
-                Navigator.pop(context);
-                context.push('/settings');
-              },
-            ),
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.info_outline),
-              title: const Text('About'),
-              onTap: () {
-                Navigator.pop(context);
-                showAboutDialog(
-                  context: context,
-                  applicationName: 'LAN Nexus',
-                  applicationVersion: '1.0.0',
-                  applicationIcon: Image.asset('assets/icons/48x48.png', height: 48, width: 48, fit: BoxFit.contain),
-                  children: [const Text('A local area network game launcher and discovery application.')],
-                );
               },
             ),
           ],
