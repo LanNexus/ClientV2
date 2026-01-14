@@ -510,346 +510,344 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     double logoTopPosition,
     double logoHeight,
   ) {
-    return Scaffold(
-      body: CustomScrollView(
-        controller: _scrollController,
-        slivers: [
-          // Parallax Hero Image
-          SliverAppBar(
-            expandedHeight: screenHeight * 0.5,
-            pinned: true,
-            stretch: true,
-            backgroundColor: colorScheme.surface,
-            automaticallyImplyLeading: false,
-            title: _showActionBarInAppBar
-                ? Text(
-                    widget.game.name,
-                    style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  )
-                : null,
-            actions: _showActionBarInAppBar
-                ? [
-                    _shouldShowPlayButton()
-                        ? FilledButton.icon(
-                            onPressed: _handlePlay,
-                            icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                            label: const Text('Play'),
-                            style: FilledButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 12),
-                              textStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-                            ),
-                          )
-                        : FilledButton.icon(
-                            onPressed: _handleInstall,
-                            icon: const Icon(Icons.download_rounded, size: 20),
-                            label: const Text('Install'),
-                            style: FilledButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 12),
-                              textStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-                              backgroundColor: colorScheme.secondary,
-                              foregroundColor: colorScheme.onSecondary,
-                            ),
+    return CustomScrollView(
+      controller: _scrollController,
+      slivers: [
+        // Parallax Hero Image
+        SliverAppBar(
+          expandedHeight: screenHeight * 0.5,
+          pinned: true,
+          stretch: true,
+          backgroundColor: colorScheme.surface,
+          automaticallyImplyLeading: false,
+          title: _showActionBarInAppBar
+              ? Text(
+                  widget.game.name,
+                  style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                )
+              : null,
+          actions: _showActionBarInAppBar
+              ? [
+                  _shouldShowPlayButton()
+                      ? FilledButton.icon(
+                          onPressed: _handlePlay,
+                          icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                          label: const Text('Play'),
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 12),
+                            textStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
                           ),
-                    IconButton(
-                      onPressed: () {},
-                      icon: const Icon(Icons.favorite_border_rounded),
-                      tooltip: 'Add to favorites',
+                        )
+                      : FilledButton.icon(
+                          onPressed: _handleInstall,
+                          icon: const Icon(Icons.download_rounded, size: 20),
+                          label: const Text('Install'),
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 12),
+                            textStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                            backgroundColor: colorScheme.secondary,
+                            foregroundColor: colorScheme.onSecondary,
+                          ),
+                        ),
+                  IconButton(
+                    onPressed: () {},
+                    icon: const Icon(Icons.favorite_border_rounded),
+                    tooltip: 'Add to favorites',
+                  ),
+                  Builder(
+                    builder: (context) => IconButton(
+                      onPressed: () => _showMoreMenu(context),
+                      icon: const Icon(Icons.more_vert_rounded),
+                      tooltip: 'More options',
                     ),
-                    Builder(
-                      builder: (context) => IconButton(
-                        onPressed: () => _showMoreMenu(context),
-                        icon: const Icon(Icons.more_vert_rounded),
-                        tooltip: 'More options',
-                      ),
+                  ),
+                ]
+              : null,
+          flexibleSpace: FlexibleSpaceBar(
+            stretchModes: const [StretchMode.zoomBackground, StretchMode.blurBackground],
+            background: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Background image
+                Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [colorScheme.primaryContainer, colorScheme.surfaceContainerHighest],
                     ),
-                  ]
-                : null,
-            flexibleSpace: FlexibleSpaceBar(
-              stretchModes: const [StretchMode.zoomBackground, StretchMode.blurBackground],
-              background: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // Background image
-                  Container(
+                  ),
+                  child: widget.game.heroImage != null
+                      ? _buildImage(widget.game.heroImage!)
+                      : widget.game.headerImage != null
+                      ? _buildImage(widget.game.headerImage!)
+                      : widget.game.imagePath != null
+                      ? _buildImage(widget.game.imagePath!)
+                      : Center(
+                          child: Icon(
+                            Icons.sports_esports_rounded,
+                            size: 120,
+                            color: colorScheme.onPrimaryContainer.withOpacity(0.2),
+                          ),
+                        ),
+                ),
+                // Gradient fade at bottom
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: 50,
+                  child: Container(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
-                        colors: [colorScheme.primaryContainer, colorScheme.surfaceContainerHighest],
-                      ),
-                    ),
-                    child: widget.game.heroImage != null
-                        ? _buildImage(widget.game.heroImage!)
-                        : widget.game.headerImage != null
-                        ? _buildImage(widget.game.headerImage!)
-                        : widget.game.imagePath != null
-                        ? _buildImage(widget.game.imagePath!)
-                        : Center(
-                            child: Icon(
-                              Icons.sports_esports_rounded,
-                              size: 120,
-                              color: colorScheme.onPrimaryContainer.withOpacity(0.2),
-                            ),
-                          ),
-                  ),
-                  // Gradient fade at bottom
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    height: 50,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [Colors.transparent, colorScheme.surface],
-                        ),
+                        colors: [Colors.transparent, colorScheme.surface],
                       ),
                     ),
                   ),
-                  // Game logo/title at bottom left
-                  Positioned(
-                    top: logoTopPosition - logoHeight,
-                    left: 24,
-                    right: 24,
-                    child: RepaintBoundary(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          widget.game.logo != null
-                              ? _buildLogoImage(widget.game.logo!)
-                              : Text(
-                                  widget.game.name,
-                                  style: textTheme.headlineLarge?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                    color: colorScheme.onSurface,
-                                  ),
+                ),
+                // Game logo/title at bottom left
+                Positioned(
+                  top: logoTopPosition - logoHeight,
+                  left: 24,
+                  right: 24,
+                  child: RepaintBoundary(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        widget.game.logo != null
+                            ? _buildLogoImage(widget.game.logo!)
+                            : Text(
+                                widget.game.name,
+                                style: textTheme.headlineLarge?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                  color: colorScheme.onSurface,
                                 ),
+                              ),
 
-                          const SizedBox(height: 32),
-                        ],
-                      ),
+                        const SizedBox(height: 32),
+                      ],
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
+        ),
 
-          // Action bar with glass effect overlapping hero image
-          SliverToBoxAdapter(
-            child: AnimatedOpacity(
-              opacity: _getActionBarOpacity(),
-              duration: const Duration(milliseconds: 150),
-              child: ClipRect(
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _shouldShowPlayButton()
-                              ? FilledButton.icon(
-                                  onPressed: _handlePlay,
-                                  icon: const Icon(Icons.play_arrow_rounded),
-                                  label: const Text('Play'),
-                                  style: FilledButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(vertical: 16),
-                                    textStyle: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                                  ),
-                                )
-                              : FilledButton.icon(
-                                  onPressed: _handleInstall,
-                                  icon: const Icon(Icons.download_rounded),
-                                  label: const Text('Install'),
-                                  style: FilledButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(vertical: 16),
-                                    textStyle: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                                    backgroundColor: colorScheme.secondary,
-                                    foregroundColor: colorScheme.onSecondary,
-                                  ),
+        // Action bar with glass effect overlapping hero image
+        SliverToBoxAdapter(
+          child: AnimatedOpacity(
+            opacity: _getActionBarOpacity(),
+            duration: const Duration(milliseconds: 150),
+            child: ClipRect(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _shouldShowPlayButton()
+                            ? FilledButton.icon(
+                                onPressed: _handlePlay,
+                                icon: const Icon(Icons.play_arrow_rounded),
+                                label: const Text('Play'),
+                                style: FilledButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(vertical: 16),
+                                  textStyle: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
                                 ),
+                              )
+                            : FilledButton.icon(
+                                onPressed: _handleInstall,
+                                icon: const Icon(Icons.download_rounded),
+                                label: const Text('Install'),
+                                style: FilledButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(vertical: 16),
+                                  textStyle: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                                  backgroundColor: colorScheme.secondary,
+                                  foregroundColor: colorScheme.onSecondary,
+                                ),
+                              ),
+                      ),
+                      const SizedBox(width: 12),
+                      IconButton.filled(
+                        onPressed: () {},
+                        icon: const Icon(Icons.favorite_border_rounded),
+                        style: IconButton.styleFrom(
+                          backgroundColor: colorScheme.surfaceContainerHighest.withOpacity(0.7),
+                          foregroundColor: colorScheme.onSurface,
                         ),
-                        const SizedBox(width: 12),
-                        IconButton.filled(
-                          onPressed: () {},
-                          icon: const Icon(Icons.favorite_border_rounded),
+                      ),
+                      const SizedBox(width: 8),
+                      Builder(
+                        builder: (context) => IconButton.filled(
+                          onPressed: () => _showMoreMenu(context),
+                          icon: const Icon(Icons.more_horiz_rounded),
                           style: IconButton.styleFrom(
                             backgroundColor: colorScheme.surfaceContainerHighest.withOpacity(0.7),
                             foregroundColor: colorScheme.onSurface,
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Builder(
-                          builder: (context) => IconButton.filled(
-                            onPressed: () => _showMoreMenu(context),
-                            icon: const Icon(Icons.more_horiz_rounded),
-                            style: IconButton.styleFrom(
-                              backgroundColor: colorScheme.surfaceContainerHighest.withOpacity(0.7),
-                              foregroundColor: colorScheme.onSurface,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
           ),
+        ),
 
-          // Description section
-          SliverToBoxAdapter(
-            child: Transform.translate(
-              offset: const Offset(0, -20),
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('About', style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
-                    Html(
-                      data: widget.game.description ?? '<p>No description available.</p>',
-                      style: {
-                        'body': Style(
-                          margin: Margins.zero,
-                          padding: HtmlPaddings.zero,
-                          fontSize: FontSize(textTheme.bodyLarge?.fontSize ?? 16),
-                          color: colorScheme.onSurfaceVariant,
-                          lineHeight: const LineHeight(1.6),
-                        ),
-                        'p': Style(margin: Margins.only(bottom: 12)),
-                        'a': Style(color: colorScheme.primary, textDecoration: TextDecoration.underline),
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-
-          // Additional info cards
-          SliverToBoxAdapter(
+        // Description section
+        SliverToBoxAdapter(
+          child: Transform.translate(
+            offset: const Offset(0, -20),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
+              padding: const EdgeInsets.all(24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Details', style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 16),
-                  // Players online card
-                  if (widget.game.playersOnline.isNotEmpty) ...[
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: colorScheme.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(12),
+                  Text('About', style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+                  Html(
+                    data: widget.game.description ?? '<p>No description available.</p>',
+                    style: {
+                      'body': Style(
+                        margin: Margins.zero,
+                        padding: HtmlPaddings.zero,
+                        fontSize: FontSize(textTheme.bodyLarge?.fontSize ?? 16),
+                        color: colorScheme.onSurfaceVariant,
+                        lineHeight: const LineHeight(1.6),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(Icons.people_rounded, color: colorScheme.primary, size: 24),
-                              const SizedBox(width: 16),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Players Online',
-                                    style: textTheme.labelMedium?.copyWith(color: colorScheme.onSurfaceVariant),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '${widget.game.playersOnline.length} ${widget.game.playersOnline.length == 1 ? 'player' : 'players'}',
-                                    style: textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Divider(color: colorScheme.outlineVariant.withOpacity(0.5)),
-                          const SizedBox(height: 12),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: widget.game.playersOnline.map((player) {
-                              return Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: colorScheme.primaryContainer.withOpacity(0.5),
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(color: colorScheme.primary.withOpacity(0.3), width: 1),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      width: 8,
-                                      height: 8,
-                                      decoration: BoxDecoration(color: Colors.green, shape: BoxShape.circle),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(player, style: textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w500)),
-                                  ],
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  _DetailRow(
-                    icon: Icons.folder_open_rounded,
-                    label: 'Installation Status',
-                    value: _isInstalled ? 'Installed' : 'Not Installed',
-                    valueColor: _isInstalled ? Colors.green : colorScheme.error,
-                    colorScheme: colorScheme,
-                    textTheme: textTheme,
-                  ),
-                  const SizedBox(height: 12),
-                  if (_currentInstallPath != null || widget.game.installPath != null) ...[
-                    _DetailRow(
-                      icon: Icons.folder_rounded,
-                      label: 'Install Path',
-                      value: _currentInstallPath ?? widget.game.installPath!,
-                      colorScheme: colorScheme,
-                      textTheme: textTheme,
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  _DetailRow(
-                    icon: Icons.schedule_rounded,
-                    label: 'Last Played',
-                    value: _formatLastPlayed(widget.game.lastPlayed),
-                    colorScheme: colorScheme,
-                    textTheme: textTheme,
-                  ),
-                  const SizedBox(height: 12),
-                  _DetailRow(
-                    icon: Icons.tag_rounded,
-                    label: 'Game ID',
-                    value: widget.game.id,
-                    colorScheme: colorScheme,
-                    textTheme: textTheme,
+                      'p': Style(margin: Margins.only(bottom: 12)),
+                      'a': Style(color: colorScheme.primary, textDecoration: TextDecoration.underline),
+                    },
                   ),
                 ],
               ),
             ),
           ),
+        ),
 
-          // Bottom padding
-          const SliverToBoxAdapter(child: SizedBox(height: 48)),
-        ],
-      ),
+        // Additional info cards
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Details', style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 16),
+                // Players online card
+                if (widget.game.playersOnline.isNotEmpty) ...[
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: colorScheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(Icons.people_rounded, color: colorScheme.primary, size: 24),
+                            const SizedBox(width: 16),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Players Online',
+                                  style: textTheme.labelMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${widget.game.playersOnline.length} ${widget.game.playersOnline.length == 1 ? 'player' : 'players'}',
+                                  style: textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Divider(color: colorScheme.outlineVariant.withOpacity(0.5)),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: widget.game.playersOnline.map((player) {
+                            return Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: colorScheme.primaryContainer.withOpacity(0.5),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: colorScheme.primary.withOpacity(0.3), width: 1),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 8,
+                                    height: 8,
+                                    decoration: BoxDecoration(color: Colors.green, shape: BoxShape.circle),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(player, style: textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w500)),
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                _DetailRow(
+                  icon: Icons.folder_open_rounded,
+                  label: 'Installation Status',
+                  value: _isInstalled ? 'Installed' : 'Not Installed',
+                  valueColor: _isInstalled ? Colors.green : colorScheme.error,
+                  colorScheme: colorScheme,
+                  textTheme: textTheme,
+                ),
+                const SizedBox(height: 12),
+                if (_currentInstallPath != null || widget.game.installPath != null) ...[
+                  _DetailRow(
+                    icon: Icons.folder_rounded,
+                    label: 'Install Path',
+                    value: _currentInstallPath ?? widget.game.installPath!,
+                    colorScheme: colorScheme,
+                    textTheme: textTheme,
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                _DetailRow(
+                  icon: Icons.schedule_rounded,
+                  label: 'Last Played',
+                  value: _formatLastPlayed(widget.game.lastPlayed),
+                  colorScheme: colorScheme,
+                  textTheme: textTheme,
+                ),
+                const SizedBox(height: 12),
+                _DetailRow(
+                  icon: Icons.tag_rounded,
+                  label: 'Game ID',
+                  value: widget.game.id,
+                  colorScheme: colorScheme,
+                  textTheme: textTheme,
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        // Bottom padding
+        const SliverToBoxAdapter(child: SizedBox(height: 48)),
+      ],
     );
   }
 

@@ -97,127 +97,126 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
-    return Scaffold(
-      body: NetworkBackground(
-        child: CustomScrollView(
-          slivers: [
-            // Expressive App Bar with large title
-            SliverAppBar.large(
-              expandedHeight: 140,
-              pinned: true,
-              backgroundColor: colorScheme.surface.withOpacity(0.85),
-              flexibleSpace: FlexibleSpaceBar(
-                title: Text(
-                  'Discover',
-                  style: textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold, color: colorScheme.onSurface),
-                ),
-                titlePadding: const EdgeInsets.only(left: 24, bottom: 16),
+    return NetworkBackground(
+      child: CustomScrollView(
+        slivers: [
+          // Expressive App Bar with large title
+          SliverAppBar.large(
+            expandedHeight: 140,
+            pinned: true,
+            automaticallyImplyLeading: false,
+            backgroundColor: colorScheme.surface.withOpacity(0.85),
+            flexibleSpace: FlexibleSpaceBar(
+              title: Text(
+                'Discover',
+                style: textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold, color: colorScheme.onSurface),
               ),
-              actions: [
+              titlePadding: const EdgeInsets.only(left: 24, bottom: 16),
+            ),
+            actions: [
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: IconButton(
+                  icon: Icon(
+                    _hideOnlineServers ? Icons.cloud_off : Icons.cloud_queue,
+                    color: _hideOnlineServers ? colorScheme.primary : colorScheme.onSurfaceVariant,
+                  ),
+                  tooltip: _hideOnlineServers ? 'Show online servers' : 'Hide online servers',
+                  onPressed: () {
+                    setState(() {
+                      _hideOnlineServers = !_hideOnlineServers;
+                      _applyFilter();
+                    });
+                  },
+                ),
+              ),
+              if (_scanning)
                 Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: IconButton(
-                    icon: Icon(
-                      _hideOnlineServers ? Icons.cloud_off : Icons.cloud_queue,
-                      color: _hideOnlineServers ? colorScheme.primary : colorScheme.onSurfaceVariant,
-                    ),
-                    tooltip: _hideOnlineServers ? 'Show online servers' : 'Hide online servers',
-                    onPressed: () {
-                      setState(() {
-                        _hideOnlineServers = !_hideOnlineServers;
-                        _applyFilter();
-                      });
+                  padding: const EdgeInsets.only(right: 16),
+                  child: AnimatedBuilder(
+                    animation: _pulseController,
+                    builder: (context, child) {
+                      return Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: colorScheme.primaryContainer,
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: colorScheme.primary),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Scanning',
+                              style: textTheme.labelMedium?.copyWith(
+                                color: colorScheme.onPrimaryContainer,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
                     },
                   ),
                 ),
-                if (_scanning)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 16),
-                    child: AnimatedBuilder(
-                      animation: _pulseController,
-                      builder: (context, child) {
-                        return Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: colorScheme.primaryContainer,
-                            borderRadius: BorderRadius.circular(24),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(strokeWidth: 2, color: colorScheme.primary),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Scanning',
-                                style: textTheme.labelMedium?.copyWith(
-                                  color: colorScheme.onPrimaryContainer,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-              ],
-            ),
+            ],
+          ),
 
-            // Content
-            if (_loading)
-              SliverFillRemaining(child: _buildLoadingState(context, colorScheme, textTheme))
-            else if (_filteredServers.isEmpty)
-              SliverFillRemaining(child: _buildEmptyState(context, colorScheme, textTheme))
-            else ...[
-              // Server count header
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: colorScheme.secondaryContainer,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          '${_filteredServers.length} server${_filteredServers.length != 1 ? 's' : ''} found',
-                          style: textTheme.labelLarge?.copyWith(
-                            color: colorScheme.onSecondaryContainer,
-                            fontWeight: FontWeight.w600,
-                          ),
+          // Content
+          if (_loading)
+            SliverFillRemaining(child: _buildLoadingState(context, colorScheme, textTheme))
+          else if (_filteredServers.isEmpty)
+            SliverFillRemaining(child: _buildEmptyState(context, colorScheme, textTheme))
+          else ...[
+            // Server count header
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: colorScheme.secondaryContainer,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        '${_filteredServers.length} server${_filteredServers.length != 1 ? 's' : ''} found',
+                        style: textTheme.labelLarge?.copyWith(
+                          color: colorScheme.onSecondaryContainer,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
+            ),
 
-              // Server list
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                sliver: SliverList(
-                  delegate: SliverChildBuilderDelegate((context, index) {
-                    final server = _filteredServers[index];
-                    final isSelected = SelectedServer.server == server;
-                    return _buildServerCard(context, server, isSelected, colorScheme, textTheme);
-                  }, childCount: _filteredServers.length),
-                ),
+            // Server list
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: SliverList(
+                delegate: SliverChildBuilderDelegate((context, index) {
+                  final server = _filteredServers[index];
+                  final isSelected = SelectedServer.server == server;
+                  return _buildServerCard(context, server, isSelected, colorScheme, textTheme);
+                }, childCount: _filteredServers.length),
               ),
+            ),
 
-              // Security notice
-              SliverToBoxAdapter(child: _buildSecurityNotice(context, colorScheme, textTheme)),
+            // Security notice
+            SliverToBoxAdapter(child: _buildSecurityNotice(context, colorScheme, textTheme)),
 
-              // Bottom spacing
-              const SliverToBoxAdapter(child: SizedBox(height: 24)),
-            ],
+            // Bottom spacing
+            const SliverToBoxAdapter(child: SizedBox(height: 24)),
           ],
-        ),
+        ],
       ),
     );
   }

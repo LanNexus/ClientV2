@@ -8,11 +8,43 @@ import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
 
 /// Shell layout that wraps all pages with a persistent custom title bar
-class ShellLayout extends StatelessWidget {
+class ShellLayout extends StatefulWidget {
   final Widget child;
   final GoRouterState state;
 
   const ShellLayout({super.key, required this.child, required this.state});
+
+  @override
+  State<ShellLayout> createState() => _ShellLayoutState();
+}
+
+class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStateMixin {
+  bool drawerOpen = false;
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  late AnimationController _animationController;
+
+  @override
+  void initState() {
+    super.initState();
+    _animationController = AnimationController(vsync: this, duration: const Duration(milliseconds: 300));
+  }
+
+  @override
+  void dispose() {
+    _animationController.dispose();
+    super.dispose();
+  }
+
+  bool _shouldUseWhiteLogo(Color backgroundColor) {
+    // Use white logo if background is dark or near hot pink
+    final HSLColor hsl = HSLColor.fromColor(backgroundColor);
+
+    // Check if color is in pink/magenta hue range (300-360 degrees) with high saturation
+    final isHotPink = hsl.hue >= 250 && hsl.hue <= 360 || hsl.hue <= 40 && hsl.saturation >= 0.5;
+
+    // Use white logo if dark background or if already hot pink
+    return isHotPink;
+  }
 
   String _getTitleForRoute(String location) {
     if (location == '/') {
@@ -23,7 +55,7 @@ class ShellLayout extends StatelessWidget {
       return 'LAN Nexus - Settings';
     } else if (location.startsWith('/game/')) {
       // Try to get game from extra
-      final game = state.extra as Game?;
+      final game = widget.state.extra as Game?;
       if (game != null) {
         return 'LAN Nexus - ${game.name}';
       }
@@ -33,18 +65,26 @@ class ShellLayout extends StatelessWidget {
   }
 
   Widget? _getLeadingForRoute(BuildContext context, String location) {
-    if (location == '/') {
-      return Builder(
-        builder: (context) =>
-            IconButton(icon: const Icon(Icons.menu), onPressed: () => Scaffold.of(context).openDrawer()),
-      );
-    } else if (location == '/dashboard') {
-      return Builder(
-        builder: (context) =>
-            IconButton(icon: const Icon(Icons.menu), onPressed: () => Scaffold.of(context).openDrawer()),
+    if (location == '/' || location == '/dashboard') {
+      return IconButton(
+        icon: AnimatedIcon(icon: AnimatedIcons.menu_arrow, progress: _animationController),
+        onPressed: () {
+          if (drawerOpen) {
+            Navigator.pop(context);
+          } else {
+            _scaffoldKey.currentState?.openDrawer();
+          }
+        },
       );
     } else if (location == '/settings' || location.startsWith('/game/')) {
-      return IconButton(icon: const Icon(Icons.arrow_back), onPressed: () => context.pop());
+      _animationController.forward();
+      return IconButton(
+        icon: AnimatedIcon(icon: AnimatedIcons.menu_arrow, progress: _animationController),
+        onPressed: () {
+          _animationController.reverse();
+          context.pop();
+        },
+      );
     }
     return null;
   }
@@ -70,7 +110,9 @@ class ShellLayout extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
                         Image.asset(
-                          Theme.of(context).brightness == Brightness.dark ? 'assets/logo-white.png' : 'assets/logo.png',
+                          _shouldUseWhiteLogo(colorScheme.primaryContainer)
+                              ? 'assets/logo-white.png'
+                              : 'assets/logo.png',
                           width: 150,
                           fit: BoxFit.contain,
                         ),
@@ -124,14 +166,31 @@ class ShellLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final location = state.uri.toString();
+    final location = widget.state.uri.toString();
+    final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      drawer: _getDrawerForRoute(context, location),
       body: Column(
         children: [
           CustomTitleBar(title: _getTitleForRoute(location), leading: _getLeadingForRoute(context, location)),
-          Expanded(child: child),
+          Expanded(
+            child: Scaffold(
+              key: _scaffoldKey,
+              backgroundColor: colorScheme.surface,
+              drawer: _getDrawerForRoute(context, location),
+              onDrawerChanged: (isOpen) {
+                setState(() {
+                  drawerOpen = isOpen;
+                  if (isOpen) {
+                    _animationController.forward();
+                  } else {
+                    _animationController.reverse();
+                  }
+                });
+              },
+              body: widget.child,
+            ),
+          ),
         ],
       ),
     );

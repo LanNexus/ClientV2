@@ -104,6 +104,7 @@ class _InstallLocationPickerDialogState extends State<InstallLocationPickerDialo
                           child: Row(
                             children: [
                               Radio<String>(
+                                activeColor: colorScheme.onPrimaryContainer,
                                 value: directory.path,
                                 groupValue: _selectedPath,
                                 onChanged: (value) {
@@ -115,7 +116,7 @@ class _InstallLocationPickerDialogState extends State<InstallLocationPickerDialo
                               const SizedBox(width: 12),
                               Icon(
                                 Icons.folder,
-                                color: isSelected ? colorScheme.primary : colorScheme.onSurfaceVariant,
+                                color: isSelected ? colorScheme.onPrimaryContainer : colorScheme.onSurfaceVariant,
                               ),
                               const SizedBox(width: 12),
                               Expanded(
@@ -126,7 +127,7 @@ class _InstallLocationPickerDialogState extends State<InstallLocationPickerDialo
                                       directory.path,
                                       style: textTheme.bodyMedium?.copyWith(
                                         fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                                        color: isSelected ? colorScheme.primary : colorScheme.onSurface,
+                                        color: isSelected ? colorScheme.onPrimaryContainer : colorScheme.onSurface,
                                       ),
                                     ),
                                     if (directory.isDefault) ...[

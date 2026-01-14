@@ -3,9 +3,10 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
-  dynamic_color
   flutter_js
   screen_retriever_windows
+  snap_layouts
+  system_theme
   tray_manager
   url_launcher_windows
   window_manager

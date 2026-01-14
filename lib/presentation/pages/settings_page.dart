@@ -82,40 +82,40 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
 
-    return Scaffold(
-      body: Row(
-        children: [
-          // Sidebar
-          Container(
-            width: 240,
-            decoration: BoxDecoration(
-              color: colorScheme.surfaceContainerLow,
-              border: Border(right: BorderSide(color: colorScheme.outlineVariant)),
-            ),
-            child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              children: [
-                _buildSidebarItem(icon: Icons.tune_rounded, label: 'General', section: SettingsSection.general),
-                _buildSidebarItem(
-                  icon: Icons.folder_rounded,
-                  label: 'Install Directories',
-                  section: SettingsSection.directories,
-                ),
-
-                // _buildSidebarItem(
-                //   icon: Icons.palette_rounded,
-                //   label: 'Appearance',
-                //   section: SettingsSection.appearance,
-                // ),
-                _buildSidebarItem(icon: Icons.info_rounded, label: 'About', section: SettingsSection.about),
-              ],
-            ),
+    return Row(
+      children: [
+        // Sidebar
+        Container(
+          width: 240,
+          decoration: BoxDecoration(
+            color: colorScheme.surfaceContainerLow,
+            border: Border(right: BorderSide(color: colorScheme.outlineVariant)),
           ),
+          child: ListView(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            children: [
+              _buildSidebarItem(icon: Icons.tune_rounded, label: 'General', section: SettingsSection.general),
+              _buildSidebarItem(
+                icon: Icons.folder_rounded,
+                label: 'Install Directories',
+                section: SettingsSection.directories,
+              ),
 
-          // Content Area
-          Expanded(child: _buildContent()),
-        ],
-      ),
+              // _buildSidebarItem(
+              //   icon: Icons.palette_rounded,
+              //   label: 'Appearance',
+              //   section: SettingsSection.appearance,
+              // ),
+              _buildSidebarItem(icon: Icons.info_rounded, label: 'About', section: SettingsSection.about),
+            ],
+          ),
+        ),
+
+        // Content Area
+        Expanded(
+          child: Container(color: colorScheme.surface, child: _buildContent()),
+        ),
+      ],
     );
   }
 
@@ -172,6 +172,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
     return StreamBuilder<List<InstallDirectory>>(
       stream: _provider.directories,
+      initialData: _provider.currentDirectories,
       builder: (context, snapshot) {
         final directories = snapshot.data ?? [];
 
@@ -200,7 +201,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   decoration: BoxDecoration(
                     color: colorScheme.surfaceContainerLow,
                     borderRadius: BorderRadius.circular(12),
-                    border: dir.isDefault ? Border.all(color: colorScheme.primary, width: 2) : null,
+                    border: Border.all(color: dir.isDefault ? colorScheme.primary : Colors.transparent, width: 2),
                   ),
                   child: ListTile(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -208,33 +209,35 @@ class _SettingsPageState extends State<SettingsPage> {
                       Icons.folder_rounded,
                       color: dir.isDefault ? colorScheme.primary : colorScheme.onSurfaceVariant,
                     ),
-                    title: Text(
-                      dir.path,
-                      style: textTheme.bodyLarge?.copyWith(
-                        fontWeight: dir.isDefault ? FontWeight.w600 : FontWeight.normal,
+                    title: Text(dir.path, style: textTheme.bodyLarge),
+                    subtitle: Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.check_circle,
+                            size: 16,
+                            color: dir.isDefault ? colorScheme.primary : Colors.transparent,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            dir.isDefault ? 'Default' : '',
+                            style: textTheme.labelSmall?.copyWith(color: colorScheme.primary),
+                          ),
+                        ],
                       ),
                     ),
-                    subtitle: dir.isDefault
-                        ? Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Row(
-                              children: [
-                                Icon(Icons.check_circle, size: 16, color: colorScheme.primary),
-                                const SizedBox(width: 4),
-                                Text('Default', style: textTheme.labelSmall?.copyWith(color: colorScheme.primary)),
-                              ],
-                            ),
-                          )
-                        : null,
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (!dir.isDefault)
-                          IconButton(
-                            icon: const Icon(Icons.favorite_border_rounded),
-                            tooltip: 'Set as default',
-                            onPressed: () => _provider.setDefaultDirectory(dir.path),
+                        IconButton(
+                          icon: Icon(
+                            dir.isDefault ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                            color: dir.isDefault ? colorScheme.primary : null,
                           ),
+                          tooltip: dir.isDefault ? 'Default directory' : 'Set as default',
+                          onPressed: dir.isDefault ? null : () => _provider.setDefaultDirectory(dir.path),
+                        ),
                         IconButton(
                           icon: const Icon(Icons.delete_outline_rounded),
                           tooltip: 'Remove',

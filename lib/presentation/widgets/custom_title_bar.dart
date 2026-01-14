@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:snap_layouts/snap_layouts.dart';
 import 'package:window_manager/window_manager.dart';
 import '../providers/download_state_provider.dart';
 
@@ -138,18 +139,47 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
               windowManager.minimize();
             },
           ),
-          _WindowButton(
-            icon: _isMaximized ? Icons.filter_none : Icons.crop_square,
-            tooltip: _isMaximized ? 'Restore' : 'Maximize',
-            foregroundColor: foregroundColor,
-            onPressed: () async {
-              if (await windowManager.isMaximized()) {
-                windowManager.unmaximize();
-              } else {
-                windowManager.maximize();
+          FutureBuilder(
+            future: windowManager.isMaximized(),
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return SnapLayoutsButton.maximize(
+                  brightness: Theme.of(context).brightness,
+                  onPressed: () async {
+                    windowManager.maximize();
+                  },
+                );
               }
+              final isMaximized = snapshot.data ?? false;
+              if (isMaximized) {
+                return SnapLayoutsButton.unmaximize(
+                  brightness: Theme.of(context).brightness,
+                  onPressed: () async {
+                    windowManager.unmaximize();
+                  },
+                );
+              }
+              return SnapLayoutsButton.maximize(
+                brightness: Theme.of(context).brightness,
+                onPressed: () async {
+                  windowManager.maximize();
+                },
+              );
             },
           ),
+
+          // _WindowButton(
+          //   icon: _isMaximized ? Icons.filter_none : Icons.crop_square,
+          //   tooltip: _isMaximized ? 'Restore' : 'Maximize',
+          //   foregroundColor: foregroundColor,
+          //   onPressed: () async {
+          //     if (await windowManager.isMaximized()) {
+          //       windowManager.unmaximize();
+          //     } else {
+          //       windowManager.maximize();
+          //     }
+          //   },
+          // ),
           _WindowButton(
             icon: Icons.close,
             tooltip: 'Close',
@@ -195,7 +225,7 @@ class _WindowButtonState extends State<_WindowButton> {
     if (widget.isClose) {
       hoverColor = _isHovered ? Colors.red : Colors.transparent;
     } else {
-      hoverColor = _isHovered ? colorScheme.onSurface.withOpacity(0.1) : Colors.transparent;
+      hoverColor = _isHovered ? colorScheme.onSurface.withOpacity(0.05) : Colors.transparent;
     }
 
     return Tooltip(
