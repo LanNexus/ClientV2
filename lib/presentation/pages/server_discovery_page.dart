@@ -427,9 +427,9 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
       child: Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: colorScheme.tertiaryContainer.withOpacity(0.4),
+          color: colorScheme.tertiaryContainer,
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: colorScheme.tertiary.withOpacity(0.3)),
+          border: Border.all(color: colorScheme.tertiary),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -437,11 +437,8 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
             Container(
               width: 48,
               height: 48,
-              decoration: BoxDecoration(
-                color: colorScheme.tertiary.withOpacity(0.2),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(Icons.shield_rounded, color: colorScheme.tertiary, size: 28),
+              decoration: BoxDecoration(color: colorScheme.onTertiary, borderRadius: BorderRadius.circular(14)),
+              child: Icon(Icons.shield_rounded, color: colorScheme.tertiaryContainer, size: 28),
             ),
             const SizedBox(width: 16),
             Expanded(
@@ -458,10 +455,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
                   const SizedBox(height: 6),
                   Text(
                     'Only connect to servers you trust. Updates and data will be pulled from the selected server.',
-                    style: textTheme.bodyMedium?.copyWith(
-                      color: colorScheme.onTertiaryContainer.withOpacity(0.8),
-                      height: 1.4,
-                    ),
+                    style: textTheme.bodyMedium?.copyWith(color: colorScheme.onTertiaryContainer, height: 1.4),
                   ),
                 ],
               ),
