@@ -87,7 +87,7 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
                 }
               },
               child: Padding(
-                padding: const EdgeInsets.only(left: 16),
+                padding: const EdgeInsets.only(left: 16, top: 10, bottom: 10),
                 child: Row(
                   children: [
                     Text(
