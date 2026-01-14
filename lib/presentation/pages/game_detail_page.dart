@@ -551,11 +551,11 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                             foregroundColor: colorScheme.onSecondary,
                           ),
                         ),
-                  IconButton(
-                    onPressed: () {},
-                    icon: const Icon(Icons.favorite_border_rounded),
-                    tooltip: 'Add to favorites',
-                  ),
+                  // IconButton(
+                  //   onPressed: () {},
+                  //   icon: const Icon(Icons.favorite_border_rounded),
+                  //   tooltip: 'Add to favorites',
+                  // ),
                   Builder(
                     builder: (context) => IconButton(
                       onPressed: () => _showMoreMenu(context),
@@ -675,15 +675,15 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                               ),
                       ),
                       const SizedBox(width: 12),
-                      IconButton.filled(
-                        onPressed: () {},
-                        icon: const Icon(Icons.favorite_border_rounded),
-                        style: IconButton.styleFrom(
-                          backgroundColor: colorScheme.surfaceContainerHighest.withOpacity(0.7),
-                          foregroundColor: colorScheme.onSurface,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
+
+                      // IconButton.filled(
+                      //   onPressed: () {},
+                      //   icon: const Icon(Icons.favorite_border_rounded),
+                      //   style: IconButton.styleFrom(
+                      //     backgroundColor: colorScheme.surfaceContainerHighest.withOpacity(0.7),
+                      //     foregroundColor: colorScheme.onSurface,
+                      //   ),
+                      // ),
                       Builder(
                         builder: (context) => IconButton.filled(
                           onPressed: () => _showMoreMenu(context),
