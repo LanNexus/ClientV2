@@ -91,7 +91,7 @@ class GameLauncherService {
       // Resolve the full path to the executable
       final exeFile = File(exePath);
       final fullExePath = workingDirectory != null
-          ? '${workingDirectory}${Platform.pathSeparator}$exePath'
+          ? '$workingDirectory${Platform.pathSeparator}$exePath'
           : exeFile.absolute.path;
 
       // Use exe directory as working directory if not specified

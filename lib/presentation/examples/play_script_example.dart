@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import '../../data/services/js_script_executor_service.dart';
 import '../../data/services/game_launcher_service.dart';
 import '../../domain/entities/game.dart';

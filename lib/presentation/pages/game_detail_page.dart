@@ -4,7 +4,6 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_html/flutter_html.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:go_router/go_router.dart';
 import '../../domain/entities/game.dart';
 import '../../data/services/game_storage_service.dart';
 import '../providers/install_directories_provider.dart';
@@ -75,7 +74,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     final width = imageInfo.image.width.toDouble();
     final height = imageInfo.image.height.toDouble();
     final aspectRatio = width / height;
-    late final maxWidth;
+    late final double maxWidth;
 
     if (aspectRatio > 1.2) {
       maxWidth = (expandedHeight * 0.85);

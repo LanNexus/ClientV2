@@ -28,7 +28,7 @@ class GameRepositoryImpl implements GameRepository {
         _cachedGames = gamesWithPaths;
         return gamesWithPaths;
       }
-    } catch (e, stackTrace) {
+    } catch (e) {
       print('=== Failed to fetch games from API ===');
       print('Error: $e');
 

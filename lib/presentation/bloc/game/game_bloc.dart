@@ -121,9 +121,7 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       }
 
       // Fallback to repository if not in state
-      if (game == null) {
-        game = await repository.getGameById(event.gameId, fetchFromApi: false);
-      }
+      game ??= await repository.getGameById(event.gameId, fetchFromApi: false);
 
       if (game == null) {
         throw Exception('Game not found: ${event.gameId}');
