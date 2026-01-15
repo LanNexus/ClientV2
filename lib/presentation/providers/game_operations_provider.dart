@@ -18,6 +18,10 @@ class GameOperationsProvider extends ChangeNotifier {
   final Map<String, bool> _uninstalling = {};
   final Map<String, bool> _running = {};
 
+  // Throttle taskbar updates to avoid overwhelming the UI
+  DateTime? _lastTaskbarUpdate;
+  static const _taskbarUpdateInterval = Duration(milliseconds: 200);
+
   GameOperationsProvider(this._operationsService);
 
   factory GameOperationsProvider.create() {
@@ -53,14 +57,18 @@ class GameOperationsProvider extends ChangeNotifier {
       final result = await _operationsService.installGame(
         game,
         installDirectory,
-        onDownloadProgress: (bytesReceived, totalBytes) {
+        onDownloadProgress: (bytesReceived, totalBytes) async {
           if (totalBytes > 0) {
             final progress = bytesReceived / totalBytes;
             final mbReceived = bytesReceived / (1024 * 1024);
             final mbTotal = totalBytes / (1024 * 1024);
 
-            // Update taskbar progress
-            windowManager.setProgressBar(progress);
+            // Update taskbar progress (throttled to avoid overwhelming the taskbar)
+            final now = DateTime.now();
+            if (_lastTaskbarUpdate == null || now.difference(_lastTaskbarUpdate!) >= _taskbarUpdateInterval) {
+              _lastTaskbarUpdate = now;
+              await windowManager.setProgressBar(progress);
+            }
 
             progressController.add(
               InstallProgress(
