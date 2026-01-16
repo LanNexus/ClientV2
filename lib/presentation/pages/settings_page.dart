@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import '../providers/install_directories_provider.dart';
 import '../../data/services/app_settings_service.dart';
+import '../bloc/game/game_bloc.dart';
+import '../bloc/game/game_event.dart';
 import 'licenses_page.dart';
 
 enum SettingsSection { directories, general, appearance, about }
@@ -18,6 +21,7 @@ class _SettingsPageState extends State<SettingsPage> {
   final AppSettingsService _settingsService = AppSettingsService();
   bool _closeToTray = true;
   bool _statsTracking = true;
+  bool _showInstalledOnly = false;
   bool _isLoadingSettings = true;
   SettingsSection _selectedSection = SettingsSection.general;
 
@@ -32,9 +36,11 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _loadSettings() async {
     final closeToTray = await _settingsService.getCloseToTray();
     final statsTracking = await _settingsService.getStatsTracking();
+    final showInstalledOnly = await _settingsService.getShowInstalledOnly();
     setState(() {
       _closeToTray = closeToTray;
       _statsTracking = statsTracking;
+      _showInstalledOnly = showInstalledOnly;
       _isLoadingSettings = false;
     });
   }
@@ -51,6 +57,23 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() {
       _statsTracking = value;
     });
+  }
+
+  Future<void> _updateShowInstalledOnly(bool value) async {
+    await _settingsService.setShowInstalledOnly(value);
+    setState(() {
+      _showInstalledOnly = value;
+    });
+    // Reload games with new filter
+    if (mounted) {
+      context.read<GameBloc>().add(const LoadGames());
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(value ? 'Showing installed games only' : 'Showing all games'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
   }
 
   @override
@@ -329,6 +352,28 @@ class _SettingsPageState extends State<SettingsPage> {
                     style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
                   ),
                   secondary: Icon(Icons.analytics_outlined, color: colorScheme.primary),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                ),
+        ),
+        const SizedBox(height: 16),
+
+        // Show Installed Only Setting
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+          child: _isLoadingSettings
+              ? const Center(
+                  child: Padding(padding: EdgeInsets.all(8.0), child: CircularProgressIndicator()),
+                )
+              : SwitchListTile(
+                  value: _showInstalledOnly,
+                  onChanged: _updateShowInstalledOnly,
+                  title: const Text('Show Installed Games Only'),
+                  subtitle: Text(
+                    'Filter the game library to show only games you have installed.',
+                    style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                  ),
+                  secondary: Icon(Icons.filter_alt_rounded, color: colorScheme.primary),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                 ),
         ),

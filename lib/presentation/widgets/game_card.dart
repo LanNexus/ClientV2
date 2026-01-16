@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import '../../domain/entities/game.dart';
+import 'cached_network_image.dart';
 
 class GameCard extends StatefulWidget {
   final Game game;
@@ -53,40 +54,31 @@ class _GameCardState extends State<GameCard> {
 
   Widget _buildImage(String imagePath) {
     if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
-      return Image.network(
-        imagePath,
+      // Use cached image if available
+      String? cachedPath;
+      if (widget.game.headerImage == imagePath) {
+        cachedPath = widget.game.cachedHeaderImagePath;
+      } else if (widget.game.imageCard == imagePath) {
+        cachedPath = widget.game.cachedImageCardPath;
+      } else if (widget.game.heroImage == imagePath) {
+        cachedPath = widget.game.cachedHeroImagePath;
+      }
+
+      return CachedNetworkImage(
+        networkUrl: imagePath,
+        cachedPath: cachedPath,
         fit: BoxFit.cover,
-        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-          if (wasSynchronouslyLoaded) return child;
-          return AnimatedOpacity(
-            opacity: frame == null ? 0 : 1,
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeOut,
-            child: child,
-          );
-        },
-        errorBuilder: (context, error, stackTrace) {
-          return Container(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            child: Center(
-              child: Icon(
-                Icons.broken_image,
-                size: 56,
-                color: Theme.of(context).colorScheme.onSurfaceVariant.withOpacity(0.5),
-              ),
+        placeholder: const Center(child: CircularProgressIndicator()),
+        errorWidget: Container(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          child: Center(
+            child: Icon(
+              Icons.broken_image,
+              size: 56,
+              color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
             ),
-          );
-        },
-        loadingBuilder: (context, child, loadingProgress) {
-          if (loadingProgress == null) return child;
-          return Center(
-            child: CircularProgressIndicator(
-              value: loadingProgress.expectedTotalBytes != null
-                  ? loadingProgress.cumulativeBytesLoaded / loadingProgress.expectedTotalBytes!
-                  : null,
-            ),
-          );
-        },
+          ),
+        ),
       );
     } else {
       return Image.asset(imagePath, fit: BoxFit.cover);
@@ -112,7 +104,9 @@ class _GameCardState extends State<GameCard> {
             borderRadius: BorderRadius.circular(12),
             boxShadow: [
               BoxShadow(
-                color: _isHovered ? colorScheme.primary.withOpacity(0.3) : colorScheme.shadow.withOpacity(0.1),
+                color: _isHovered
+                    ? colorScheme.primary.withValues(alpha: 0.3)
+                    : colorScheme.shadow.withValues(alpha: 0.1),
                 blurRadius: _isHovered ? 20 : 8,
                 offset: const Offset(0, 4),
               ),
@@ -129,7 +123,10 @@ class _GameCardState extends State<GameCard> {
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [colorScheme.primaryContainer.withOpacity(0.8), colorScheme.surfaceContainerHighest],
+                      colors: [
+                        colorScheme.primaryContainer.withValues(alpha: 0.8),
+                        colorScheme.surfaceContainerHighest,
+                      ],
                     ),
                   ),
                   child: widget.game.imageCard != null
@@ -138,7 +135,7 @@ class _GameCardState extends State<GameCard> {
                           child: Icon(
                             Icons.sports_esports_rounded,
                             size: 56,
-                            color: colorScheme.onPrimaryContainer.withOpacity(0.3),
+                            color: colorScheme.onPrimaryContainer.withValues(alpha: 0.3),
                           ),
                         ),
                 ),
@@ -153,7 +150,7 @@ class _GameCardState extends State<GameCard> {
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
-                        colors: [Colors.transparent, colorScheme.surface.withOpacity(0.95)],
+                        colors: [Colors.transparent, colorScheme.surface.withValues(alpha: 0.95)],
                       ),
                     ),
                   ),
@@ -166,11 +163,15 @@ class _GameCardState extends State<GameCard> {
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
-                        color: colorScheme.primaryContainer.withOpacity(0.95),
+                        color: colorScheme.primaryContainer.withValues(alpha: 0.95),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: colorScheme.primary.withOpacity(0.3), width: 1),
+                        border: Border.all(color: colorScheme.primary.withValues(alpha: 0.3), width: 1),
                         boxShadow: [
-                          BoxShadow(color: Colors.black.withOpacity(0.2), blurRadius: 4, offset: const Offset(0, 2)),
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.2),
+                            blurRadius: 4,
+                            offset: const Offset(0, 2),
+                          ),
                         ],
                       ),
                       child: Row(
@@ -226,7 +227,7 @@ class _GameCardState extends State<GameCard> {
                 if (_isHovered && _isGameInstalled())
                   Positioned.fill(
                     child: Container(
-                      color: colorScheme.surface.withOpacity(0.1),
+                      color: colorScheme.surface.withValues(alpha: 0.1),
                       child: Center(
                         child: GestureDetector(
                           onTap: () {
@@ -249,7 +250,9 @@ class _GameCardState extends State<GameCard> {
                               shape: BoxShape.circle,
                               boxShadow: [
                                 BoxShadow(
-                                  color: (widget.isRunning ? colorScheme.error : colorScheme.primary).withOpacity(0.4),
+                                  color: (widget.isRunning ? colorScheme.error : colorScheme.primary).withValues(
+                                    alpha: 0.4,
+                                  ),
                                   blurRadius: 16,
                                 ),
                               ],

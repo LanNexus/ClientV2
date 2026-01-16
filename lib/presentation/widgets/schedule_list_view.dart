@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../domain/entities/game_schedule.dart';
@@ -65,21 +66,33 @@ class _ScheduleCard extends StatelessWidget {
     final isPast = schedule.isPast;
 
     Color cardColor;
+    Color onCardColor;
     Color accentColor;
+    Color iconColor;
+    Color dividerColor;
     IconData statusIcon;
 
     if (isHappeningNow) {
       cardColor = colorScheme.primaryContainer;
+      onCardColor = colorScheme.surfaceContainerHigh;
       accentColor = colorScheme.primary;
+      iconColor = colorScheme.onPrimary;
       statusIcon = Icons.play_circle_filled;
+      dividerColor = colorScheme.onPrimary.withValues(alpha: 0.5);
     } else if (isPast) {
-      cardColor = colorScheme.surfaceContainerHighest;
+      cardColor = colorScheme.surfaceContainerHigh;
+      onCardColor = colorScheme.surfaceContainerLowest;
       accentColor = colorScheme.onSurfaceVariant;
+      iconColor = colorScheme.onSurface;
       statusIcon = Icons.check_circle;
+      dividerColor = colorScheme.onSurface.withValues(alpha: 0.5);
     } else {
       cardColor = colorScheme.secondaryContainer;
+      onCardColor = colorScheme.surfaceContainerHigh;
       accentColor = colorScheme.secondary;
+      iconColor = colorScheme.onSecondary;
       statusIcon = Icons.schedule;
+      dividerColor = colorScheme.onSecondary.withValues(alpha: 0.5);
     }
 
     return Card(
@@ -104,10 +117,7 @@ class _ScheduleCard extends StatelessWidget {
                 children: [
                   Container(
                     padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: accentColor.withOpacity(0.2),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
+                    decoration: BoxDecoration(color: onCardColor, borderRadius: BorderRadius.circular(8)),
                     child: Icon(statusIcon, color: accentColor, size: 24),
                   ),
                   const SizedBox(width: 12),
@@ -131,7 +141,7 @@ class _ScheduleCard extends StatelessWidget {
                               Expanded(
                                 child: Text(
                                   schedule.game!.name,
-                                  style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+                                  style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurface),
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
@@ -144,11 +154,11 @@ class _ScheduleCard extends StatelessWidget {
                   if (isHappeningNow)
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(color: accentColor, borderRadius: BorderRadius.circular(12)),
+                      decoration: BoxDecoration(color: onCardColor, borderRadius: BorderRadius.circular(12)),
                       child: Text(
                         'LIVE',
                         style: textTheme.labelSmall?.copyWith(
-                          color: colorScheme.onPrimary,
+                          color: colorScheme.onSurfaceVariant,
                           fontWeight: FontWeight.bold,
                           letterSpacing: 1.2,
                         ),
@@ -166,30 +176,24 @@ class _ScheduleCard extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 12),
-              Divider(color: colorScheme.outlineVariant),
+              Divider(color: dividerColor),
               const SizedBox(height: 12),
               Row(
                 children: [
-                  Icon(Icons.calendar_today, size: 16, color: colorScheme.onSurfaceVariant),
+                  Icon(Icons.calendar_today, size: 16, color: iconColor),
                   const SizedBox(width: 4),
-                  Text(
-                    dateFormat.format(schedule.scheduledAt),
-                    style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
-                  ),
+                  Text(dateFormat.format(schedule.scheduledAt), style: textTheme.bodySmall?.copyWith(color: iconColor)),
                   const SizedBox(width: 16),
-                  Icon(Icons.access_time, size: 16, color: colorScheme.onSurfaceVariant),
+                  Icon(Icons.access_time, size: 16, color: iconColor),
                   const SizedBox(width: 4),
                   Text(
                     '${timeFormat.format(schedule.scheduledAt)} - ${timeFormat.format(schedule.effectiveEndAt)}',
-                    style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                    style: textTheme.bodySmall?.copyWith(color: iconColor),
                   ),
                   const SizedBox(width: 16),
-                  Icon(Icons.timer, size: 16, color: colorScheme.onSurfaceVariant),
+                  Icon(Icons.timer, size: 16, color: iconColor),
                   const SizedBox(width: 4),
-                  Text(
-                    '${schedule.durationMinutes} min',
-                    style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
-                  ),
+                  Text('${schedule.durationMinutes} min', style: textTheme.bodySmall?.copyWith(color: iconColor)),
                 ],
               ),
               if (schedule.isRecurring) ...[
@@ -209,12 +213,9 @@ class _ScheduleCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    Icon(Icons.person, size: 16, color: colorScheme.onSurfaceVariant),
+                    Icon(Icons.person, size: 16, color: iconColor),
                     const SizedBox(width: 4),
-                    Text(
-                      'Organized by ${schedule.user!.name}',
-                      style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
-                    ),
+                    Text('Organized by ${schedule.user!.name}', style: textTheme.bodySmall?.copyWith(color: iconColor)),
                   ],
                 ),
               ],

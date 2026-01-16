@@ -13,6 +13,7 @@ class LocalStorageDataSource {
   static const String _gameLastPlayedKey = 'game_last_played';
   static const String _installDirectoriesKey = 'install_directories';
   static const String _defaultInstallDirectoryKey = 'default_install_directory';
+  static const String _cachedGamesKey = 'cached_games';
 
   final SharedPreferences _prefs;
 
@@ -96,11 +97,29 @@ class LocalStorageDataSource {
     return _prefs.getString(_defaultInstallDirectoryKey);
   }
 
+  // Cached games (for offline mode)
+  Future<void> saveCachedGames(List<Map<String, dynamic>> games) async {
+    await _prefs.setString(_cachedGamesKey, jsonEncode(games));
+  }
+
+  Future<List<Map<String, dynamic>>> getCachedGames() async {
+    final jsonString = _prefs.getString(_cachedGamesKey);
+    if (jsonString == null) return [];
+
+    final List<dynamic> decoded = jsonDecode(jsonString);
+    return decoded.cast<Map<String, dynamic>>();
+  }
+
+  Future<void> removeCachedGames() async {
+    await _prefs.remove(_cachedGamesKey);
+  }
+
   // Clear all data
   Future<void> clearAll() async {
     await _prefs.remove(_gameInstallPathsKey);
     await _prefs.remove(_gameLastPlayedKey);
     await _prefs.remove(_installDirectoriesKey);
     await _prefs.remove(_defaultInstallDirectoryKey);
+    await _prefs.remove(_cachedGamesKey);
   }
 }

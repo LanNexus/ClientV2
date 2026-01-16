@@ -2,6 +2,7 @@
 ///
 /// This file shows example code for using the new game API features.
 /// Copy relevant sections into your actual widgets.
+library;
 
 import 'package:flutter/material.dart';
 import 'package:lan_nexus/domain/entities/game.dart';

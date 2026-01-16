@@ -85,8 +85,8 @@ class _ScheduleCountdownWidgetState extends State<ScheduleCountdownWidget> {
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: [
-              colorScheme.surfaceContainerHighest.withOpacity(0.5),
-              colorScheme.surfaceContainer.withOpacity(0.5),
+              colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+              colorScheme.surfaceContainer.withValues(alpha: 0.5),
             ],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
@@ -108,7 +108,7 @@ class _ScheduleCountdownWidgetState extends State<ScheduleCountdownWidget> {
             const SizedBox(height: 4),
             Text(
               'No upcoming game sessions',
-              style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant.withOpacity(0.7)),
+              style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7)),
             ),
           ],
         ),
@@ -120,8 +120,11 @@ class _ScheduleCountdownWidgetState extends State<ScheduleCountdownWidget> {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: currentEvent != null
-              ? [colorScheme.primary.withOpacity(0.2), colorScheme.tertiary.withOpacity(0.2)]
-              : [colorScheme.secondaryContainer.withOpacity(0.3), colorScheme.primaryContainer.withOpacity(0.3)],
+              ? [colorScheme.primary.withValues(alpha: 0.2), colorScheme.tertiary.withValues(alpha: 0.2)]
+              : [
+                  colorScheme.secondaryContainer.withValues(alpha: 0.3),
+                  colorScheme.primaryContainer.withValues(alpha: 0.3),
+                ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -142,7 +145,7 @@ class _ScheduleCountdownWidgetState extends State<ScheduleCountdownWidget> {
       children: [
         Container(
           padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(shape: BoxShape.circle, color: colorScheme.primary.withOpacity(0.1)),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: colorScheme.primary.withValues(alpha: 0.1)),
           child: Icon(Icons.event_available, color: colorScheme.primary, size: 32),
         ),
         const SizedBox(height: 8),
@@ -201,7 +204,7 @@ class _ScheduleCountdownWidgetState extends State<ScheduleCountdownWidget> {
       children: [
         Container(
           padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(shape: BoxShape.circle, color: colorScheme.secondary.withOpacity(0.1)),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: colorScheme.secondary.withValues(alpha: 0.1)),
           child: Icon(Icons.schedule, color: colorScheme.secondary, size: 32),
         ),
         const SizedBox(height: 8),

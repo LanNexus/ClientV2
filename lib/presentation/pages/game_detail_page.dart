@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_html/flutter_html.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../domain/entities/game.dart';
+import '../widgets/cached_network_image.dart';
 import '../../data/services/game_storage_service.dart';
 import '../../data/services/game_session_tracking_service.dart';
 import '../providers/install_directories_provider.dart';
@@ -193,7 +194,9 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     if (widget.game.logo != null) {
       final logoPath = widget.game.logo!;
       final isNetwork = logoPath.startsWith('http://') || logoPath.startsWith('https://');
-      final imageProvider = isNetwork ? NetworkImage(logoPath) as ImageProvider : AssetImage(logoPath);
+      final imageProvider = isNetwork
+          ? CachedNetworkImageProvider(networkUrl: logoPath, cachedPath: widget.game.cachedLogoPath) as ImageProvider
+          : AssetImage(logoPath);
       _logoImageInfoFuture = _getImageInfo(imageProvider);
     }
   }
@@ -415,40 +418,30 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
 
   Widget _buildImage(String imagePath) {
     if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
-      return Image.network(
-        imagePath,
+      // Determine which cached path to use
+      String? cachedPath;
+      if (widget.game.headerImage == imagePath) {
+        cachedPath = widget.game.cachedHeaderImagePath;
+      } else if (widget.game.imageCard == imagePath) {
+        cachedPath = widget.game.cachedImageCardPath;
+      } else if (widget.game.heroImage == imagePath) {
+        cachedPath = widget.game.cachedHeroImagePath;
+      }
+
+      return CachedNetworkImage(
+        networkUrl: imagePath,
+        cachedPath: cachedPath,
         fit: BoxFit.cover,
-        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-          if (wasSynchronouslyLoaded) return child;
-          return AnimatedOpacity(
-            opacity: frame == null ? 0 : 1,
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeOut,
-            child: child,
-          );
-        },
-        errorBuilder: (context, error, stackTrace) {
-          return Container(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            child: Center(
-              child: Icon(
-                Icons.broken_image,
-                size: 120,
-                color: Theme.of(context).colorScheme.onSurfaceVariant.withOpacity(0.3),
-              ),
+        errorWidget: Container(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          child: Center(
+            child: Icon(
+              Icons.broken_image,
+              size: 120,
+              color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.3),
             ),
-          );
-        },
-        loadingBuilder: (context, child, loadingProgress) {
-          if (loadingProgress == null) return child;
-          return Center(
-            child: CircularProgressIndicator(
-              value: loadingProgress.expectedTotalBytes != null
-                  ? loadingProgress.cumulativeBytesLoaded / loadingProgress.expectedTotalBytes!
-                  : null,
-            ),
-          );
-        },
+          ),
+        ),
       );
     } else {
       return Image.asset(imagePath, fit: BoxFit.cover);
@@ -483,19 +476,17 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
         // Build the image widget - it will display immediately if precached
         Widget imageWidget;
         if (isNetwork) {
-          imageWidget = Image.network(
-            logoPath,
+          imageWidget = CachedNetworkImage(
+            networkUrl: logoPath,
+            cachedPath: widget.game.cachedLogoPath,
             fit: BoxFit.contain,
-            gaplessPlayback: true, // Smooth transition when image loads
-            errorBuilder: (context, error, stackTrace) {
-              return Text(
-                widget.game.name,
-                style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: Theme.of(context).colorScheme.onSurface,
-                ),
-              );
-            },
+            errorWidget: Text(
+              widget.game.name,
+              style: Theme.of(context).textTheme.headlineLarge?.copyWith(
+                fontWeight: FontWeight.bold,
+                color: Theme.of(context).colorScheme.onSurface,
+              ),
+            ),
           );
         } else {
           imageWidget = Image.asset(logoPath, fit: BoxFit.contain, gaplessPlayback: true);
@@ -738,7 +729,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                           child: Icon(
                             Icons.sports_esports_rounded,
                             size: 120,
-                            color: colorScheme.onPrimaryContainer.withOpacity(0.2),
+                            color: colorScheme.onPrimaryContainer.withValues(alpha: 0.2),
                           ),
                         ),
                 ),
@@ -874,7 +865,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                       //   onPressed: () {},
                       //   icon: const Icon(Icons.favorite_border_rounded),
                       //   style: IconButton.styleFrom(
-                      //     backgroundColor: colorScheme.surfaceContainerHighest.withOpacity(0.7),
+                      //     backgroundColor: colorScheme.surfaceContainerHighest.withValues(alpha: 0.7),
                       //     foregroundColor: colorScheme.onSurface,
                       //   ),
                       // ),
@@ -884,7 +875,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                             onPressed: () => _showMoreMenu(context),
                             icon: const Icon(Icons.more_horiz_rounded),
                             style: IconButton.styleFrom(
-                              backgroundColor: colorScheme.surfaceContainerHighest.withOpacity(0.7),
+                              backgroundColor: colorScheme.surfaceContainerHighest.withValues(alpha: 0.7),
                               foregroundColor: colorScheme.onSurface,
                             ),
                           ),
@@ -968,7 +959,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                           ],
                         ),
                         const SizedBox(height: 12),
-                        Divider(color: colorScheme.outlineVariant.withOpacity(0.5)),
+                        Divider(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
                         const SizedBox(height: 12),
                         Wrap(
                           spacing: 8,
@@ -977,9 +968,9 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                             return Container(
                               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                               decoration: BoxDecoration(
-                                color: colorScheme.primaryContainer.withOpacity(0.5),
+                                color: colorScheme.primaryContainer.withValues(alpha: 0.5),
                                 borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: colorScheme.primary.withOpacity(0.3), width: 1),
+                                border: Border.all(color: colorScheme.primary.withValues(alpha: 0.3), width: 1),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -1158,14 +1149,14 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     final confirmed = await showDialog<bool>(
       context: context,
       useRootNavigator: false,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Uninstall Game'),
         content: Text('Are you sure you want to uninstall ${widget.game.name}?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(dialogContext).colorScheme.error),
             child: const Text('Uninstall'),
           ),
         ],

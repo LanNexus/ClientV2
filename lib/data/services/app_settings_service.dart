@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class AppSettingsService {
   static const String _closeToTrayKey = 'close_to_tray';
   static const String _statsTrackingKey = 'stats_tracking';
+  static const String _showInstalledOnlyKey = 'show_installed_only';
 
   Future<bool> getCloseToTray() async {
     final prefs = await SharedPreferences.getInstance();
@@ -22,5 +23,15 @@ class AppSettingsService {
   Future<void> setStatsTracking(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_statsTrackingKey, value);
+  }
+
+  Future<bool> getShowInstalledOnly() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_showInstalledOnlyKey) ?? false; // Default to false (show all)
+  }
+
+  Future<void> setShowInstalledOnly(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_showInstalledOnlyKey, value);
   }
 }

@@ -9,13 +9,7 @@ class Particle {
   double vy;
   double radius;
 
-  Particle({
-    required this.x,
-    required this.y,
-    required this.vx,
-    required this.vy,
-    required this.radius,
-  });
+  Particle({required this.x, required this.y, required this.vx, required this.vy, required this.radius});
 }
 
 /// Custom painter that draws the network of connected particles.
@@ -51,23 +45,15 @@ class NetworkPainter extends CustomPainter {
 
         if (distance < connectionDistance) {
           final opacity = (1 - distance / connectionDistance) * 0.5;
-          linePaint.color = lineColor.withOpacity(opacity);
-          canvas.drawLine(
-            Offset(particles[i].x, particles[i].y),
-            Offset(particles[j].x, particles[j].y),
-            linePaint,
-          );
+          linePaint.color = lineColor.withValues(alpha: opacity);
+          canvas.drawLine(Offset(particles[i].x, particles[i].y), Offset(particles[j].x, particles[j].y), linePaint);
         }
       }
     }
 
     // Draw particles
     for (final particle in particles) {
-      canvas.drawCircle(
-        Offset(particle.x, particle.y),
-        particle.radius,
-        dotPaint,
-      );
+      canvas.drawCircle(Offset(particle.x, particle.y), particle.radius, dotPaint);
     }
   }
 
@@ -90,19 +76,13 @@ class NetworkBackground extends StatefulWidget {
   /// The maximum distance at which particles will be connected by lines.
   final double connectionDistance;
 
-  const NetworkBackground({
-    super.key,
-    required this.child,
-    this.particleCount = 30,
-    this.connectionDistance = 120,
-  });
+  const NetworkBackground({super.key, required this.child, this.particleCount = 30, this.connectionDistance = 120});
 
   @override
   State<NetworkBackground> createState() => _NetworkBackgroundState();
 }
 
-class _NetworkBackgroundState extends State<NetworkBackground>
-    with SingleTickerProviderStateMixin {
+class _NetworkBackgroundState extends State<NetworkBackground> with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   final List<Particle> _particles = [];
   final math.Random _random = math.Random();
@@ -111,10 +91,7 @@ class _NetworkBackgroundState extends State<NetworkBackground>
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 1),
-    )..repeat();
+    _controller = AnimationController(vsync: this, duration: const Duration(seconds: 1))..repeat();
 
     _controller.addListener(_updateParticles);
   }
@@ -197,7 +174,7 @@ class _NetworkBackgroundState extends State<NetworkBackground>
               painter: NetworkPainter(
                 particles: _particles,
                 connectionDistance: widget.connectionDistance,
-                dotColor: colorScheme.primary.withOpacity(0.4),
+                dotColor: colorScheme.primary.withValues(alpha: 0.4),
                 lineColor: colorScheme.primary,
               ),
             ),

@@ -12,6 +12,7 @@ import 'data/datasources/game_datasource.dart';
 import 'data/datasources/api_game_datasource.dart';
 import 'data/repositories/game_repository_impl.dart';
 import 'data/services/game_storage_service.dart';
+import 'data/services/image_cache_service.dart';
 import 'data/services/app_settings_service.dart';
 import 'data/services/js_script_executor_service.dart';
 import 'data/services/game_launcher_service.dart';
@@ -299,8 +300,9 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
             // Initialize JS executor and launcher service
             final jsExecutor = JsScriptExecutorService();
 
-            // Create session tracker and launcher service if server is selected
-            GameSessionTrackingService? sessionTracker;
+            // Create session tracker - works in both online and offline mode
+            // In offline mode, it still tracks PIDs locally but won't send server updates
+            GameSessionTrackingService sessionTracker;
             if (SelectedServer.server != null) {
               final server = SelectedServer.server!;
               // Build baseUrl - omit default ports (443 for https, 80 for http)
@@ -312,6 +314,9 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
                 baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
               }
               sessionTracker = GameSessionTrackingService(baseUrl: baseUrl);
+            } else {
+              // Offline mode - use dummy URL, tracker will still work for local PID monitoring
+              sessionTracker = GameSessionTrackingService(baseUrl: 'http://offline');
             }
 
             final launcherService = GameLauncherService(jsExecutor, sessionTracker: sessionTracker);
@@ -331,7 +336,17 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
               apiDataSource = ApiGameDataSource(baseUrl: baseUrl);
             }
 
-            final repository = GameRepositoryImpl(dataSource, storageService, apiDataSource: apiDataSource);
+            // Initialize image cache service
+            final imageCacheService = ImageCacheService();
+            // Initialize in background - images will load lazily
+            imageCacheService.initialize();
+
+            final repository = GameRepositoryImpl(
+              dataSource,
+              storageService,
+              imageCacheService,
+              apiDataSource: apiDataSource,
+            );
             final bloc = GameBloc(repository, launcherService: launcherService)..add(LoadGames(context: context));
 
             // Start session tracking monitoring when games are loaded
@@ -391,8 +406,8 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
           final seedColor = accentColor != Colors.transparent ? accentColor : Colors.pink;
 
           final lightColorScheme = ColorScheme.fromSeed(
-            contrastLevel: 0.5,
-            dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+            dynamicSchemeVariant: DynamicSchemeVariant.content,
+            contrastLevel: 0.2,
             seedColor: seedColor,
             brightness: Brightness.light,
           );
@@ -400,7 +415,7 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
           final darkColorScheme =
               ColorScheme.fromSeed(
                 contrastLevel: 0.3,
-                dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+                dynamicSchemeVariant: DynamicSchemeVariant.content,
                 seedColor: seedColor,
                 brightness: Brightness.dark,
               ).copyWith(

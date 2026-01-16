@@ -2,15 +2,20 @@ import 'package:flutter/material.dart';
 import 'dart:async';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/server_provider.dart';
 import '../widgets/network_background.dart';
 import '../../data/datasources/server_discovery_datasource.dart';
 import '../../domain/repositories/server_repository.dart';
 import '../../data/datasources/game_datasource.dart';
 import '../../data/datasources/api_game_datasource.dart';
+import '../../data/datasources/local_storage_datasource.dart';
 import '../../data/repositories/game_repository_impl.dart';
 import '../../data/services/game_storage_service.dart';
+import '../../data/services/image_cache_service.dart';
+import '../../data/services/app_settings_service.dart';
 import '../bloc/game/game_bloc.dart';
+import '../bloc/game/game_event.dart';
 
 class ServerDiscoveryPage extends StatefulWidget {
   const ServerDiscoveryPage({super.key});
@@ -27,13 +32,19 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
   List<DiscoveredServer> _filteredServers = [];
   bool _loading = true;
   bool _scanning = true;
-  bool _hideOnlineServers = false;
+  bool _hideOnlineServers = true; // Start with cloud mode off
   late final StreamSubscription<List<DiscoveredServer>> _subscription;
   late final AnimationController _pulseController;
+  LocalStorageDataSource? _localStorage;
+  bool _hasCheckedForCachedGames = false;
+  bool _isLocalStorageInitialized = false;
+  bool _showOfflineOption = false;
+  Timer? _offlineTimer;
 
   @override
   void initState() {
     super.initState();
+    _initializeLocalStorage();
     _pulseController = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500))..repeat();
     _dataSource = ServerDiscoveryDataSource();
     _repository = ServerRepositoryImpl(_dataSource);
@@ -45,7 +56,73 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
         _applyFilter();
         _loading = false;
       });
+
+      // Start timer if no filtered servers found and timer not already running
+      if (_filteredServers.isEmpty && _offlineTimer == null && !_loading) {
+        print('Starting 10-second offline timer...');
+        _offlineTimer = Timer(const Duration(seconds: 10), () {
+          try {
+            print('10 seconds elapsed - showing offline option');
+            if (mounted && _filteredServers.isEmpty) {
+              setState(() {
+                _showOfflineOption = true;
+              });
+            }
+          } catch (e) {
+            print('Error in offline timer callback: $e');
+          }
+        });
+      } else if (_filteredServers.isNotEmpty) {
+        // Cancel timer if filtered servers found
+        print('Servers found - cancelling offline timer');
+        _offlineTimer?.cancel();
+        _offlineTimer = null;
+        setState(() {
+          _showOfflineOption = false;
+        });
+      }
     });
+  }
+
+  Future<void> _initializeLocalStorage() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      _localStorage = LocalStorageDataSource(prefs);
+      _isLocalStorageInitialized = true;
+    });
+  }
+
+  Future<void> _checkForOfflineGames() async {
+    // Check if we have cached games (for UI display purposes)
+    if (_localStorage == null) return;
+
+    final cachedGames = await _localStorage!.getCachedGames();
+    return; // Just return, don't auto-navigate
+  }
+
+  Future<void> _goToOfflineMode() async {
+    // Setup offline repository (no API datasource = offline mode)
+    final dataSource = GameDataSource();
+    final storageService = GameStorageService();
+    final imageCacheService = ImageCacheService();
+    imageCacheService.initialize();
+
+    final repository = GameRepositoryImpl(dataSource, storageService, imageCacheService);
+
+    if (!mounted) return;
+
+    context.read<GameBloc>().updateRepository(repository);
+
+    // Enable "show installed only" for offline mode
+    final settingsService = AppSettingsService();
+    await settingsService.setShowInstalledOnly(true);
+
+    if (!mounted) return;
+
+    // Load games in offline mode with installed filter
+    context.read<GameBloc>().add(const LoadGames());
+
+    context.go('/dashboard');
   }
 
   void _applyFilter() {
@@ -61,6 +138,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
     _pulseController.dispose();
     _subscription.cancel();
     _provider.dispose();
+    _offlineTimer?.cancel();
     super.dispose();
   }
 
@@ -85,7 +163,16 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
       }
       final apiDataSource = ApiGameDataSource(baseUrl: baseUrl);
 
-      final repository = GameRepositoryImpl(dataSource, storageService, apiDataSource: apiDataSource);
+      // Initialize image cache service
+      final imageCacheService = ImageCacheService();
+      imageCacheService.initialize();
+
+      final repository = GameRepositoryImpl(
+        dataSource,
+        storageService,
+        imageCacheService,
+        apiDataSource: apiDataSource,
+      );
       context.read<GameBloc>().updateRepository(repository);
 
       context.go('/dashboard');
@@ -105,7 +192,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
             expandedHeight: 140,
             pinned: true,
             automaticallyImplyLeading: false,
-            backgroundColor: colorScheme.surface.withOpacity(0.85),
+            backgroundColor: colorScheme.surface.withValues(alpha: 0.85),
             flexibleSpace: FlexibleSpaceBar(
               title: Text(
                 'Discover',
@@ -114,6 +201,29 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
               titlePadding: const EdgeInsets.only(left: 24, bottom: 16),
             ),
             actions: [
+              // Show offline games button after 10 seconds when no servers found but cached games exist
+              if (_isLocalStorageInitialized && _localStorage != null && _showOfflineOption)
+                FutureBuilder<List<Map<String, dynamic>>>(
+                  future: _localStorage!.getCachedGames(),
+                  builder: (context, snapshot) {
+                    final hasCachedGames = (snapshot.data ?? []).isNotEmpty;
+                    if (hasCachedGames) {
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: FilledButton.icon(
+                          onPressed: _goToOfflineMode,
+                          icon: const Icon(Icons.offline_bolt),
+                          label: const Text('Offline Mode'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: colorScheme.primaryContainer,
+                            foregroundColor: colorScheme.onPrimaryContainer,
+                          ),
+                        ),
+                      );
+                    }
+                    return const SizedBox.shrink();
+                  },
+                ),
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: IconButton(
@@ -171,7 +281,30 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
           if (_loading)
             SliverFillRemaining(child: _buildLoadingState(context, colorScheme, textTheme))
           else if (_filteredServers.isEmpty)
-            SliverFillRemaining(child: _buildEmptyState(context, colorScheme, textTheme))
+            // Show loading/empty state or offline option
+            SliverFillRemaining(
+              child: _isLocalStorageInitialized && _localStorage != null
+                  ? FutureBuilder<List<Map<String, dynamic>>>(
+                      future: _localStorage!.getCachedGames(),
+                      builder: (context, snapshot) {
+                        final hasCachedGames = (snapshot.data ?? []).isNotEmpty;
+
+                        // Show offline option if timer expired and cached games exist
+                        if (_showOfflineOption && hasCachedGames) {
+                          return _buildOfflineOptionState(context, colorScheme, textTheme);
+                        }
+
+                        // Show loading state if timer hasn't expired yet
+                        if (!_showOfflineOption) {
+                          return _buildLoadingState(context, colorScheme, textTheme);
+                        }
+
+                        // Show empty state only if no cached games and timer expired
+                        return _buildEmptyState(context, colorScheme, textTheme);
+                      },
+                    )
+                  : _buildLoadingState(context, colorScheme, textTheme),
+            )
           else ...[
             // Server count header
             SliverToBoxAdapter(
@@ -291,6 +424,44 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
     );
   }
 
+  Widget _buildOfflineOptionState(BuildContext context, ColorScheme colorScheme, TextTheme textTheme) {
+    return Padding(
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 120,
+            height: 120,
+            decoration: BoxDecoration(color: colorScheme.primaryContainer, shape: BoxShape.circle),
+            child: Icon(Icons.offline_bolt, size: 56, color: colorScheme.primary),
+          ),
+          const SizedBox(height: 32),
+          Text(
+            'No servers found',
+            style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold, color: colorScheme.onSurface),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'You can still access your\ninstalled games offline',
+            textAlign: TextAlign.center,
+            style: textTheme.bodyLarge?.copyWith(color: colorScheme.onSurfaceVariant, height: 1.5),
+          ),
+          const SizedBox(height: 32),
+          FilledButton.icon(
+            onPressed: _goToOfflineMode,
+            icon: const Icon(Icons.offline_bolt),
+            label: const Text('View Offline Games'),
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
+              textStyle: textTheme.titleMedium,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildServerCard(
     BuildContext context,
     DiscoveredServer server,
@@ -306,7 +477,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
         decoration: BoxDecoration(
           gradient: isSelected
               ? LinearGradient(
-                  colors: [colorScheme.primaryContainer, colorScheme.primaryContainer.withOpacity(0.8)],
+                  colors: [colorScheme.primaryContainer, colorScheme.primaryContainer.withValues(alpha: 0.8)],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 )
@@ -317,7 +488,13 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
               ? Border.all(color: colorScheme.primary, width: 2)
               : Border.all(color: colorScheme.outlineVariant, width: 1),
           boxShadow: isSelected
-              ? [BoxShadow(color: colorScheme.primary.withOpacity(0.2), blurRadius: 8, offset: const Offset(0, 2))]
+              ? [
+                  BoxShadow(
+                    color: colorScheme.primary.withValues(alpha: 0.2),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
               : null,
         ),
         child: Material(
@@ -408,7 +585,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        color: isSelected ? colorScheme.primary.withOpacity(0.2) : colorScheme.surfaceContainerHighest,
+        color: isSelected ? colorScheme.primary.withValues(alpha: 0.2) : colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Text(
@@ -471,7 +648,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: colorScheme.surface,
-        border: Border(top: BorderSide(color: colorScheme.outlineVariant.withOpacity(0.5))),
+        border: Border(top: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5))),
       ),
       child: SafeArea(
         top: false,

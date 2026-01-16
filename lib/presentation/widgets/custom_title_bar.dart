@@ -64,7 +64,7 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
       height: 40,
       decoration: BoxDecoration(
         color: backgroundColor,
-        border: Border(bottom: BorderSide(color: colorScheme.outlineVariant.withOpacity(0.2), width: 1)),
+        border: Border(bottom: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.2), width: 1)),
       ),
       child: Row(
         children: [
@@ -117,7 +117,7 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
                               const SizedBox(width: 8),
                               Text(
                                 '${downloadState.activeDownloadCount} downloading',
-                                style: TextStyle(color: foregroundColor.withOpacity(0.7), fontSize: 11),
+                                style: TextStyle(color: foregroundColor.withValues(alpha: 0.7), fontSize: 11),
                               ),
                             ],
                           ),
@@ -225,7 +225,7 @@ class _WindowButtonState extends State<_WindowButton> {
     if (widget.isClose) {
       hoverColor = _isHovered ? Colors.red : Colors.transparent;
     } else {
-      hoverColor = _isHovered ? colorScheme.onSurface.withOpacity(0.05) : Colors.transparent;
+      hoverColor = _isHovered ? colorScheme.onSurface.withValues(alpha: 0.05) : Colors.transparent;
     }
 
     return Tooltip(

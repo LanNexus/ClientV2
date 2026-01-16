@@ -24,6 +24,13 @@ class Game {
   final List<String>? executables; // For process monitoring
   final String? status;
 
+  // Cached image paths (local file system)
+  final String? cachedIconPath;
+  final String? cachedLogoPath;
+  final String? cachedHeaderImagePath;
+  final String? cachedImageCardPath;
+  final String? cachedHeroImagePath;
+
   Game({
     required this.id,
     this.gameID,
@@ -47,6 +54,11 @@ class Game {
     this.executable,
     this.executables,
     this.status,
+    this.cachedIconPath,
+    this.cachedLogoPath,
+    this.cachedHeaderImagePath,
+    this.cachedImageCardPath,
+    this.cachedHeroImagePath,
   });
 
   Game copyWith({
@@ -72,6 +84,11 @@ class Game {
     String? executable,
     List<String>? executables,
     String? status,
+    String? cachedIconPath,
+    String? cachedLogoPath,
+    String? cachedHeaderImagePath,
+    String? cachedImageCardPath,
+    String? cachedHeroImagePath,
   }) {
     return Game(
       id: id ?? this.id,
@@ -96,6 +113,11 @@ class Game {
       executable: executable ?? this.executable,
       executables: executables ?? this.executables,
       status: status ?? this.status,
+      cachedIconPath: cachedIconPath ?? this.cachedIconPath,
+      cachedLogoPath: cachedLogoPath ?? this.cachedLogoPath,
+      cachedHeaderImagePath: cachedHeaderImagePath ?? this.cachedHeaderImagePath,
+      cachedImageCardPath: cachedImageCardPath ?? this.cachedImageCardPath,
+      cachedHeroImagePath: cachedHeroImagePath ?? this.cachedHeroImagePath,
     );
   }
 }

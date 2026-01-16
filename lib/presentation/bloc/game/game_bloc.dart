@@ -3,12 +3,15 @@ import 'package:flutter/material.dart';
 import '../../../domain/entities/game.dart';
 import '../../../domain/repositories/game_repository.dart';
 import '../../../data/services/game_launcher_service.dart';
+import '../../../data/services/app_settings_service.dart';
+import '../../widgets/cached_network_image.dart';
 import 'game_event.dart';
 import 'game_state.dart';
 
 class GameBloc extends Bloc<GameEvent, GameState> {
   GameRepository repository;
   final GameLauncherService? launcherService;
+  final AppSettingsService _settingsService = AppSettingsService();
 
   GameBloc(this.repository, {this.launcherService}) : super(const GameInitial()) {
     on<LoadGames>(_onLoadGames);
@@ -67,21 +70,33 @@ class GameBloc extends Bloc<GameEvent, GameState> {
 
     for (final game in games) {
       try {
-        // Cache header/card image
+        // Cache header/card image (prioritize cached path)
         if (game.imagePath != null && game.imagePath!.startsWith('http')) {
-          precacheImage(NetworkImage(game.imagePath!), context);
+          precacheImage(
+            CachedNetworkImageProvider(
+              networkUrl: game.imagePath,
+              cachedPath: game.cachedHeaderImagePath ?? game.cachedImageCardPath,
+            ),
+            context,
+          );
         }
         // Cache hero image
         if (game.heroImage != null && game.heroImage!.startsWith('http')) {
-          precacheImage(NetworkImage(game.heroImage!), context);
+          precacheImage(
+            CachedNetworkImageProvider(networkUrl: game.heroImage, cachedPath: game.cachedHeroImagePath),
+            context,
+          );
         }
         // Cache header image
         if (game.headerImage != null && game.headerImage!.startsWith('http')) {
-          precacheImage(NetworkImage(game.headerImage!), context);
+          precacheImage(
+            CachedNetworkImageProvider(networkUrl: game.headerImage, cachedPath: game.cachedHeaderImagePath),
+            context,
+          );
         }
         // Cache logo
         if (game.logo != null && game.logo!.startsWith('http')) {
-          precacheImage(NetworkImage(game.logo!), context);
+          precacheImage(CachedNetworkImageProvider(networkUrl: game.logo, cachedPath: game.cachedLogoPath), context);
         }
       } catch (e) {
         // Silently ignore caching errors
@@ -92,7 +107,11 @@ class GameBloc extends Bloc<GameEvent, GameState> {
   Future<void> _onLoadGames(LoadGames event, Emitter<GameState> emit) async {
     emit(const GameLoading());
     try {
-      final games = await repository.getGames();
+      // Read settings
+      final showInstalledOnly = await _settingsService.getShowInstalledOnly();
+
+      // Load games with settings (offline mode is automatic when no server available)
+      final games = await repository.getGames(fetchFromApi: true, offlineMode: false, installedOnly: showInstalledOnly);
       final sortedGames = _sortGames(games);
       emit(GameLoaded(sortedGames));
       // Precache images after emitting loaded state
