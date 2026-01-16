@@ -17,6 +17,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late InstallDirectoriesProvider _provider;
   final AppSettingsService _settingsService = AppSettingsService();
   bool _closeToTray = true;
+  bool _statsTracking = true;
   bool _isLoadingSettings = true;
   SettingsSection _selectedSection = SettingsSection.general;
 
@@ -30,8 +31,10 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _loadSettings() async {
     final closeToTray = await _settingsService.getCloseToTray();
+    final statsTracking = await _settingsService.getStatsTracking();
     setState(() {
       _closeToTray = closeToTray;
+      _statsTracking = statsTracking;
       _isLoadingSettings = false;
     });
   }
@@ -40,6 +43,13 @@ class _SettingsPageState extends State<SettingsPage> {
     await _settingsService.setCloseToTray(value);
     setState(() {
       _closeToTray = value;
+    });
+  }
+
+  Future<void> _updateStatsTracking(bool value) async {
+    await _settingsService.setStatsTracking(value);
+    setState(() {
+      _statsTracking = value;
     });
   }
 
@@ -297,6 +307,28 @@ class _SettingsPageState extends State<SettingsPage> {
                     style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
                   ),
                   secondary: Icon(Icons.minimize_rounded, color: colorScheme.primary),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                ),
+        ),
+        const SizedBox(height: 16),
+
+        // Stats Tracking Setting
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+          child: _isLoadingSettings
+              ? const Center(
+                  child: Padding(padding: EdgeInsets.all(8.0), child: CircularProgressIndicator()),
+                )
+              : SwitchListTile(
+                  value: _statsTracking,
+                  onChanged: _updateStatsTracking,
+                  title: const Text('Game Session Tracking'),
+                  subtitle: Text(
+                    'Automatically track when games are running and send playtime statistics to the server. This helps provide insights about your gaming activity.',
+                    style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                  ),
+                  secondary: Icon(Icons.analytics_outlined, color: colorScheme.primary),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                 ),
         ),

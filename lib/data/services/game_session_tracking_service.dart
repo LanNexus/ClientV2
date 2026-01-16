@@ -3,11 +3,11 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import '../../domain/entities/game.dart';
 import 'auth_service.dart';
+import 'app_settings_service.dart';
 
 /// Represents an active game session being tracked
 class GameSession {
   final String gameId;
-  final int gameIdInt;
   final int pid;
   final DateTime startTime;
   final List<String> executableNames;
@@ -17,7 +17,6 @@ class GameSession {
 
   GameSession({
     required this.gameId,
-    required this.gameIdInt,
     required this.pid,
     required this.startTime,
     required this.executableNames,
@@ -29,6 +28,7 @@ class GameSession {
 class GameSessionTrackingService {
   final String baseUrl;
   final AuthService _authService;
+  final AppSettingsService _settingsService;
   final Dio dio;
 
   // Map of game ID to active sessions
@@ -43,7 +43,10 @@ class GameSessionTrackingService {
   // Map of executable name (lowercase) to game for quick lookup
   final Map<String, Game> _executableToGameMap = {};
 
-  GameSessionTrackingService({required this.baseUrl, Dio? dio}) : dio = dio ?? Dio(), _authService = AuthService();
+  GameSessionTrackingService({required this.baseUrl, Dio? dio})
+    : dio = dio ?? Dio(),
+      _authService = AuthService(),
+      _settingsService = AppSettingsService();
 
   /// Start continuous monitoring of all games
   /// Call this with your game library to enable automatic tracking
@@ -123,25 +126,10 @@ class GameSessionTrackingService {
 
     print('Auto-detected running game: ${game.name} with PID: $pid');
 
-    // Parse gameID as int
-    int gameIdInt;
-    try {
-      gameIdInt = int.parse(game.gameID!);
-    } catch (e) {
-      print('Cannot parse gameID as int for ${game.name}: ${game.gameID}');
-      return;
-    }
-
     final executableNames = _getExecutableNames(game);
 
     // Create session
-    final session = GameSession(
-      gameId: game.id,
-      gameIdInt: gameIdInt,
-      pid: pid,
-      startTime: DateTime.now(),
-      executableNames: executableNames,
-    );
+    final session = GameSession(gameId: game.id, pid: pid, startTime: DateTime.now(), executableNames: executableNames);
 
     _activeSessions[game.id] = session;
 
@@ -367,6 +355,13 @@ class GameSessionTrackingService {
 
   /// Notify API that session has started
   Future<void> _notifySessionStart(GameSession session) async {
+    // Check if stats tracking is enabled
+    final isEnabled = await _settingsService.getStatsTracking();
+    if (!isEnabled) {
+      print('Stats tracking disabled - skipping session start notification');
+      return;
+    }
+
     try {
       final token = await _authService.getToken();
       if (token == null) {
@@ -394,6 +389,12 @@ class GameSessionTrackingService {
 
   /// Send ping to API
   Future<void> _sendPing(GameSession session) async {
+    // Check if stats tracking is enabled
+    final isEnabled = await _settingsService.getStatsTracking();
+    if (!isEnabled) {
+      return; // Silently skip ping if disabled
+    }
+
     try {
       final token = await _authService.getToken();
       if (token == null) {
@@ -431,29 +432,35 @@ class GameSessionTrackingService {
     session.monitorTimer?.cancel();
     session.pingTimer?.cancel();
 
-    // Notify API
-    try {
-      final token = await _authService.getToken();
-      if (token == null) {
-        print('Cannot notify session end: no auth token');
-        return;
-      }
+    // Notify API (only if tracking enabled)
+    final isEnabled = await _settingsService.getStatsTracking();
+    if (isEnabled) {
+      try {
+        final token = await _authService.getToken();
+        if (token == null) {
+          print('Cannot notify session end: no auth token');
+        } else {
+          final response = await dio.post(
+            '$baseUrl/api/game-sessions/end-current',
+            options: Options(
+              headers: {
+                'Accept': 'application/json',
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $token',
+              },
+            ),
+            data: {'pid': session.pid},
+          );
 
-      final response = await dio.post(
-        '$baseUrl/api/game-sessions/end-current',
-        options: Options(
-          headers: {'Accept': 'application/json', 'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
-        ),
-        data: {'pid': session.pid},
-      );
-
-      if (response.statusCode != null && response.statusCode! >= 200 && response.statusCode! < 300) {
-        print('Session end notification sent for game ${session.gameIdInt}');
-      } else {
-        print('Failed to notify session end: ${response.statusCode} ${response.data}');
+          if (response.statusCode != null && response.statusCode! >= 200 && response.statusCode! < 300) {
+            print('Session end notification sent for game ${session.gameId}');
+          } else {
+            print('Failed to notify session end: ${response.statusCode} ${response.data}');
+          }
+        }
+      } catch (e) {
+        print('Error notifying session end: $e');
       }
-    } catch (e) {
-      print('Error notifying session end: $e');
     }
 
     // Remove from active sessions
