@@ -55,6 +55,9 @@ dependencies:
   go_router: ^14.6.2
   system_theme: ^3.1.1
   snap_layouts: ^0.1.0
+  table_calendar: ^3.1.2
+  intl: ^0.19.0
+  flip_panel_plus: ^1.0.0
 
 dev_dependencies:
   flutter_test:

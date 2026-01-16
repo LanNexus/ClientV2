@@ -89,6 +89,8 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
       return 'LAN Nexus - Server Discovery';
     } else if (location == '/dashboard') {
       return 'LAN Nexus - Game Library';
+    } else if (location == '/schedules') {
+      return 'LAN Nexus - Game Schedules';
     } else if (location == '/settings') {
       return 'LAN Nexus - Settings';
     } else if (location.startsWith('/game/')) {
@@ -103,7 +105,7 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
   }
 
   Widget? _getLeadingForRoute(BuildContext context, String location) {
-    if (location == '/' || location == '/dashboard') {
+    if (location == '/' || location == '/dashboard' || location == '/schedules') {
       return IconButton(
         icon: AnimatedIcon(icon: AnimatedIcons.menu_arrow, progress: _animationController),
         onPressed: () {
@@ -126,10 +128,11 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
   }
 
   Widget? _getDrawerForRoute(BuildContext context, String location) {
-    if (location == '/' || location == '/dashboard') {
+    if (location == '/' || location == '/dashboard' || location == '/schedules') {
       final colorScheme = Theme.of(context).colorScheme;
       final isOnDiscovery = location == '/';
       final isOnDashboard = location == '/dashboard';
+      final isOnSchedules = location == '/schedules';
       final hasSelectedServer = SelectedServer.server != null;
 
       return Drawer(
@@ -164,6 +167,18 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
                         Navigator.pop(context);
                         if (!isOnDashboard) {
                           context.push('/dashboard');
+                        }
+                      },
+                    ),
+                  if (hasSelectedServer)
+                    ListTile(
+                      leading: const Icon(Icons.calendar_month),
+                      title: const Text('Game Schedules'),
+                      selected: isOnSchedules,
+                      onTap: () {
+                        Navigator.pop(context);
+                        if (!isOnSchedules) {
+                          context.push('/schedules');
                         }
                       },
                     ),

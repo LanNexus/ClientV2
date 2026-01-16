@@ -19,10 +19,15 @@ import 'data/services/game_session_tracking_service.dart';
 import 'presentation/bloc/game/game_bloc.dart';
 import 'presentation/bloc/game/game_event.dart';
 import 'presentation/bloc/game/game_state.dart';
+import 'presentation/bloc/game_schedule/game_schedule_bloc.dart';
+import 'presentation/bloc/game_schedule/game_schedule_event.dart';
 import 'presentation/pages/server_discovery_page.dart';
 import 'presentation/pages/dashboard_page.dart';
 import 'presentation/pages/settings_page.dart';
 import 'presentation/pages/game_detail_page.dart';
+import 'presentation/pages/game_schedules_page.dart';
+import 'data/datasources/game_schedule_datasource.dart';
+import 'data/repositories/game_schedule_repository_impl.dart';
 import 'presentation/layouts/shell_layout.dart';
 import 'presentation/providers/server_provider.dart';
 import 'presentation/providers/download_state_provider.dart';
@@ -284,72 +289,100 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (context) {
-        final dataSource = GameDataSource();
-        final storageService = GameStorageService();
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(
+          create: (context) {
+            final dataSource = GameDataSource();
+            final storageService = GameStorageService();
 
-        // Initialize JS executor and launcher service
-        final jsExecutor = JsScriptExecutorService();
+            // Initialize JS executor and launcher service
+            final jsExecutor = JsScriptExecutorService();
 
-        // Create session tracker and launcher service if server is selected
-        GameSessionTrackingService? sessionTracker;
-        if (SelectedServer.server != null) {
-          final server = SelectedServer.server!;
-          // Build baseUrl - omit default ports (443 for https, 80 for http)
-          String baseUrl;
-          if ((server.protocol == 'https' && server.port == 443) || (server.protocol == 'http' && server.port == 80)) {
-            baseUrl = '${server.protocol}://${server.ipAddress}';
-          } else {
-            baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
-          }
-          sessionTracker = GameSessionTrackingService(baseUrl: baseUrl);
-        }
-
-        final launcherService = GameLauncherService(jsExecutor, sessionTracker: sessionTracker);
-
-        // Create API datasource if a server is selected
-        ApiGameDataSource? apiDataSource;
-        if (SelectedServer.server != null) {
-          final server = SelectedServer.server!;
-          // Build baseUrl - omit default ports (443 for https, 80 for http)
-          String baseUrl;
-          if ((server.protocol == 'https' && server.port == 443) || (server.protocol == 'http' && server.port == 80)) {
-            baseUrl = '${server.protocol}://${server.ipAddress}';
-          } else {
-            baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
-          }
-          apiDataSource = ApiGameDataSource(baseUrl: baseUrl);
-        }
-
-        final repository = GameRepositoryImpl(dataSource, storageService, apiDataSource: apiDataSource);
-        final bloc = GameBloc(repository, launcherService: launcherService)..add(LoadGames(context: context));
-
-        // Start session tracking monitoring when games are loaded
-        if (sessionTracker != null) {
-          final tracker = sessionTracker; // Capture in non-nullable variable
-          bloc.stream.listen((state) {
-            if (state is GameLoaded) {
-              tracker.startMonitoring(state.games);
+            // Create session tracker and launcher service if server is selected
+            GameSessionTrackingService? sessionTracker;
+            if (SelectedServer.server != null) {
+              final server = SelectedServer.server!;
+              // Build baseUrl - omit default ports (443 for https, 80 for http)
+              String baseUrl;
+              if ((server.protocol == 'https' && server.port == 443) ||
+                  (server.protocol == 'http' && server.port == 80)) {
+                baseUrl = '${server.protocol}://${server.ipAddress}';
+              } else {
+                baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
+              }
+              sessionTracker = GameSessionTrackingService(baseUrl: baseUrl);
             }
-          });
-        }
 
-        // Listen to WebSocket updates if API datasource is available
-        if (apiDataSource != null) {
-          apiDataSource.gameUpdates.listen((game) {
-            print('Received WebSocket update for game: ${game.name}');
-            bloc.add(GameUpdatedFromWebSocket(game));
-          });
+            final launcherService = GameLauncherService(jsExecutor, sessionTracker: sessionTracker);
 
-          apiDataSource.gameDeletions.listen((gameId) {
-            print('Received WebSocket deletion for game ID: $gameId');
-            bloc.add(GameDeletedFromWebSocket(gameId));
-          });
-        }
+            // Create API datasource if a server is selected
+            ApiGameDataSource? apiDataSource;
+            if (SelectedServer.server != null) {
+              final server = SelectedServer.server!;
+              // Build baseUrl - omit default ports (443 for https, 80 for http)
+              String baseUrl;
+              if ((server.protocol == 'https' && server.port == 443) ||
+                  (server.protocol == 'http' && server.port == 80)) {
+                baseUrl = '${server.protocol}://${server.ipAddress}';
+              } else {
+                baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
+              }
+              apiDataSource = ApiGameDataSource(baseUrl: baseUrl);
+            }
 
-        return bloc;
-      },
+            final repository = GameRepositoryImpl(dataSource, storageService, apiDataSource: apiDataSource);
+            final bloc = GameBloc(repository, launcherService: launcherService)..add(LoadGames(context: context));
+
+            // Start session tracking monitoring when games are loaded
+            if (sessionTracker != null) {
+              final tracker = sessionTracker; // Capture in non-nullable variable
+              bloc.stream.listen((state) {
+                if (state is GameLoaded) {
+                  tracker.startMonitoring(state.games);
+                }
+              });
+            }
+
+            // Listen to WebSocket updates if API datasource is available
+            if (apiDataSource != null) {
+              apiDataSource.gameUpdates.listen((game) {
+                print('Received WebSocket update for game: ${game.name}');
+                bloc.add(GameUpdatedFromWebSocket(game));
+              });
+
+              apiDataSource.gameDeletions.listen((gameId) {
+                print('Received WebSocket deletion for game ID: $gameId');
+                bloc.add(GameDeletedFromWebSocket(gameId));
+              });
+            }
+
+            return bloc;
+          },
+        ),
+        BlocProvider(
+          create: (context) {
+            // Create game schedule BLoC if server is selected
+            if (SelectedServer.server != null) {
+              final server = SelectedServer.server!;
+              String baseUrl;
+              if ((server.protocol == 'https' && server.port == 443) ||
+                  (server.protocol == 'http' && server.port == 80)) {
+                baseUrl = '${server.protocol}://${server.ipAddress}';
+              } else {
+                baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
+              }
+              final dataSource = GameScheduleDataSource(baseUrl: baseUrl);
+              final repository = GameScheduleRepositoryImpl(dataSource);
+              return GameScheduleBloc(repository)..add(const LoadGameSchedules());
+            }
+            // Return a BLoC with no server (will show error state)
+            final dataSource = GameScheduleDataSource(baseUrl: 'http://localhost');
+            final repository = GameScheduleRepositoryImpl(dataSource);
+            return GameScheduleBloc(repository);
+          },
+        ),
+      ],
       child: Builder(
         key: ValueKey(SystemTheme.accentColor.accent.value),
         builder: (context) {
@@ -404,6 +437,7 @@ final GoRouter router = GoRouter(
       routes: [
         GoRoute(path: '/', builder: (context, state) => const ServerDiscoveryPage()),
         GoRoute(path: '/dashboard', builder: (context, state) => const DashboardPage()),
+        GoRoute(path: '/schedules', builder: (context, state) => const GameSchedulesPage()),
         GoRoute(path: '/settings', builder: (context, state) => const SettingsPage()),
         GoRoute(
           path: '/game/:id',
