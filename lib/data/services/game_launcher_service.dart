@@ -1,14 +1,20 @@
 import 'dart:io';
 import '../../domain/entities/game.dart';
 import 'js_script_executor_service.dart';
+import 'game_session_tracking_service.dart';
 
 /// Service for launching games with JS play script support
 class GameLauncherService {
   final JsScriptExecutorService _jsExecutor;
+  final GameSessionTrackingService? _sessionTracker;
 
-  GameLauncherService(this._jsExecutor) {
+  GameLauncherService(this._jsExecutor, {GameSessionTrackingService? sessionTracker})
+    : _sessionTracker = sessionTracker {
     _setupCallbacks();
   }
+
+  /// Get the session tracker (null if not available)
+  GameSessionTrackingService? get sessionTracker => _sessionTracker;
 
   /// Set up JS-to-Dart callbacks
   void _setupCallbacks() {
@@ -51,6 +57,9 @@ class GameLauncherService {
     } else {
       throw Exception('Game ${game.name} has no play script or executable configured');
     }
+
+    // Session tracker will automatically detect the running process
+    // No need to manually start tracking - it happens in the background
   }
 
   /// Execute the game's JS play script
@@ -131,5 +140,6 @@ class GameLauncherService {
 
   void dispose() {
     _jsExecutor.unregisterCallback('run');
+    _sessionTracker?.dispose();
   }
 }

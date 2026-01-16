@@ -3,13 +3,16 @@ import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_html/flutter_html.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../domain/entities/game.dart';
 import '../../data/services/game_storage_service.dart';
+import '../../data/services/game_session_tracking_service.dart';
 import '../providers/install_directories_provider.dart';
 import '../providers/game_operations_provider.dart';
 import '../widgets/install_location_picker_dialog.dart';
 import '../widgets/install_progress_dialog.dart';
+import '../bloc/game/game_bloc.dart';
 
 class GameDetailPage extends StatefulWidget {
   final Game game;
@@ -26,7 +29,9 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
   late InstallDirectoriesProvider _provider;
   late GameOperationsProvider _opsProvider;
   late GameStorageService _storageService;
+  GameSessionTrackingService? _sessionTracker;
   bool _isInstalled = false;
+  bool _isGameRunning = false;
   String? _currentInstallPath;
   final ScrollController _scrollController = ScrollController();
   double _scrollOffset = 0.0;
@@ -34,6 +39,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
   double _remainingScroll = 0.0;
   Future<ImageInfo>? _logoImageInfoFuture;
   bool _showActionBarInAppBar = false;
+  Timer? _runningCheckTimer;
 
   @override
   void initState() {
@@ -45,6 +51,38 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     _scrollController.addListener(_onScroll);
     _initializeLogoImage();
     WidgetsBinding.instance.addObserver(this);
+    _initializeSessionTracker();
+    _startRunningCheck();
+  }
+
+  void _initializeSessionTracker() {
+    // Try to get session tracker from the GameBloc's launcher service
+    try {
+      final gameBloc = context.read<GameBloc>();
+      _sessionTracker = gameBloc.launcherService?.sessionTracker;
+    } catch (e) {
+      // Session tracker not available
+    }
+  }
+
+  void _startRunningCheck() {
+    // Check game running status every 2 seconds
+    _runningCheckTimer = Timer.periodic(const Duration(seconds: 2), (timer) {
+      _checkGameRunning();
+    });
+    // Initial check
+    _checkGameRunning();
+  }
+
+  void _checkGameRunning() {
+    if (_sessionTracker != null && mounted) {
+      final isRunning = _sessionTracker!.isTracking(widget.game.id);
+      if (isRunning != _isGameRunning) {
+        setState(() {
+          _isGameRunning = isRunning;
+        });
+      }
+    }
   }
 
   Future<void> _initializeProvider() async {
@@ -87,6 +125,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
 
   @override
   void dispose() {
+    _runningCheckTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
@@ -150,6 +189,20 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
       return true; // Steam, Epic, GOG, etc.
     }
     return _isInstalled; // Custom games only show Play when installed
+  }
+
+  Future<void> _handleStopGame() async {
+    if (_sessionTracker != null) {
+      await _sessionTracker!.stopTrackingGame(widget.game.id, killProcess: true);
+      setState(() {
+        _isGameRunning = false;
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('${widget.game.name} stopped'), duration: const Duration(seconds: 2)));
+      }
+    }
   }
 
   Future<void> _checkInstallation() async {
@@ -529,7 +582,19 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
               : null,
           actions: _showActionBarInAppBar
               ? [
-                  _shouldShowPlayButton()
+                  _isGameRunning
+                      ? FilledButton.icon(
+                          onPressed: _handleStopGame,
+                          icon: const Icon(Icons.stop_rounded, size: 20),
+                          label: const Text('Stop'),
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 12),
+                            textStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                            backgroundColor: colorScheme.error,
+                            foregroundColor: colorScheme.onError,
+                          ),
+                        )
+                      : _shouldShowPlayButton()
                       ? FilledButton.icon(
                           onPressed: _handlePlay,
                           icon: const Icon(Icons.play_arrow_rounded, size: 20),
@@ -651,7 +716,19 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                   child: Row(
                     children: [
                       Expanded(
-                        child: _shouldShowPlayButton()
+                        child: _isGameRunning
+                            ? FilledButton.icon(
+                                onPressed: _handleStopGame,
+                                icon: const Icon(Icons.stop_rounded),
+                                label: const Text('Stop'),
+                                style: FilledButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(vertical: 16),
+                                  textStyle: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                                  backgroundColor: colorScheme.error,
+                                  foregroundColor: colorScheme.onError,
+                                ),
+                              )
+                            : _shouldShowPlayButton()
                             ? FilledButton.icon(
                                 onPressed: _handlePlay,
                                 icon: const Icon(Icons.play_arrow_rounded),

@@ -109,19 +109,9 @@ class GameBloc extends Bloc<GameEvent, GameState> {
 
   Future<void> _onLaunchGame(LaunchGame event, Emitter<GameState> emit) async {
     try {
-      // Get the game from current state (use cached data for faster launch)
-      Game? game;
-      if (state is GameLoaded) {
-        final currentGames = (state as GameLoaded).games;
-        try {
-          game = currentGames.firstWhere((g) => g.id == event.gameId || g.gameID == event.gameId);
-        } catch (_) {
-          // Game not found in current state
-        }
-      }
-
-      // Fallback to repository if not in state
-      game ??= await repository.getGameById(event.gameId, fetchFromApi: false);
+      // Always fetch game from repository to ensure install path is loaded
+      // Using fetchFromApi: false to use cache but still load install path
+      Game? game = await repository.getGameById(event.gameId, fetchFromApi: false);
 
       if (game == null) {
         throw Exception('Game not found: ${event.gameId}');

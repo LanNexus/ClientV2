@@ -15,6 +15,7 @@ import 'data/services/game_storage_service.dart';
 import 'data/services/app_settings_service.dart';
 import 'data/services/js_script_executor_service.dart';
 import 'data/services/game_launcher_service.dart';
+import 'data/services/game_session_tracking_service.dart';
 import 'presentation/bloc/game/game_bloc.dart';
 import 'presentation/bloc/game/game_event.dart';
 import 'presentation/bloc/game/game_state.dart';
@@ -290,7 +291,22 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
 
         // Initialize JS executor and launcher service
         final jsExecutor = JsScriptExecutorService();
-        final launcherService = GameLauncherService(jsExecutor);
+
+        // Create session tracker and launcher service if server is selected
+        GameSessionTrackingService? sessionTracker;
+        if (SelectedServer.server != null) {
+          final server = SelectedServer.server!;
+          // Build baseUrl - omit default ports (443 for https, 80 for http)
+          String baseUrl;
+          if ((server.protocol == 'https' && server.port == 443) || (server.protocol == 'http' && server.port == 80)) {
+            baseUrl = '${server.protocol}://${server.ipAddress}';
+          } else {
+            baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
+          }
+          sessionTracker = GameSessionTrackingService(baseUrl: baseUrl);
+        }
+
+        final launcherService = GameLauncherService(jsExecutor, sessionTracker: sessionTracker);
 
         // Create API datasource if a server is selected
         ApiGameDataSource? apiDataSource;
@@ -308,6 +324,16 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
 
         final repository = GameRepositoryImpl(dataSource, storageService, apiDataSource: apiDataSource);
         final bloc = GameBloc(repository, launcherService: launcherService)..add(LoadGames(context: context));
+
+        // Start session tracking monitoring when games are loaded
+        if (sessionTracker != null) {
+          final tracker = sessionTracker; // Capture in non-nullable variable
+          bloc.stream.listen((state) {
+            if (state is GameLoaded) {
+              tracker.startMonitoring(state.games);
+            }
+          });
+        }
 
         // Listen to WebSocket updates if API datasource is available
         if (apiDataSource != null) {
