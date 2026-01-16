@@ -22,11 +22,49 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
   bool drawerOpen = false;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   late AnimationController _animationController;
+  String _previousLocation = '';
 
   @override
   void initState() {
     super.initState();
     _animationController = AnimationController(vsync: this, duration: const Duration(milliseconds: 300));
+    _previousLocation = widget.state.uri.toString();
+
+    // Set initial state without animation
+    if (_previousLocation == '/settings' || _previousLocation.startsWith('/game/')) {
+      _animationController.value = 1.0;
+    }
+  }
+
+  @override
+  void didUpdateWidget(ShellLayout oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final newLocation = widget.state.uri.toString();
+    final oldLocation = oldWidget.state.uri.toString();
+
+    if (oldLocation != newLocation) {
+      _previousLocation = newLocation;
+
+      final oldIsMenu = oldLocation == '/' || oldLocation == '/dashboard';
+      final newIsMenu = newLocation == '/' || newLocation == '/dashboard';
+      final oldIsBack = oldLocation == '/settings' || oldLocation.startsWith('/game/');
+      final newIsBack = newLocation == '/settings' || newLocation.startsWith('/game/');
+
+      // Animate forward when going from menu page to back page
+      if (oldIsMenu && newIsBack) {
+        _animationController.forward();
+      }
+      // Animate reverse when going from back page to menu page
+      else if (oldIsBack && newIsMenu) {
+        _animationController.reverse();
+      }
+      // Set state without animation for other cases
+      else if (newIsMenu && _animationController.value > 0) {
+        _animationController.value = 0;
+      } else if (newIsBack && _animationController.value < 1.0) {
+        _animationController.value = 1.0;
+      }
+    }
   }
 
   @override
@@ -77,11 +115,9 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
         },
       );
     } else if (location == '/settings' || location.startsWith('/game/')) {
-      _animationController.forward();
       return IconButton(
         icon: AnimatedIcon(icon: AnimatedIcons.menu_arrow, progress: _animationController),
         onPressed: () {
-          _animationController.reverse();
           context.pop();
         },
       );

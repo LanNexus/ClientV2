@@ -26,10 +26,15 @@ class _GameCardState extends State<GameCard> {
   bool _isHovered = false;
 
   bool _isGameInstalled() {
+    // Steam games are always considered "installed" since Steam handles installation
+    if (widget.game.type?.toLowerCase() == 'steam') {
+      return true;
+    }
+
+    // For other game types, check if the install directory exists
     if (widget.game.installPath == null || widget.game.installPath!.isEmpty) {
       return false;
     }
-    // Check if the install directory exists
     final directory = Directory(widget.game.installPath!);
     return directory.existsSync();
   }
