@@ -412,7 +412,7 @@ class _SettingsPageState extends State<SettingsPage> {
               Text('About LAN Nexus', style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
               Text(
-                'A Flutter application for discovering and launching games on your local area network. Built with Clean Architecture and Material Design 3.',
+                'The ultimate launcher for LAN parties and retro multiplayer gaming. Automatically discovers game servers on your network and lets you join multiplayer games instantly - perfect for playing classic titles with friends locally.',
                 style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
               ),
               const SizedBox(height: 24),
