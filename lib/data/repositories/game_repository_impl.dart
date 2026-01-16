@@ -25,6 +25,9 @@ class GameRepositoryImpl implements GameRepository {
     ApiGameDataSource? apiDataSource,
   }) : _apiDataSource = apiDataSource;
 
+  /// Check if we're in offline mode (no API datasource available)
+  bool get isOfflineMode => _apiDataSource == null;
+
   Future<void> _initializeLocalStorage() async {
     if (_localStorage == null) {
       final prefs = await SharedPreferences.getInstance();

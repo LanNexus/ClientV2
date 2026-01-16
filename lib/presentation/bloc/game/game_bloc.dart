@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter/material.dart';
 import '../../../domain/entities/game.dart';
 import '../../../domain/repositories/game_repository.dart';
+import '../../../data/repositories/game_repository_impl.dart';
 import '../../../data/services/game_launcher_service.dart';
 import '../../../data/services/app_settings_service.dart';
 import '../../widgets/cached_network_image.dart';
@@ -110,8 +111,18 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       // Read settings
       final showInstalledOnly = await _settingsService.getShowInstalledOnly();
 
+      // Check if we're in offline mode (no API datasource = offline)
+      final isOffline = (repository as GameRepositoryImpl).isOfflineMode;
+
+      // Force installedOnly=true in offline mode, otherwise use user setting
+      final shouldFilterInstalled = isOffline || showInstalledOnly;
+
       // Load games with settings (offline mode is automatic when no server available)
-      final games = await repository.getGames(fetchFromApi: true, offlineMode: false, installedOnly: showInstalledOnly);
+      final games = await repository.getGames(
+        fetchFromApi: true,
+        offlineMode: false,
+        installedOnly: shouldFilterInstalled,
+      );
       final sortedGames = _sortGames(games);
       emit(GameLoaded(sortedGames));
       // Precache images after emitting loaded state

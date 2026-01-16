@@ -40,6 +40,10 @@ class GameSessionTrackingService {
   // Timer for continuous process monitoring
   Timer? _processMonitorTimer;
 
+  // Fast checking mode (used after play/stop for immediate feedback)
+  bool _fastCheckMode = false;
+  Timer? _fastCheckTimer;
+
   // Map of executable name (lowercase) to game for quick lookup
   final Map<String, Game> _executableToGameMap = {};
 
@@ -57,13 +61,39 @@ class GameSessionTrackingService {
     // Cancel existing timer if any
     _processMonitorTimer?.cancel();
 
-    // Start monitoring every 5 seconds
-    _processMonitorTimer = Timer.periodic(const Duration(seconds: 5), (timer) async {
-      await _checkForRunningGames();
-    });
+    // Start monitoring with normal 2-second interval
+    _startNormalMonitoring();
 
     // Do initial check immediately
     _checkForRunningGames();
+  }
+
+  /// Start normal 2-second interval monitoring
+  void _startNormalMonitoring() {
+    _processMonitorTimer?.cancel();
+    _processMonitorTimer = Timer.periodic(const Duration(seconds: 2), (timer) async {
+      await _checkForRunningGames();
+    });
+  }
+
+  /// Enable fast checking mode (500ms) for 10 seconds after play/stop actions
+  void _enableFastCheckMode() {
+    if (_fastCheckMode) return; // Already in fast mode
+
+    _fastCheckMode = true;
+
+    // Switch to fast checking (500ms interval)
+    _processMonitorTimer?.cancel();
+    _processMonitorTimer = Timer.periodic(const Duration(milliseconds: 500), (timer) async {
+      await _checkForRunningGames();
+    });
+
+    // Return to normal speed after 10 seconds
+    _fastCheckTimer?.cancel();
+    _fastCheckTimer = Timer(const Duration(seconds: 10), () {
+      _fastCheckMode = false;
+      _startNormalMonitoring();
+    });
   }
 
   /// Build a map of executable names to games for quick lookup
@@ -169,6 +199,9 @@ class GameSessionTrackingService {
 
     // Use auto-start tracking which handles everything
     await _autoStartTracking(game, pid);
+
+    // Enable fast checking for immediate UI update
+    _enableFastCheckMode();
 
     return pid;
   }
@@ -475,6 +508,9 @@ class GameSessionTrackingService {
         await _killProcess(session.pid);
       }
       await _endSession(session);
+
+      // Enable fast checking for immediate UI update
+      _enableFastCheckMode();
     }
   }
 
@@ -504,6 +540,7 @@ class GameSessionTrackingService {
   /// Stop tracking all games and clean up
   Future<void> dispose() async {
     _processMonitorTimer?.cancel();
+    _fastCheckTimer?.cancel();
     final sessions = List<GameSession>.from(_activeSessions.values);
     for (final session in sessions) {
       await _endSession(session);

@@ -113,13 +113,9 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
 
     context.read<GameBloc>().updateRepository(repository);
 
-    // Enable "show installed only" for offline mode
-    final settingsService = AppSettingsService();
-    await settingsService.setShowInstalledOnly(true);
-
     if (!mounted) return;
 
-    // Load games in offline mode with installed filter
+    // Load games in offline mode with automatic installed-only filter
     context.read<GameBloc>().add(const LoadGames());
 
     context.go('/dashboard');
