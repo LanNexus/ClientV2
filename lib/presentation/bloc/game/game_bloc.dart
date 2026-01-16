@@ -13,6 +13,7 @@ class GameBloc extends Bloc<GameEvent, GameState> {
   GameBloc(this.repository, {this.launcherService}) : super(const GameInitial()) {
     on<LoadGames>(_onLoadGames);
     on<LaunchGame>(_onLaunchGame);
+    on<StopGame>(_onStopGame);
     on<AddGame>(_onAddGame);
     on<RemoveGame>(_onRemoveGame);
     on<GameUpdatedFromWebSocket>(_onGameUpdatedFromWebSocket);
@@ -142,6 +143,21 @@ class GameBloc extends Bloc<GameEvent, GameState> {
     } catch (e) {
       print('Error launching game: $e');
       emit(GameError('Failed to launch game: $e'));
+    }
+  }
+
+  Future<void> _onStopGame(StopGame event, Emitter<GameState> emit) async {
+    try {
+      // Stop the game using the session tracker if available
+      if (launcherService?.sessionTracker != null) {
+        await launcherService!.sessionTracker!.stopTrackingGame(event.gameId, killProcess: true);
+        print('Successfully stopped game: ${event.gameId}');
+      } else {
+        print('Warning: No session tracker available, cannot stop game');
+      }
+    } catch (e) {
+      print('Error stopping game: $e');
+      emit(GameError('Failed to stop game: $e'));
     }
   }
 

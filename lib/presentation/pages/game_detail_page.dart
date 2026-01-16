@@ -620,13 +620,14 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                   //   icon: const Icon(Icons.favorite_border_rounded),
                   //   tooltip: 'Add to favorites',
                   // ),
-                  Builder(
-                    builder: (context) => IconButton(
-                      onPressed: () => _showMoreMenu(context),
-                      icon: const Icon(Icons.more_vert_rounded),
-                      tooltip: 'More options',
+                  if (widget.game.type?.toLowerCase() == 'custom')
+                    Builder(
+                      builder: (context) => IconButton(
+                        onPressed: () => _showMoreMenu(context),
+                        icon: const Icon(Icons.more_vert_rounded),
+                        tooltip: 'More options',
+                      ),
                     ),
-                  ),
                 ]
               : null,
           flexibleSpace: FlexibleSpaceBar(
@@ -760,16 +761,17 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                       //     foregroundColor: colorScheme.onSurface,
                       //   ),
                       // ),
-                      Builder(
-                        builder: (context) => IconButton.filled(
-                          onPressed: () => _showMoreMenu(context),
-                          icon: const Icon(Icons.more_horiz_rounded),
-                          style: IconButton.styleFrom(
-                            backgroundColor: colorScheme.surfaceContainerHighest.withOpacity(0.7),
-                            foregroundColor: colorScheme.onSurface,
+                      if (widget.game.type?.toLowerCase() == 'custom')
+                        Builder(
+                          builder: (context) => IconButton.filled(
+                            onPressed: () => _showMoreMenu(context),
+                            icon: const Icon(Icons.more_horiz_rounded),
+                            style: IconButton.styleFrom(
+                              backgroundColor: colorScheme.surfaceContainerHighest.withOpacity(0.7),
+                              foregroundColor: colorScheme.onSurface,
+                            ),
                           ),
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -882,15 +884,17 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                   ),
                   const SizedBox(height: 12),
                 ],
-                _DetailRow(
-                  icon: Icons.folder_open_rounded,
-                  label: 'Installation Status',
-                  value: _isInstalled ? 'Installed' : 'Not Installed',
-                  valueColor: _isInstalled ? Colors.green : colorScheme.error,
-                  colorScheme: colorScheme,
-                  textTheme: textTheme,
-                ),
-                const SizedBox(height: 12),
+                if (widget.game.type?.toLowerCase() == 'custom') ...[
+                  _DetailRow(
+                    icon: Icons.folder_open_rounded,
+                    label: 'Installation Status',
+                    value: _isInstalled ? 'Installed' : 'Not Installed',
+                    valueColor: _isInstalled ? Colors.green : colorScheme.error,
+                    colorScheme: colorScheme,
+                    textTheme: textTheme,
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 if (_currentInstallPath != null || widget.game.installPath != null) ...[
                   _DetailRow(
                     icon: Icons.folder_rounded,

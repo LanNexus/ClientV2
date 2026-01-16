@@ -27,6 +27,15 @@ class LaunchGame extends GameEvent {
   List<Object?> get props => [gameId];
 }
 
+class StopGame extends GameEvent {
+  final String gameId;
+
+  const StopGame(this.gameId);
+
+  @override
+  List<Object?> get props => [gameId];
+}
+
 class AddGame extends GameEvent {
   final Game game;
 

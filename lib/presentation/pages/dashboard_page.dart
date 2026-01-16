@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -17,6 +18,7 @@ class DashboardPage extends StatefulWidget {
 class _DashboardPageState extends State<DashboardPage> {
   final GlobalKey<AnimatedGridState> _gridKey = GlobalKey<AnimatedGridState>();
   List<Game> _games = [];
+  Timer? _sessionCheckTimer;
 
   @override
   void initState() {
@@ -25,6 +27,21 @@ class _DashboardPageState extends State<DashboardPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<GameBloc>().add(LoadGames(context: context));
     });
+
+    // Start periodic check for session changes (every 2 seconds)
+    _sessionCheckTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (mounted) {
+        setState(() {
+          // This will rebuild the GameCards with updated isRunning state
+        });
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _sessionCheckTimer?.cancel();
+    super.dispose();
   }
 
   void _onPlayGame(BuildContext context, Game game) {
@@ -39,6 +56,46 @@ class _DashboardPageState extends State<DashboardPage> {
 
     // Dispatch launch event
     context.read<GameBloc>().add(LaunchGame(game.id));
+  }
+
+  Future<void> _onStopGame(BuildContext context, Game game) async {
+    // Show confirmation dialog
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: Theme.of(dialogContext).colorScheme.error),
+            const SizedBox(width: 16),
+            const Text('Stop Game?'),
+          ],
+        ),
+        content: Text('Are you sure you want to stop ${game.name}?\n\nAny unsaved progress may be lost.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: FilledButton.styleFrom(backgroundColor: Theme.of(dialogContext).colorScheme.error),
+            child: const Text('Stop Game'),
+          ),
+        ],
+      ),
+    );
+
+    // Only stop if user confirmed
+    if (confirmed == true && context.mounted) {
+      // Show stopping message
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Stopping ${game.name}...'),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+
+      // Dispatch stop event
+      context.read<GameBloc>().add(StopGame(game.id));
+    }
   }
 
   void _updateGameList(List<Game> newGames) {
@@ -78,6 +135,8 @@ class _DashboardPageState extends State<DashboardPage> {
 
   Widget _buildAnimatedGameCard(BuildContext context, Game game, Animation<double> animation) {
     final colorScheme = Theme.of(context).colorScheme;
+    final gameBloc = context.read<GameBloc>();
+    final isRunning = gameBloc.launcherService?.sessionTracker?.isTracking(game.id) ?? false;
 
     return ScaleTransition(
       scale: CurvedAnimation(parent: animation, curve: Curves.easeOutBack, reverseCurve: Curves.easeInBack),
@@ -87,6 +146,8 @@ class _DashboardPageState extends State<DashboardPage> {
           game: game,
           onTap: () => context.push('/game/${game.id}', extra: game),
           onPlay: () => _onPlayGame(context, game),
+          onStop: () => _onStopGame(context, game),
+          isRunning: isRunning,
         ),
       ),
     );

@@ -6,8 +6,17 @@ class GameCard extends StatefulWidget {
   final Game game;
   final VoidCallback onTap;
   final VoidCallback? onPlay;
+  final VoidCallback? onStop;
+  final bool isRunning;
 
-  const GameCard({super.key, required this.game, required this.onTap, this.onPlay});
+  const GameCard({
+    super.key,
+    required this.game,
+    required this.onTap,
+    this.onPlay,
+    this.onStop,
+    this.isRunning = false,
+  });
 
   @override
   State<GameCard> createState() => _GameCardState();
@@ -20,8 +29,9 @@ class _GameCardState extends State<GameCard> {
     if (widget.game.installPath == null || widget.game.installPath!.isEmpty) {
       return false;
     }
-    final file = File(widget.game.installPath!);
-    return file.existsSync();
+    // Check if the install directory exists
+    final directory = Directory(widget.game.installPath!);
+    return directory.existsSync();
   }
 
   String _formatLastPlayed(DateTime? lastPlayed) {
@@ -204,7 +214,7 @@ class _GameCardState extends State<GameCard> {
                       ],
                     ),
                   ),
-                // Subtle play icon on hover
+                // Play/Stop button on hover
                 if (_isHovered && _isGameInstalled())
                   Positioned.fill(
                     child: Container(
@@ -212,18 +222,29 @@ class _GameCardState extends State<GameCard> {
                       child: Center(
                         child: GestureDetector(
                           onTap: () {
-                            if (widget.onPlay != null) {
+                            if (widget.isRunning && widget.onStop != null) {
+                              widget.onStop!();
+                            } else if (!widget.isRunning && widget.onPlay != null) {
                               widget.onPlay!();
                             }
                           },
                           child: Container(
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
-                              color: colorScheme.primary,
+                              color: widget.isRunning ? colorScheme.error : colorScheme.primary,
                               shape: BoxShape.circle,
-                              boxShadow: [BoxShadow(color: colorScheme.primary.withOpacity(0.4), blurRadius: 16)],
+                              boxShadow: [
+                                BoxShadow(
+                                  color: (widget.isRunning ? colorScheme.error : colorScheme.primary).withOpacity(0.4),
+                                  blurRadius: 16,
+                                ),
+                              ],
                             ),
-                            child: Icon(Icons.play_arrow_rounded, color: colorScheme.onPrimary, size: 28),
+                            child: Icon(
+                              widget.isRunning ? Icons.stop_rounded : Icons.play_arrow_rounded,
+                              color: widget.isRunning ? colorScheme.onError : colorScheme.onPrimary,
+                              size: 28,
+                            ),
                           ),
                         ),
                       ),
