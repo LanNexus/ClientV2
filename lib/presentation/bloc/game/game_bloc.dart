@@ -115,14 +115,24 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       Game? game = await repository.getGameById(event.gameId, fetchFromApi: false);
 
       if (game == null) {
-        throw Exception('Game not found: ${event.gameId}');
+        emit(GameError('Game not found: ${event.gameId}'));
+        return;
       }
 
       // Launch the game using the launcher service if available
       if (launcherService != null) {
-        await launcherService!.launchGame(game);
+        try {
+          await launcherService!.launchGame(game);
+          print('Successfully launched game: ${game.name}');
+        } catch (e) {
+          // Re-throw with user-friendly message
+          emit(GameError('Failed to launch ${game.name}: $e'));
+          return;
+        }
       } else {
         print('Warning: No launcher service available, cannot launch game');
+        emit(GameError('Launcher service not available'));
+        return;
       }
 
       // Update last played

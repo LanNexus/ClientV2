@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:url_launcher/url_launcher.dart';
 import '../../domain/entities/game.dart';
 import 'js_script_executor_service.dart';
 import 'game_session_tracking_service.dart';
@@ -45,9 +46,17 @@ class GameLauncherService {
   }
 
   /// Launch a game using its play script (JS)
-  /// If no play script exists, falls back to direct exe launch
+  /// If no play script exists, falls back to direct exe launch or platform URL
   Future<void> launchGame(Game game) async {
-    // If game has a play script, execute it
+    final gameType = game.type?.toLowerCase();
+
+    // For non-custom games (Steam, Epic, etc.), launch via platform URL
+    if (gameType != null && gameType != 'custom') {
+      await _launchGameUrl(game);
+      return;
+    }
+
+    // For custom games: If game has a play script, execute it
     if (game.playScript != null && game.playScript!.isNotEmpty) {
       await _executePlayScript(game);
     }
@@ -60,6 +69,43 @@ class GameLauncherService {
 
     // Session tracker will automatically detect the running process
     // No need to manually start tracking - it happens in the background
+  }
+
+  /// Launch a game via platform-specific URL (Steam, Epic, GOG, etc.)
+  Future<void> _launchGameUrl(Game game) async {
+    final gameType = game.type?.toLowerCase() ?? '';
+    String? gameUrl;
+
+    // Build launch URL based on game type
+    switch (gameType) {
+      case 'steam':
+        if (game.gameID != null) {
+          gameUrl = 'steam://launch/${game.gameID}';
+        }
+        break;
+      // Add more platform types as needed:
+      // case 'epic':
+      //   gameUrl = 'com.epicgames.launcher://apps/${game.gameID}';
+      //   break;
+      // case 'gog':
+      //   gameUrl = 'goggalaxy://openGameView/${game.gameID}';
+      //   break;
+      default:
+        throw Exception('Unknown game type: ${game.type}');
+    }
+
+    if (gameUrl == null) {
+      throw Exception('Missing game ID for ${game.type} game');
+    }
+
+    // Try to launch the URL
+    final uri = Uri.parse(gameUrl);
+    final canLaunch = await canLaunchUrl(uri);
+    if (canLaunch) {
+      await launchUrl(uri);
+    } else {
+      throw Exception('${game.type} is not installed or cannot handle this link');
+    }
   }
 
   /// Execute the game's JS play script

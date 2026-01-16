@@ -4,7 +4,6 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_html/flutter_html.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../domain/entities/game.dart';
 import '../../data/services/game_storage_service.dart';
 import '../../data/services/game_session_tracking_service.dart';
@@ -13,6 +12,8 @@ import '../providers/game_operations_provider.dart';
 import '../widgets/install_location_picker_dialog.dart';
 import '../widgets/install_progress_dialog.dart';
 import '../bloc/game/game_bloc.dart';
+import '../bloc/game/game_event.dart';
+import '../bloc/game/game_state.dart';
 
 class GameDetailPage extends StatefulWidget {
   final Game game;
@@ -226,8 +227,8 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
 
     // Check if game is custom type - only custom games need installation
     if (widget.game.type != null && widget.game.type!.toLowerCase() != 'custom') {
-      // Handle non-custom games by launching via URL
-      await _launchGameUrl();
+      // Handle non-custom games by launching them directly
+      _handlePlay();
       return;
     }
 
@@ -283,105 +284,18 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     }
   }
 
-  Future<void> _launchGameUrl() async {
-    final gameType = widget.game.type?.toLowerCase() ?? '';
-    String? gameUrl;
-
-    // Build launch URL based on game type
-    switch (gameType) {
-      case 'steam':
-        if (widget.game.gameID != null) {
-          gameUrl = 'steam://launch/${widget.game.gameID}';
-        }
-        break;
-      // Add more platform types as needed:
-      // case 'epic':
-      //   gameUrl = 'com.epicgames.launcher://apps/${widget.game.gameID}';
-      //   break;
-      // case 'gog':
-      //   gameUrl = 'goggalaxy://openGameView/${widget.game.gameID}';
-      //   break;
-      default:
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Unknown game type: ${widget.game.type}'),
-              backgroundColor: Colors.orange,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
-        return;
-    }
-
-    if (gameUrl == null) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Missing game ID for ${widget.game.type} game'),
-            backgroundColor: Colors.red,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-      return;
-    }
-
-    // Try to launch the URL
-    final uri = Uri.parse(gameUrl);
-    try {
-      final canLaunch = await canLaunchUrl(uri);
-      if (canLaunch) {
-        await launchUrl(uri);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Launching ${widget.game.name} via ${widget.game.type}...'),
-              backgroundColor: Colors.green,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
-      } else {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('${widget.game.type} is not installed or cannot handle this link'),
-              backgroundColor: Colors.red,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to launch game: $e'),
-            backgroundColor: Colors.red,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-    }
-  }
-
   void _handlePlay() {
-    // For non-custom games (Steam, Epic, etc.), launch via URL
-    final gameType = widget.game.type?.toLowerCase();
-    if (gameType != null && gameType != 'custom') {
-      _launchGameUrl();
-      return;
-    }
+    // Show launching message
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Launching ${widget.game.name}...'),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+      ),
+    );
 
-    // For custom games, use the normal play handler
-    if (widget.onPlay != null) {
-      widget.onPlay!();
-    } else {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('No play script handler available'), behavior: SnackBarBehavior.floating));
-    }
+    // Use BLoC to launch game (handles all game types: Steam, custom, etc.)
+    context.read<GameBloc>().add(LaunchGame(widget.game.id));
   }
 
   Widget _buildImage(String imagePath) {
@@ -523,32 +437,48 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     final expandedHeight = screenHeight * 0.5;
     final kToolbarHeight = 56.0;
 
-    return FutureBuilder<ImageInfo?>(
-      future: _logoImageInfoFuture,
-      builder: (context, snapshot) {
-        final imageInfo = snapshot.data;
-
-        // Calculate logo position: flexible space minus scroll amount
-        final flexibleSpaceHeight = expandedHeight - kToolbarHeight;
-        final scrollOffset = _scrollController.hasClients ? _scrollController.offset : 0.0;
-        final logoTopPosition = (expandedHeight - scrollOffset + (scrollOffset / 4)).clamp(
-          24.0,
-          flexibleSpaceHeight - 25,
-        );
-
-        final logoHeight = _calculateLogoHeight(context, imageInfo, expandedHeight: expandedHeight);
-
-        return _buildScaffold(
-          context,
-          colorScheme,
-          textTheme,
-          screenHeight,
-          expandedHeight,
-          kToolbarHeight,
-          logoTopPosition,
-          logoHeight,
-        );
+    return BlocListener<GameBloc, GameState>(
+      listener: (context, state) {
+        // Show error snackbar when game launch fails
+        if (state is GameError) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(state.message),
+              backgroundColor: colorScheme.error,
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 4),
+              action: SnackBarAction(label: 'Dismiss', textColor: colorScheme.onError, onPressed: () {}),
+            ),
+          );
+        }
       },
+      child: FutureBuilder<ImageInfo?>(
+        future: _logoImageInfoFuture,
+        builder: (context, snapshot) {
+          final imageInfo = snapshot.data;
+
+          // Calculate logo position: flexible space minus scroll amount
+          final flexibleSpaceHeight = expandedHeight - kToolbarHeight;
+          final scrollOffset = _scrollController.hasClients ? _scrollController.offset : 0.0;
+          final logoTopPosition = (expandedHeight - scrollOffset + (scrollOffset / 4)).clamp(
+            24.0,
+            flexibleSpaceHeight - 25,
+          );
+
+          final logoHeight = _calculateLogoHeight(context, imageInfo, expandedHeight: expandedHeight);
+
+          return _buildScaffold(
+            context,
+            colorScheme,
+            textTheme,
+            screenHeight,
+            expandedHeight,
+            kToolbarHeight,
+            logoTopPosition,
+            logoHeight,
+          );
+        },
+      ),
     );
   }
 
