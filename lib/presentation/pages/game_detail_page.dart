@@ -41,6 +41,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
   Future<ImageInfo>? _logoImageInfoFuture;
   bool _showActionBarInAppBar = false;
   Timer? _runningCheckTimer;
+  Timer? _lastPlayedUpdateTimer;
   DateTime? _lastButtonPress;
   bool _isLaunching = false;
   static const _buttonCooldown = Duration(seconds: 2);
@@ -57,6 +58,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     WidgetsBinding.instance.addObserver(this);
     _initializeSessionTracker();
     _startRunningCheck();
+    _startLastPlayedUpdateTimer();
   }
 
   void _initializeSessionTracker() {
@@ -78,10 +80,59 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     _checkGameRunning();
   }
 
+  void _startLastPlayedUpdateTimer() {
+    _updateLastPlayedTimer();
+  }
+
+  void _updateLastPlayedTimer() {
+    // Cancel existing timer
+    _lastPlayedUpdateTimer?.cancel();
+
+    // Don't update timer while game is running - keep showing "Just now"
+    if (_isGameRunning) {
+      return;
+    }
+
+    // Calculate appropriate refresh interval based on time since last played
+    Duration refreshInterval;
+    final lastPlayed = widget.game.lastPlayed;
+
+    if (lastPlayed == null) {
+      // No need to refresh if never played
+      return;
+    }
+
+    final diff = DateTime.now().difference(lastPlayed);
+
+    if (diff.inMinutes < 60) {
+      // Refresh every 30 seconds when showing minutes
+      refreshInterval = const Duration(seconds: 30);
+    } else if (diff.inHours < 24) {
+      // Refresh every 30 minutes when showing hours
+      refreshInterval = const Duration(minutes: 30);
+    } else {
+      // Refresh every 12 hours when showing days/weeks
+      refreshInterval = const Duration(hours: 12);
+    }
+
+    _lastPlayedUpdateTimer = Timer.periodic(refreshInterval, (timer) {
+      if (mounted) {
+        setState(() {
+          // Trigger rebuild to update the time display
+        });
+        // Recalculate timer interval in case we've crossed a threshold
+        _updateLastPlayedTimer();
+      }
+    });
+  }
+
   void _checkGameRunning() {
     if (_sessionTracker != null && mounted) {
       final isRunning = _sessionTracker!.isTracking(widget.game.id);
       if (isRunning != _isGameRunning) {
+        // Store previous state before updating
+        final wasRunning = _isGameRunning;
+
         setState(() {
           _isGameRunning = isRunning;
           // Clear launching state when game starts running
@@ -89,6 +140,30 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
             _isLaunching = false;
           }
         });
+
+        // When game stops (was running, now not), update lastPlayed to NOW and restart timer
+        if (wasRunning && !isRunning) {
+          final now = DateTime.now();
+          // Save to storage
+          _storageService.saveGameLastPlayed(widget.game.id, now);
+
+          // Update the BLoC state immediately to avoid flash
+          final gameBloc = context.read<GameBloc>();
+          if (gameBloc.state is GameLoaded) {
+            final currentGames = (gameBloc.state as GameLoaded).games;
+            final updatedGames = currentGames.map((g) {
+              if (g.id == widget.game.id || g.gameID == widget.game.id) {
+                return g.copyWith(lastPlayed: now);
+              }
+              return g;
+            }).toList();
+            // Emit updated state directly without reloading
+            gameBloc.emit(GameLoaded(updatedGames));
+          }
+
+          // Restart the update timer now that game has stopped
+          _updateLastPlayedTimer();
+        }
       }
     }
   }
@@ -143,6 +218,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
   @override
   void dispose() {
     _runningCheckTimer?.cancel();
+    _lastPlayedUpdateTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
@@ -491,30 +567,45 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
           );
         }
       },
-      child: FutureBuilder<ImageInfo?>(
-        future: _logoImageInfoFuture,
-        builder: (context, snapshot) {
-          final imageInfo = snapshot.data;
+      child: BlocBuilder<GameBloc, GameState>(
+        builder: (context, state) {
+          // Get updated game from state if available
+          Game currentGame = widget.game;
+          if (state is GameLoaded) {
+            final updatedGame = state.games.firstWhere(
+              (g) => g.id == widget.game.id || g.gameID == widget.game.id,
+              orElse: () => widget.game,
+            );
+            currentGame = updatedGame;
+          }
 
-          // Calculate logo position: flexible space minus scroll amount
-          final flexibleSpaceHeight = expandedHeight - kToolbarHeight;
-          final scrollOffset = _scrollController.hasClients ? _scrollController.offset : 0.0;
-          final logoTopPosition = (expandedHeight - scrollOffset + (scrollOffset / 4)).clamp(
-            24.0,
-            flexibleSpaceHeight - 25,
-          );
+          return FutureBuilder<ImageInfo?>(
+            future: _logoImageInfoFuture,
+            builder: (context, snapshot) {
+              final imageInfo = snapshot.data;
 
-          final logoHeight = _calculateLogoHeight(context, imageInfo, expandedHeight: expandedHeight);
+              // Calculate logo position: flexible space minus scroll amount
+              final flexibleSpaceHeight = expandedHeight - kToolbarHeight;
+              final scrollOffset = _scrollController.hasClients ? _scrollController.offset : 0.0;
+              final logoTopPosition = (expandedHeight - scrollOffset + (scrollOffset / 4)).clamp(
+                24.0,
+                flexibleSpaceHeight - 25,
+              );
 
-          return _buildScaffold(
-            context,
-            colorScheme,
-            textTheme,
-            screenHeight,
-            expandedHeight,
-            kToolbarHeight,
-            logoTopPosition,
-            logoHeight,
+              final logoHeight = _calculateLogoHeight(context, imageInfo, expandedHeight: expandedHeight);
+
+              return _buildScaffold(
+                context,
+                colorScheme,
+                textTheme,
+                screenHeight,
+                expandedHeight,
+                kToolbarHeight,
+                logoTopPosition,
+                logoHeight,
+                currentGame,
+              );
+            },
           );
         },
       ),
@@ -530,6 +621,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     double kToolbarHeight,
     double logoTopPosition,
     double logoHeight,
+    Game game,
   ) {
     return CustomScrollView(
       controller: _scrollController,
@@ -543,7 +635,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
           automaticallyImplyLeading: false,
           title: _showActionBarInAppBar
               ? Text(
-                  widget.game.name,
+                  game.name,
                   style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -612,7 +704,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                   //   icon: const Icon(Icons.favorite_border_rounded),
                   //   tooltip: 'Add to favorites',
                   // ),
-                  if (widget.game.type?.toLowerCase() == 'custom')
+                  if (game.type?.toLowerCase() == 'custom')
                     Builder(
                       builder: (context) => IconButton(
                         onPressed: () => _showMoreMenu(context),
@@ -636,12 +728,12 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                       colors: [colorScheme.primaryContainer, colorScheme.surfaceContainerHighest],
                     ),
                   ),
-                  child: widget.game.heroImage != null
-                      ? _buildImage(widget.game.heroImage!)
-                      : widget.game.headerImage != null
-                      ? _buildImage(widget.game.headerImage!)
-                      : widget.game.imagePath != null
-                      ? _buildImage(widget.game.imagePath!)
+                  child: game.heroImage != null
+                      ? _buildImage(game.heroImage!)
+                      : game.headerImage != null
+                      ? _buildImage(game.headerImage!)
+                      : game.imagePath != null
+                      ? _buildImage(game.imagePath!)
                       : Center(
                           child: Icon(
                             Icons.sports_esports_rounded,
@@ -676,10 +768,10 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        widget.game.logo != null
-                            ? _buildLogoImage(widget.game.logo!)
+                        game.logo != null
+                            ? _buildLogoImage(game.logo!)
                             : Text(
-                                widget.game.name,
+                                game.name,
                                 style: textTheme.headlineLarge?.copyWith(
                                   fontWeight: FontWeight.bold,
                                   color: colorScheme.onSurface,
@@ -816,7 +908,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                 children: [
                   Text('About', style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
                   Html(
-                    data: widget.game.description ?? '<p>No description available.</p>',
+                    data: game.description ?? '<p>No description available.</p>',
                     style: {
                       'body': Style(
                         margin: Margins.zero,
@@ -845,7 +937,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                 Text('Details', style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
                 const SizedBox(height: 16),
                 // Players online card
-                if (widget.game.playersOnline.isNotEmpty) ...[
+                if (game.playersOnline.isNotEmpty) ...[
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
@@ -868,7 +960,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  '${widget.game.playersOnline.length} ${widget.game.playersOnline.length == 1 ? 'player' : 'players'}',
+                                  '${game.playersOnline.length} ${game.playersOnline.length == 1 ? 'player' : 'players'}',
                                   style: textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
                                 ),
                               ],
@@ -881,7 +973,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                         Wrap(
                           spacing: 8,
                           runSpacing: 8,
-                          children: widget.game.playersOnline.map((player) {
+                          children: game.playersOnline.map((player) {
                             return Container(
                               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                               decoration: BoxDecoration(
@@ -909,7 +1001,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                   ),
                   const SizedBox(height: 12),
                 ],
-                if (widget.game.type?.toLowerCase() == 'custom') ...[
+                if (game.type?.toLowerCase() == 'custom') ...[
                   _DetailRow(
                     icon: Icons.folder_open_rounded,
                     label: 'Installation Status',
@@ -920,11 +1012,11 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                   ),
                   const SizedBox(height: 12),
                 ],
-                if (_currentInstallPath != null || widget.game.installPath != null) ...[
+                if (_currentInstallPath != null || game.installPath != null) ...[
                   _DetailRow(
                     icon: Icons.folder_rounded,
                     label: 'Install Path',
-                    value: _currentInstallPath ?? widget.game.installPath!,
+                    value: _currentInstallPath ?? game.installPath!,
                     colorScheme: colorScheme,
                     textTheme: textTheme,
                   ),
@@ -933,7 +1025,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                 _DetailRow(
                   icon: Icons.schedule_rounded,
                   label: 'Last Played',
-                  value: _formatLastPlayed(widget.game.lastPlayed),
+                  value: _formatLastPlayed(game.lastPlayed),
                   colorScheme: colorScheme,
                   textTheme: textTheme,
                 ),
@@ -941,7 +1033,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                 _DetailRow(
                   icon: Icons.tag_rounded,
                   label: 'Game ID',
-                  value: widget.game.id,
+                  value: game.id,
                   colorScheme: colorScheme,
                   textTheme: textTheme,
                 ),
@@ -959,10 +1051,21 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
   String _formatLastPlayed(DateTime? lastPlayed) {
     if (lastPlayed == null) return 'Never played';
     final diff = DateTime.now().difference(lastPlayed);
-    if (diff.inMinutes < 60) return '${diff.inMinutes} minutes ago';
-    if (diff.inHours < 24) return '${diff.inHours} hours ago';
-    if (diff.inDays < 7) return '${diff.inDays} days ago';
-    return '${(diff.inDays / 7).floor()} weeks ago';
+    if (diff.inSeconds < 60) return 'Just now';
+    if (diff.inMinutes < 60) {
+      final minutes = diff.inMinutes;
+      return '$minutes ${minutes == 1 ? "minute" : "minutes"} ago';
+    }
+    if (diff.inHours < 24) {
+      final hours = diff.inHours;
+      return '$hours ${hours == 1 ? "hour" : "hours"} ago';
+    }
+    if (diff.inDays < 7) {
+      final days = diff.inDays;
+      return '$days ${days == 1 ? "day" : "days"} ago';
+    }
+    final weeks = (diff.inDays / 7).floor();
+    return '$weeks ${weeks == 1 ? "week" : "weeks"} ago';
   }
 
   Future<void> _showMoreMenu(BuildContext context) async {

@@ -87,7 +87,18 @@ class GameRepositoryImpl implements GameRepository {
   Future<void> removeGame(String id) => _dataSource.removeGame(id);
 
   @override
-  Future<void> updateLastPlayed(String id) => _dataSource.updateLastPlayed(id);
+  Future<void> updateLastPlayed(String id) async {
+    // Save to local storage
+    await _storageService.saveGameLastPlayed(id, DateTime.now());
+
+    // Also update via data source (API) if available
+    try {
+      await _dataSource.updateLastPlayed(id);
+    } catch (e) {
+      print('Failed to update lastPlayed via API: $e');
+      // Continue even if API update fails - local storage was updated
+    }
+  }
 
   Future<void> saveGameInstallPath(String gameId, String installPath) async {
     await _storageService.saveGameInstallPath(gameId, installPath);

@@ -5,10 +5,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///
 /// Stores:
 /// - Game install paths: Map of gameId -> installPath
+/// - Game last played: Map of gameId -> lastPlayed timestamp
 /// - Install directories: List of directory paths where games can be installed
 /// - Default install directory: The default directory for new installations
 class LocalStorageDataSource {
   static const String _gameInstallPathsKey = 'game_install_paths';
+  static const String _gameLastPlayedKey = 'game_last_played';
   static const String _installDirectoriesKey = 'install_directories';
   static const String _defaultInstallDirectoryKey = 'default_install_directory';
 
@@ -42,6 +44,40 @@ class LocalStorageDataSource {
     await _prefs.setString(_gameInstallPathsKey, jsonEncode(paths));
   }
 
+  // Game last played timestamps
+  Future<void> saveGameLastPlayed(String gameId, DateTime lastPlayed) async {
+    final timestamps = await getGameLastPlayedTimestamps();
+    timestamps[gameId] = lastPlayed;
+    final timestampsAsStrings = timestamps.map((k, v) => MapEntry(k, v.toIso8601String()));
+    await _prefs.setString(_gameLastPlayedKey, jsonEncode(timestampsAsStrings));
+  }
+
+  Future<Map<String, DateTime>> getGameLastPlayedTimestamps() async {
+    final jsonString = _prefs.getString(_gameLastPlayedKey);
+    if (jsonString == null) return {};
+
+    final Map<String, dynamic> decoded = jsonDecode(jsonString);
+    return decoded.map((key, value) {
+      try {
+        return MapEntry(key, DateTime.parse(value.toString()));
+      } catch (e) {
+        // If parsing fails, return a very old date
+        return MapEntry(key, DateTime(2000));
+      }
+    });
+  }
+
+  Future<DateTime?> getGameLastPlayed(String gameId) async {
+    final timestamps = await getGameLastPlayedTimestamps();
+    return timestamps[gameId];
+  }
+
+  Future<void> removeGameLastPlayed(String gameId) async {
+    final timestamps = await getGameLastPlayedTimestamps();
+    timestamps.remove(gameId);
+    await _prefs.setString(_gameLastPlayedKey, jsonEncode(timestamps.map((k, v) => MapEntry(k, v.toIso8601String()))));
+  }
+
   // Install directories
   Future<void> saveInstallDirectories(List<String> directories) async {
     await _prefs.setStringList(_installDirectoriesKey, directories);
@@ -63,6 +99,7 @@ class LocalStorageDataSource {
   // Clear all data
   Future<void> clearAll() async {
     await _prefs.remove(_gameInstallPathsKey);
+    await _prefs.remove(_gameLastPlayedKey);
     await _prefs.remove(_installDirectoriesKey);
     await _prefs.remove(_defaultInstallDirectoryKey);
   }

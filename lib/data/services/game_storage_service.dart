@@ -31,16 +31,34 @@ class GameStorageService {
     await _storage!.removeGameInstallPath(gameId);
   }
 
+  Future<void> saveGameLastPlayed(String gameId, DateTime lastPlayed) async {
+    if (_storage == null) await initialize();
+    await _storage!.saveGameLastPlayed(gameId, lastPlayed);
+  }
+
+  Future<DateTime?> getGameLastPlayed(String gameId) async {
+    if (_storage == null) await initialize();
+    return await _storage!.getGameLastPlayed(gameId);
+  }
+
+  Future<Map<String, DateTime>> getAllGameLastPlayedTimestamps() async {
+    if (_storage == null) await initialize();
+    return await _storage!.getGameLastPlayedTimestamps();
+  }
+
   Future<Game> loadGameWithInstallPath(Game game) async {
     final installPath = await getGameInstallPath(game.id);
-    return game.copyWith(installPath: installPath);
+    final lastPlayed = await getGameLastPlayed(game.id);
+    return game.copyWith(installPath: installPath, lastPlayed: lastPlayed);
   }
 
   Future<List<Game>> loadGamesWithInstallPaths(List<Game> games) async {
     final installPaths = await getAllGameInstallPaths();
+    final lastPlayedTimestamps = await getAllGameLastPlayedTimestamps();
     return games.map((game) {
       final installPath = installPaths[game.id];
-      return game.copyWith(installPath: installPath);
+      final lastPlayed = lastPlayedTimestamps[game.id];
+      return game.copyWith(installPath: installPath, lastPlayed: lastPlayed);
     }).toList();
   }
 
