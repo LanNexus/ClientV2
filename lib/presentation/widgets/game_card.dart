@@ -8,6 +8,7 @@ class GameCard extends StatefulWidget {
   final VoidCallback? onPlay;
   final VoidCallback? onStop;
   final bool isRunning;
+  final bool isLaunching;
 
   const GameCard({
     super.key,
@@ -16,6 +17,7 @@ class GameCard extends StatefulWidget {
     this.onPlay,
     this.onStop,
     this.isRunning = false,
+    this.isLaunching = false,
   });
 
   @override
@@ -227,6 +229,9 @@ class _GameCardState extends State<GameCard> {
                       child: Center(
                         child: GestureDetector(
                           onTap: () {
+                            // Prevent action if launching
+                            if (widget.isLaunching) return;
+
                             // Stop event propagation and handle play/stop action
                             if (widget.isRunning && widget.onStop != null) {
                               widget.onStop!();
@@ -234,7 +239,9 @@ class _GameCardState extends State<GameCard> {
                               widget.onPlay!();
                             }
                           },
-                          child: Container(
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 300),
+                            curve: Curves.easeInOut,
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
                               color: widget.isRunning ? colorScheme.error : colorScheme.primary,
@@ -246,11 +253,26 @@ class _GameCardState extends State<GameCard> {
                                 ),
                               ],
                             ),
-                            child: Icon(
-                              widget.isRunning ? Icons.stop_rounded : Icons.play_arrow_rounded,
-                              color: widget.isRunning ? colorScheme.onError : colorScheme.onPrimary,
-                              size: 28,
-                            ),
+                            child: widget.isLaunching
+                                ? SizedBox(
+                                    width: 28,
+                                    height: 28,
+                                    child: CircularProgressIndicator(strokeWidth: 3, color: colorScheme.onPrimary),
+                                  )
+                                : AnimatedSwitcher(
+                                    duration: const Duration(milliseconds: 200),
+                                    switchInCurve: Curves.easeIn,
+                                    switchOutCurve: Curves.easeOut,
+                                    transitionBuilder: (child, animation) {
+                                      return FadeTransition(opacity: animation, child: child);
+                                    },
+                                    child: Icon(
+                                      widget.isRunning ? Icons.stop_rounded : Icons.play_arrow_rounded,
+                                      key: ValueKey(widget.isRunning),
+                                      color: widget.isRunning ? colorScheme.onError : colorScheme.onPrimary,
+                                      size: 28,
+                                    ),
+                                  ),
                           ),
                         ),
                       ),

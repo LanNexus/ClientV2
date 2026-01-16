@@ -41,6 +41,9 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
   Future<ImageInfo>? _logoImageInfoFuture;
   bool _showActionBarInAppBar = false;
   Timer? _runningCheckTimer;
+  DateTime? _lastButtonPress;
+  bool _isLaunching = false;
+  static const _buttonCooldown = Duration(seconds: 2);
 
   @override
   void initState() {
@@ -81,9 +84,22 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
       if (isRunning != _isGameRunning) {
         setState(() {
           _isGameRunning = isRunning;
+          // Clear launching state when game starts running
+          if (isRunning) {
+            _isLaunching = false;
+          }
         });
       }
     }
+  }
+
+  bool _canPressButton() {
+    final now = DateTime.now();
+    if (_lastButtonPress == null || now.difference(_lastButtonPress!) >= _buttonCooldown) {
+      _lastButtonPress = now;
+      return true;
+    }
+    return false;
   }
 
   Future<void> _initializeProvider() async {
@@ -220,6 +236,8 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
   }
 
   Future<void> _handleInstall() async {
+    if (!_canPressButton()) return;
+
     if (widget.onInstall != null) {
       widget.onInstall!();
       return;
@@ -228,7 +246,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     // Check if game is custom type - only custom games need installation
     if (widget.game.type != null && widget.game.type!.toLowerCase() != 'custom') {
       // Handle non-custom games by launching them directly
-      _handlePlay();
+      _launchGame();
       return;
     }
 
@@ -285,6 +303,18 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
   }
 
   void _handlePlay() {
+    if (!_canPressButton()) return;
+    _launchGame();
+  }
+
+  void _launchGame() {
+    // Prevent launching if already in progress
+    if (_isLaunching) return;
+
+    setState(() {
+      _isLaunching = true;
+    });
+
     // Show launching message
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -296,6 +326,15 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
 
     // Use BLoC to launch game (handles all game types: Steam, custom, etc.)
     context.read<GameBloc>().add(LaunchGame(widget.game.id));
+
+    // Reset launching flag after a delay
+    Future.delayed(const Duration(seconds: 5), () {
+      if (mounted) {
+        setState(() {
+          _isLaunching = false;
+        });
+      }
+    });
   }
 
   Widget _buildImage(String imagePath) {
@@ -512,39 +551,62 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
               : null,
           actions: _showActionBarInAppBar
               ? [
-                  _isGameRunning
-                      ? FilledButton.icon(
-                          onPressed: _handleStopGame,
-                          icon: const Icon(Icons.stop_rounded, size: 20),
-                          label: const Text('Stop'),
-                          style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 12),
-                            textStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-                            backgroundColor: colorScheme.error,
-                            foregroundColor: colorScheme.onError,
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 250),
+                    switchInCurve: Curves.easeIn,
+                    switchOutCurve: Curves.easeOut,
+                    transitionBuilder: (child, animation) {
+                      return FadeTransition(opacity: animation, child: child);
+                    },
+                    layoutBuilder: (currentChild, previousChildren) {
+                      return Stack(
+                        alignment: Alignment.center,
+                        children: [...previousChildren, if (currentChild != null) currentChild],
+                      );
+                    },
+                    child: _isGameRunning
+                        ? FilledButton.icon(
+                            key: const ValueKey('stop-appbar'),
+                            onPressed: _handleStopGame,
+                            icon: const Icon(Icons.stop_rounded, size: 20),
+                            label: const Text('Stop'),
+                            style: FilledButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 12),
+                              textStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                              backgroundColor: colorScheme.error,
+                              foregroundColor: colorScheme.onError,
+                            ),
+                          )
+                        : _shouldShowPlayButton()
+                        ? FilledButton.icon(
+                            key: const ValueKey('play-appbar'),
+                            onPressed: _isLaunching ? null : _handlePlay,
+                            icon: _isLaunching
+                                ? const SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                  )
+                                : const Icon(Icons.play_arrow_rounded, size: 20),
+                            label: Text(_isLaunching ? 'Launching...' : 'Play'),
+                            style: FilledButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 12),
+                              textStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                            ),
+                          )
+                        : FilledButton.icon(
+                            key: const ValueKey('install-appbar'),
+                            onPressed: _handleInstall,
+                            icon: const Icon(Icons.download_rounded, size: 20),
+                            label: const Text('Install'),
+                            style: FilledButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 12),
+                              textStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                              backgroundColor: colorScheme.secondary,
+                              foregroundColor: colorScheme.onSecondary,
+                            ),
                           ),
-                        )
-                      : _shouldShowPlayButton()
-                      ? FilledButton.icon(
-                          onPressed: _handlePlay,
-                          icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                          label: const Text('Play'),
-                          style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 12),
-                            textStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-                          ),
-                        )
-                      : FilledButton.icon(
-                          onPressed: _handleInstall,
-                          icon: const Icon(Icons.download_rounded, size: 20),
-                          label: const Text('Install'),
-                          style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 12),
-                            textStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-                            backgroundColor: colorScheme.secondary,
-                            foregroundColor: colorScheme.onSecondary,
-                          ),
-                        ),
+                  ),
                   // IconButton(
                   //   onPressed: () {},
                   //   icon: const Icon(Icons.favorite_border_rounded),
@@ -647,39 +709,72 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                   child: Row(
                     children: [
                       Expanded(
-                        child: _isGameRunning
-                            ? FilledButton.icon(
-                                onPressed: _handleStopGame,
-                                icon: const Icon(Icons.stop_rounded),
-                                label: const Text('Stop'),
-                                style: FilledButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(vertical: 16),
-                                  textStyle: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                                  backgroundColor: colorScheme.error,
-                                  foregroundColor: colorScheme.onError,
-                                ),
-                              )
-                            : _shouldShowPlayButton()
-                            ? FilledButton.icon(
-                                onPressed: _handlePlay,
-                                icon: const Icon(Icons.play_arrow_rounded),
-                                label: const Text('Play'),
-                                style: FilledButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(vertical: 16),
-                                  textStyle: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                                ),
-                              )
-                            : FilledButton.icon(
-                                onPressed: _handleInstall,
-                                icon: const Icon(Icons.download_rounded),
-                                label: const Text('Install'),
-                                style: FilledButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(vertical: 16),
-                                  textStyle: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                                  backgroundColor: colorScheme.secondary,
-                                  foregroundColor: colorScheme.onSecondary,
-                                ),
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 250),
+                          switchInCurve: Curves.easeIn,
+                          switchOutCurve: Curves.easeOut,
+                          transitionBuilder: (child, animation) {
+                            return FadeTransition(opacity: animation, child: child);
+                          },
+                          layoutBuilder: (currentChild, previousChildren) {
+                            return SizedBox(
+                              width: double.infinity,
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [...previousChildren, if (currentChild != null) currentChild],
                               ),
+                            );
+                          },
+                          child: FilledButton.icon(
+                            key: ValueKey(
+                              _isGameRunning
+                                  ? 'stop'
+                                  : _shouldShowPlayButton()
+                                  ? 'play'
+                                  : 'install',
+                            ),
+                            onPressed: _isGameRunning
+                                ? _handleStopGame
+                                : _shouldShowPlayButton()
+                                ? (_isLaunching ? null : _handlePlay)
+                                : _handleInstall,
+                            icon: _isLaunching && _shouldShowPlayButton()
+                                ? const SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                                  )
+                                : Icon(
+                                    _isGameRunning
+                                        ? Icons.stop_rounded
+                                        : _shouldShowPlayButton()
+                                        ? Icons.play_arrow_rounded
+                                        : Icons.download_rounded,
+                                  ),
+                            label: Text(
+                              _isGameRunning
+                                  ? 'Stop'
+                                  : _shouldShowPlayButton()
+                                  ? (_isLaunching ? 'Launching...' : 'Play')
+                                  : 'Install',
+                            ),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(double.infinity, 48),
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              textStyle: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                              backgroundColor: _isGameRunning
+                                  ? colorScheme.error
+                                  : _shouldShowPlayButton()
+                                  ? null
+                                  : colorScheme.secondary,
+                              foregroundColor: _isGameRunning
+                                  ? colorScheme.onError
+                                  : _shouldShowPlayButton()
+                                  ? null
+                                  : colorScheme.onSecondary,
+                            ),
+                          ),
+                        ),
                       ),
                       const SizedBox(width: 12),
 

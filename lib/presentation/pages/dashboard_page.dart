@@ -19,6 +19,7 @@ class _DashboardPageState extends State<DashboardPage> {
   final GlobalKey<AnimatedGridState> _gridKey = GlobalKey<AnimatedGridState>();
   List<Game> _games = [];
   Timer? _sessionCheckTimer;
+  final Set<String> _launchingGames = {};
 
   @override
   void initState() {
@@ -45,6 +46,13 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   void _onPlayGame(BuildContext context, Game game) {
+    // Prevent launching if already in progress
+    if (_launchingGames.contains(game.id)) return;
+
+    setState(() {
+      _launchingGames.add(game.id);
+    });
+
     // Show launching message
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -56,6 +64,15 @@ class _DashboardPageState extends State<DashboardPage> {
 
     // Dispatch launch event
     context.read<GameBloc>().add(LaunchGame(game.id));
+
+    // Clear launching state after 3 seconds
+    Future.delayed(const Duration(seconds: 3), () {
+      if (mounted) {
+        setState(() {
+          _launchingGames.remove(game.id);
+        });
+      }
+    });
   }
 
   Future<void> _onStopGame(BuildContext context, Game game) async {
@@ -137,6 +154,18 @@ class _DashboardPageState extends State<DashboardPage> {
     final colorScheme = Theme.of(context).colorScheme;
     final gameBloc = context.read<GameBloc>();
     final isRunning = gameBloc.launcherService?.sessionTracker?.isTracking(game.id) ?? false;
+    final isLaunching = _launchingGames.contains(game.id);
+
+    // Clear launching state if game is now running
+    if (isRunning && isLaunching) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          setState(() {
+            _launchingGames.remove(game.id);
+          });
+        }
+      });
+    }
 
     return ScaleTransition(
       scale: CurvedAnimation(parent: animation, curve: Curves.easeOutBack, reverseCurve: Curves.easeInBack),
@@ -148,6 +177,7 @@ class _DashboardPageState extends State<DashboardPage> {
           onPlay: () => _onPlayGame(context, game),
           onStop: () => _onStopGame(context, game),
           isRunning: isRunning,
+          isLaunching: isLaunching,
         ),
       ),
     );
