@@ -222,38 +222,34 @@ class _GameCardState extends State<GameCard> {
                 // Play/Stop button on hover
                 if (_isHovered && _isGameInstalled())
                   Positioned.fill(
-                    child: GestureDetector(
-                      onTap: () {}, // Absorb taps to prevent bubbling to the card's onTap
-                      child: Container(
-                        color: colorScheme.surface.withOpacity(0.1),
-                        child: Center(
-                          child: GestureDetector(
-                            onTap: () {
-                              if (widget.isRunning && widget.onStop != null) {
-                                widget.onStop!();
-                              } else if (!widget.isRunning && widget.onPlay != null) {
-                                widget.onPlay!();
-                              }
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: widget.isRunning ? colorScheme.error : colorScheme.primary,
-                                shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: (widget.isRunning ? colorScheme.error : colorScheme.primary).withOpacity(
-                                      0.4,
-                                    ),
-                                    blurRadius: 16,
-                                  ),
-                                ],
-                              ),
-                              child: Icon(
-                                widget.isRunning ? Icons.stop_rounded : Icons.play_arrow_rounded,
-                                color: widget.isRunning ? colorScheme.onError : colorScheme.onPrimary,
-                                size: 28,
-                              ),
+                    child: Container(
+                      color: colorScheme.surface.withOpacity(0.1),
+                      child: Center(
+                        child: GestureDetector(
+                          onTap: () {
+                            // Stop event propagation and handle play/stop action
+                            if (widget.isRunning && widget.onStop != null) {
+                              widget.onStop!();
+                            } else if (!widget.isRunning && widget.onPlay != null) {
+                              widget.onPlay!();
+                            }
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: widget.isRunning ? colorScheme.error : colorScheme.primary,
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: (widget.isRunning ? colorScheme.error : colorScheme.primary).withOpacity(0.4),
+                                  blurRadius: 16,
+                                ),
+                              ],
+                            ),
+                            child: Icon(
+                              widget.isRunning ? Icons.stop_rounded : Icons.play_arrow_rounded,
+                              color: widget.isRunning ? colorScheme.onError : colorScheme.onPrimary,
+                              size: 28,
                             ),
                           ),
                         ),
