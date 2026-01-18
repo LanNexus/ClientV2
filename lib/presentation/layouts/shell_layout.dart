@@ -4,8 +4,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../widgets/custom_title_bar.dart';
 import '../../domain/entities/game.dart';
 import '../providers/server_provider.dart';
+import '../providers/avatar_config_provider.dart';
 import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
+
+import '../../data/services/dicebear_avatar_service.dart';
 
 /// Shell layout that wraps all pages with a persistent custom title bar
 class ShellLayout extends StatefulWidget {
@@ -47,8 +50,10 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
 
       final oldIsMenu = oldLocation == '/' || oldLocation == '/dashboard';
       final newIsMenu = newLocation == '/' || newLocation == '/dashboard';
-      final oldIsBack = oldLocation == '/settings' || oldLocation.startsWith('/game/');
-      final newIsBack = newLocation == '/settings' || newLocation.startsWith('/game/');
+      final oldIsBack =
+          oldLocation == '/settings' || oldLocation == '/avatar-editor' || oldLocation.startsWith('/game/');
+      final newIsBack =
+          newLocation == '/settings' || newLocation == '/avatar-editor' || newLocation.startsWith('/game/');
 
       // Animate forward when going from menu page to back page
       if (oldIsMenu && newIsBack) {
@@ -93,6 +98,8 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
       return 'LAN Nexus - Game Schedules';
     } else if (location == '/settings') {
       return 'LAN Nexus - Settings';
+    } else if (location == '/avatar-editor') {
+      return 'LAN Nexus - Avatar Editor';
     } else if (location.startsWith('/game/')) {
       // Try to get game from extra
       final game = widget.state.extra as Game?;
@@ -116,7 +123,7 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
           }
         },
       );
-    } else if (location == '/settings' || location.startsWith('/game/')) {
+    } else if (location == '/settings' || location == '/avatar-editor' || location.startsWith('/game/')) {
       return IconButton(
         icon: AnimatedIcon(icon: AnimatedIcons.menu_arrow, progress: _animationController),
         onPressed: () {
@@ -134,6 +141,8 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
       final isOnDashboard = location == '/dashboard';
       final isOnSchedules = location == '/schedules';
       final hasSelectedServer = SelectedServer.server != null;
+      final avatarProvider = AvatarConfigProvider();
+      bool isAvatarHovered = false;
 
       return Drawer(
         child: Column(
@@ -144,9 +153,9 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
                 children: [
                   DrawerHeader(
                     decoration: BoxDecoration(color: colorScheme.primaryContainer),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.end,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Image.asset(
                           _shouldUseWhiteLogo(colorScheme.primaryContainer)
@@ -154,6 +163,62 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
                               : 'assets/logo.png',
                           width: 150,
                           fit: BoxFit.contain,
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8.0),
+                          child: StatefulBuilder(
+                            builder: (context, setState) {
+                              return MouseRegion(
+                                cursor: SystemMouseCursors.click,
+                                onEnter: (_) => setState(() => isAvatarHovered = true),
+                                onExit: (_) => setState(() => isAvatarHovered = false),
+                                child: GestureDetector(
+                                  onTap: () {
+                                    Navigator.pop(context); // Close drawer first
+                                    context.push('/avatar-editor');
+                                  },
+                                  child: Stack(
+                                    children: [
+                                      Hero(
+                                        tag: 'avatar-hero',
+                                        child: AnimatedBuilder(
+                                          animation: avatarProvider,
+                                          builder: (context, child) {
+                                            return Container(
+                                              child: DiceBearAvatarService.toCircularAvatar(
+                                                avatarProvider.createAvatar(
+                                                  size: 200,
+                                                  backgroundColor: colorScheme.primary,
+                                                ),
+                                                radius: 35,
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                      Positioned(
+                                        bottom: 0,
+                                        right: 0,
+                                        child: AnimatedOpacity(
+                                          opacity: isAvatarHovered ? 1.0 : 0.0,
+                                          duration: const Duration(milliseconds: 200),
+                                          child: Container(
+                                            padding: const EdgeInsets.all(4),
+                                            decoration: BoxDecoration(
+                                              color: colorScheme.primaryContainer,
+                                              shape: BoxShape.circle,
+                                              border: Border.all(color: colorScheme.primary, width: 2),
+                                            ),
+                                            child: Icon(Icons.edit, size: 16, color: colorScheme.onPrimaryContainer),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
                         ),
                       ],
                     ),
