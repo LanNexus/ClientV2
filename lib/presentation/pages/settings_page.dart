@@ -1,8 +1,10 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../providers/install_directories_provider.dart';
 import '../../data/services/app_settings_service.dart';
+import '../../core/utils/app_restart.dart';
 import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
 import 'licenses_page.dart';
@@ -22,6 +24,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _closeToTray = true;
   bool _statsTracking = true;
   bool _showInstalledOnly = false;
+  bool _sentryErrorReporting = true;
   bool _isLoadingSettings = true;
   SettingsSection _selectedSection = SettingsSection.general;
 
@@ -37,10 +40,12 @@ class _SettingsPageState extends State<SettingsPage> {
     final closeToTray = await _settingsService.getCloseToTray();
     final statsTracking = await _settingsService.getStatsTracking();
     final showInstalledOnly = await _settingsService.getShowInstalledOnly();
+    final sentryErrorReporting = await _settingsService.getSentryErrorReporting();
     setState(() {
       _closeToTray = closeToTray;
       _statsTracking = statsTracking;
       _showInstalledOnly = showInstalledOnly;
+      _sentryErrorReporting = sentryErrorReporting;
       _isLoadingSettings = false;
     });
   }
@@ -73,6 +78,37 @@ class _SettingsPageState extends State<SettingsPage> {
           duration: const Duration(seconds: 2),
         ),
       );
+    }
+  }
+
+  Future<void> _updateSentryErrorReporting(bool value) async {
+    await _settingsService.setSentryErrorReporting(value);
+    setState(() {
+      _sentryErrorReporting = value;
+    });
+    if (mounted) {
+      // Show restart dialog
+      final shouldRestart = await showDialog<bool>(
+        context: context,
+        useRootNavigator: false,
+        builder: (context) => AlertDialog(
+          title: const Text('Restart Required'),
+          content: Text(
+            value
+                ? 'Error reporting has been enabled. The app needs to restart for this change to take effect.\n\nRestart now?'
+                : 'Error reporting has been disabled. The app needs to restart for this change to take effect.\n\nRestart now?',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Later')),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Restart Now')),
+          ],
+        ),
+      );
+
+      if (shouldRestart == true) {
+        // Restart the app
+        await restartApp();
+      }
     }
   }
 
@@ -374,6 +410,28 @@ class _SettingsPageState extends State<SettingsPage> {
                     style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
                   ),
                   secondary: Icon(Icons.filter_alt_rounded, color: colorScheme.primary),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                ),
+        ),
+        const SizedBox(height: 16),
+
+        // Sentry Error Reporting Setting
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+          child: _isLoadingSettings
+              ? const Center(
+                  child: Padding(padding: EdgeInsets.all(8.0), child: CircularProgressIndicator()),
+                )
+              : SwitchListTile(
+                  value: _sentryErrorReporting,
+                  onChanged: _updateSentryErrorReporting,
+                  title: const Text('Error Reporting'),
+                  subtitle: Text(
+                    'Send error reports and crash data to help improve the app. Requires app restart to take effect.',
+                    style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                  ),
+                  secondary: Icon(Icons.bug_report_outlined, color: colorScheme.primary),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                 ),
         ),

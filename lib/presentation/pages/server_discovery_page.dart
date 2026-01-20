@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 import '../providers/server_provider.dart';
 import '../widgets/network_background.dart';
 import '../../data/datasources/server_discovery_datasource.dart';
@@ -60,7 +61,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
       // Start timer if no filtered servers found and timer not already running
       if (_filteredServers.isEmpty && _offlineTimer == null && !_loading) {
         print('Starting 10-second offline timer...');
-        _offlineTimer = Timer(const Duration(seconds: 10), () {
+        _offlineTimer = Timer(const Duration(seconds: 10), () async {
           try {
             print('10 seconds elapsed - showing offline option');
             if (mounted && _filteredServers.isEmpty) {
@@ -68,8 +69,13 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
                 _showOfflineOption = true;
               });
             }
-          } catch (e) {
+          } catch (e, stackTrace) {
             print('Error in offline timer callback: $e');
+            await Sentry.captureException(
+              e,
+              stackTrace: stackTrace,
+              hint: Hint.withMap({'context': 'Offline timer callback'}),
+            );
           }
         });
       } else if (_filteredServers.isNotEmpty) {

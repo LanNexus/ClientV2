@@ -1,13 +1,41 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:system_theme/system_theme.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:path/path.dart' as path;
 import 'app.dart';
+import 'core/commands/command_handler.dart';
+import 'core/utils/exit_codes.dart';
+import 'core/utils/sentry_bloc_observer.dart';
+import 'data/services/app_settings_service.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+// Global navigator key for Sentry feedback
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
+void main(List<String> args) async {
+  // Check for command-line commands BEFORE any initialization or singleton checks
+  if (args.isNotEmpty && args[0] == '--command') {
+    try {
+      await handleCommand(args);
+    } catch (e, stackTrace) {
+      print('Error handling command: $e');
+      await Sentry.captureException(
+        e,
+        stackTrace: stackTrace,
+        hint: Hint.withMap({'context': 'Command handling', 'args': args.toString()}),
+      );
+      exit(ExitCode.unknownError);
+    }
+    exit(ExitCode.noCommandSpecified);
+  }
+
+  SentryWidgetsFlutterBinding.ensureInitialized();
+
+  // Set up BLoC observer for Sentry
+  Bloc.observer = SentryBlocObserver();
 
   // Initialize SystemTheme to access accent colors
   await SystemTheme.accentColor.load();
@@ -44,7 +72,77 @@ void main() async {
   // Prevent window from closing by default - we'll handle it manually
   await windowManager.setPreventClose(true);
 
-  runApp(const MyApp());
+  // Check if Sentry error reporting is enabled
+  final settingsService = AppSettingsService();
+  final sentryEnabled = await settingsService.getSentryErrorReporting();
+
+  if (sentryEnabled) {
+    await SentryFlutter.init((options) {
+      options.dsn = 'https://d1850f981731320c681f5b702a153667@o4510737410228224.ingest.de.sentry.io/4510737411539024';
+
+      // Performance monitoring
+      options.tracesSampleRate = kDebugMode ? 1.0 : 0.2; // 100% in debug, 20% in production
+      options.profilesSampleRate = kDebugMode ? 1.0 : 0.2; // Profile performance
+
+      // Session Replay - capture video-like recordings of user sessions
+      options.replay.sessionSampleRate = kDebugMode ? 1.0 : 0.1; // 100% in debug, 10% in production
+      options.replay.onErrorSampleRate = 1.0; // Always capture replay when errors occur
+
+      // Environment and release info
+      options.environment = kDebugMode ? 'development' : 'production';
+      options.dist = '1';
+
+      // Error tracking enhancements
+      options.attachScreenshot = true; // Capture screenshots on errors
+      options.attachViewHierarchy = true; // Capture widget tree
+      options.enableAutoSessionTracking = true; // Track app sessions
+      options.screenshotQuality = SentryScreenshotQuality.high; // High quality screenshots
+      options.enableUserInteractionTracing = true; // Track user interactions
+      // Breadcrumbs - track user actions leading to errors
+      options.maxBreadcrumbs = 100; // Keep more breadcrumbs
+      options.enableUserInteractionBreadcrumbs = true; // Track taps, scrolls, etc.
+      options.enableAutoPerformanceTracing = true; // Track route changes automatically
+      // Debug information
+      options.debug = kDebugMode; // Verbose logging in debug mode
+      options.diagnosticLevel = kDebugMode ? SentryLevel.debug : SentryLevel.info;
+
+      // Source context - include surrounding code lines in stack traces
+      options.attachStacktrace = true;
+      options.sendDefaultPii = true; // Allow sending text, images, and UI data for better debugging
+      options.maxAttachmentSize = 20 * 1024 * 1024; // 20MB for screenshots and attachments
+
+      // Platform-specific context
+      options.beforeSend = (event, hint) async {
+        // Add custom context directly
+        event.contexts.app = SentryApp(name: 'LAN Nexus', version: '1.0.0', build: '1');
+
+        // Add platform tags directly
+        event.tags ??= {};
+        event.tags!['platform'] = Platform.operatingSystem;
+        event.tags!['platform_version'] = Platform.operatingSystemVersion;
+        event.tags!['locale'] = Platform.localeName;
+
+        // Filter out sample/test exceptions in production
+        if (!kDebugMode) {
+          final exceptionString = event.exceptions?.firstOrNull?.value ?? '';
+          if (exceptionString.contains('sample exception') || exceptionString.contains('test event')) {
+            return null; // Don't send test exceptions in production
+          }
+        }
+
+        return event;
+      };
+
+      // Add breadcrumbs for better error context
+      options.beforeBreadcrumb = (breadcrumb, hint) {
+        // You can filter or modify breadcrumbs here
+        return breadcrumb;
+      };
+    }, appRunner: () => runApp(SentryWidget(child: const MyApp())));
+  } else {
+    // Run app without Sentry
+    runApp(const MyApp());
+  }
 }
 
 /// Check if another instance is already running using a lock file
@@ -69,8 +167,9 @@ Future<bool> _checkSingleInstance() async {
     // Write our PID to the lock file
     await lockFile.writeAsString(pid.toString());
     return true; // We are the first instance
-  } catch (e) {
+  } catch (e, stackTrace) {
     print('Error checking single instance: $e');
+    await Sentry.captureException(e, stackTrace: stackTrace, hint: Hint.withMap({'context': 'Single instance check'}));
     return true; // Assume single instance on error
   }
 }
@@ -87,7 +186,12 @@ Future<bool> _isProcessRunning(int processId) async {
       final result = await Process.run('ps', ['-p', processId.toString()]);
       return result.exitCode == 0;
     }
-  } catch (e) {
+  } catch (e, stackTrace) {
+    await Sentry.captureException(
+      e,
+      stackTrace: stackTrace,
+      hint: Hint.withMap({'context': 'Process running check', 'pid': processId.toString()}),
+    );
     return false;
   }
 }
@@ -97,7 +201,12 @@ Future<void> _signalExistingInstance() async {
   try {
     final signalFile = File(path.join(Platform.environment['TEMP'] ?? '/tmp', 'lan_nexus.show'));
     await signalFile.writeAsString(DateTime.now().millisecondsSinceEpoch.toString());
-  } catch (e) {
+  } catch (e, stackTrace) {
     print('Error signaling existing instance: $e');
+    await Sentry.captureException(
+      e,
+      stackTrace: stackTrace,
+      hint: Hint.withMap({'context': 'Signaling existing instance'}),
+    );
   }
 }

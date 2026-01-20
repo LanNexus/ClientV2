@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_html/flutter_html.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 import '../../domain/entities/game.dart';
 import '../widgets/cached_network_image.dart';
 import '../../data/services/game_storage_service.dart';
@@ -67,8 +68,13 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     try {
       final gameBloc = context.read<GameBloc>();
       _sessionTracker = gameBloc.launcherService?.sessionTracker;
-    } catch (e) {
+    } catch (e, stackTrace) {
       // Session tracker not available
+      Sentry.captureException(
+        e,
+        stackTrace: stackTrace,
+        hint: Hint.withMap({'context': 'Session tracker initialization'}),
+      );
     }
   }
 
@@ -184,8 +190,13 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
       if (mounted) {
         await _checkInstallation();
       }
-    } catch (e) {
+    } catch (e, stackTrace) {
       debugPrint('Error initializing provider: $e');
+      await Sentry.captureException(
+        e,
+        stackTrace: stackTrace,
+        hint: Hint.withMap({'context': 'Provider initialization', 'game': widget.game.name}),
+      );
       // Provider initialization failed, but page can still function
     }
   }
@@ -1131,7 +1142,12 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
 
       // Open folder in Windows Explorer
       await Process.run('explorer', [installPath]);
-    } catch (e) {
+    } catch (e, stackTrace) {
+      await Sentry.captureException(
+        e,
+        stackTrace: stackTrace,
+        hint: Hint.withMap({'context': 'Opening install folder', 'game': widget.game.name}),
+      );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -1208,7 +1224,12 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
           await _checkInstallation();
         }
       }
-    } catch (e) {
+    } catch (e, stackTrace) {
+      await Sentry.captureException(
+        e,
+        stackTrace: stackTrace,
+        hint: Hint.withMap({'context': 'Uninstalling game', 'game': widget.game.name}),
+      );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

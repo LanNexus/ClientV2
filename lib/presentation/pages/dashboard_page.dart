@@ -188,6 +188,11 @@ class _DashboardPageState extends State<DashboardPage> {
     final colorScheme = Theme.of(context).colorScheme;
 
     return BlocListener<GameBloc, GameState>(
+      listenWhen: (previous, current) {
+        // Always listen to GameError states, even if previous was also GameError
+        // This ensures snackbar shows every time a launch fails
+        return current is GameError && current.message.contains('Failed to launch');
+      },
       listener: (context, state) {
         // Show error snackbar when game launch fails
         if (state is GameError && state.message.contains('Failed to launch')) {
@@ -210,6 +215,35 @@ class _DashboardPageState extends State<DashboardPage> {
           if (state is GameLoading) {
             return const Center(child: CircularProgressIndicator());
           } else if (state is GameError) {
+            // Don't show full-screen error for launch failures (already shown in snackbar)
+            if (state.message.contains('Failed to launch')) {
+              // Keep showing the current games - don't reload the entire page
+              if (_games.isNotEmpty) {
+                return Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: AnimatedGrid(
+                    key: _gridKey,
+                    initialItemCount: _games.length,
+                    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: 180,
+                      childAspectRatio: 0.667,
+                      crossAxisSpacing: 16,
+                      mainAxisSpacing: 16,
+                    ),
+                    itemBuilder: (context, index, animation) {
+                      if (index >= _games.length) {
+                        return const SizedBox.shrink();
+                      }
+                      final game = _games[index];
+                      return _buildAnimatedGameCard(context, game, animation);
+                    },
+                  ),
+                );
+              }
+              return const SizedBox.shrink();
+            }
+
+            // Show full-screen error for other types of errors (like loading failures)
             return Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,

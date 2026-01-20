@@ -8,6 +8,8 @@ import 'package:window_manager/window_manager.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as path;
+import 'package:sentry_flutter/sentry_flutter.dart';
+import 'main.dart' show navigatorKey;
 import 'data/datasources/game_datasource.dart';
 import 'data/datasources/api_game_datasource.dart';
 import 'data/repositories/game_repository_impl.dart';
@@ -34,9 +36,6 @@ import 'presentation/layouts/shell_layout.dart';
 import 'presentation/providers/server_provider.dart';
 import 'presentation/providers/download_state_provider.dart';
 import 'domain/entities/game.dart';
-
-// Global navigator key for accessing context outside of build
-final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
 /// Check if there's a signal to show the window
 Future<bool> checkShowSignal() async {
@@ -74,11 +73,24 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
     _initSystemTray();
     _startSignalChecking();
 
-    // Listen for system theme/accent color changes
-    _systemThemeSubscription = SystemTheme.onChange.listen((_) async {
-      await SystemTheme.accentColor.load(); // Reload accent color
-      setState(() {}); // Rebuild to pick up new accent color
-    });
+    // Listen for system theme/accent color changes with error handling
+    _systemThemeSubscription = SystemTheme.onChange.listen(
+      (_) async {
+        try {
+          await SystemTheme.accentColor.load(); // Reload accent color
+          setState(() {}); // Rebuild to pick up new accent color
+        } catch (e, stackTrace) {
+          Sentry.captureException(e, stackTrace: stackTrace, hint: Hint.withMap({'context': 'System theme change'}));
+        }
+      },
+      onError: (error, stackTrace) {
+        Sentry.captureException(
+          error,
+          stackTrace: stackTrace,
+          hint: Hint.withMap({'context': 'System theme stream error'}),
+        );
+      },
+    );
 
     // Delay to ensure window is ready
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -353,24 +365,53 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
             // Start session tracking monitoring when games are loaded
             if (sessionTracker != null) {
               final tracker = sessionTracker; // Capture in non-nullable variable
-              bloc.stream.listen((state) {
-                if (state is GameLoaded) {
-                  tracker.startMonitoring(state.games);
-                }
-              });
+              bloc.stream.listen(
+                (state) {
+                  if (state is GameLoaded) {
+                    tracker.startMonitoring(state.games);
+                  }
+                },
+                onError: (error, stackTrace) {
+                  Sentry.captureException(
+                    error,
+                    stackTrace: stackTrace,
+                    hint: Hint.withMap({'context': 'Game BLoC stream error'}),
+                  );
+                },
+              );
             }
 
             // Listen to WebSocket updates if API datasource is available
             if (apiDataSource != null) {
-              apiDataSource.gameUpdates.listen((game) {
-                print('Received WebSocket update for game: ${game.name}');
-                bloc.add(GameUpdatedFromWebSocket(game));
-              });
+              apiDataSource.gameUpdates.listen(
+                (game) {
+                  print('Received WebSocket update for game: ${game.name}');
+                  Sentry.addBreadcrumb(Breadcrumb(message: 'WebSocket update for game: ${game.name}'));
+                  bloc.add(GameUpdatedFromWebSocket(game));
+                },
+                onError: (error, stackTrace) {
+                  Sentry.captureException(
+                    error,
+                    stackTrace: stackTrace,
+                    hint: Hint.withMap({'context': 'WebSocket game updates stream error'}),
+                  );
+                },
+              );
 
-              apiDataSource.gameDeletions.listen((gameId) {
-                print('Received WebSocket deletion for game ID: $gameId');
-                bloc.add(GameDeletedFromWebSocket(gameId));
-              });
+              apiDataSource.gameDeletions.listen(
+                (gameId) {
+                  print('Received WebSocket deletion for game ID: $gameId');
+                  Sentry.addBreadcrumb(Breadcrumb(message: 'WebSocket deletion for game ID: $gameId'));
+                  bloc.add(GameDeletedFromWebSocket(gameId));
+                },
+                onError: (error, stackTrace) {
+                  Sentry.captureException(
+                    error,
+                    stackTrace: stackTrace,
+                    hint: Hint.withMap({'context': 'WebSocket game deletions stream error'}),
+                  );
+                },
+              );
             }
 
             return bloc;
@@ -445,6 +486,27 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
 final GoRouter router = GoRouter(
   navigatorKey: navigatorKey,
   initialLocation: '/',
+  observers: [
+    SentryNavigatorObserver(), // Track navigation events in Sentry
+  ],
+  errorBuilder: (context, state) {
+    // Report navigation errors to Sentry
+    Sentry.captureMessage('Navigation error: ${state.error}', level: SentryLevel.warning);
+    return Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.error_outline, size: 64, color: Colors.red),
+            const SizedBox(height: 16),
+            Text('Navigation Error: ${state.error}'),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: () => context.go('/'), child: const Text('Go Home')),
+          ],
+        ),
+      ),
+    );
+  },
   routes: [
     ShellRoute(
       builder: (context, state, child) {
@@ -459,32 +521,79 @@ final GoRouter router = GoRouter(
         GoRoute(
           path: '/game/:id',
           builder: (context, state) {
-            final game = state.extra as Game?;
-            if (game != null) {
-              return GameDetailPage(game: game, onPlay: () => context.read<GameBloc>().add(LaunchGame(game.id)));
-            }
+            try {
+              final game = state.extra as Game?;
+              if (game != null) {
+                return GameDetailPage(game: game, onPlay: () => context.read<GameBloc>().add(LaunchGame(game.id)));
+              }
 
-            // Load game from BLoC state by id
-            final gameId = state.pathParameters['id'];
-            if (gameId == null) {
-              return const Scaffold(body: Center(child: Text('Invalid game ID')));
-            }
+              // Load game from BLoC state by id
+              final gameId = state.pathParameters['id'];
+              if (gameId == null) {
+                return const Scaffold(body: Center(child: Text('Invalid game ID')));
+              }
 
-            return BlocBuilder<GameBloc, GameState>(
-              builder: (context, blocState) {
-                if (blocState is GameLoaded) {
-                  final foundGame = blocState.games.firstWhere(
-                    (g) => g.id == gameId,
-                    orElse: () => throw StateError('Game not found'),
-                  );
-                  return GameDetailPage(
-                    game: foundGame,
-                    onPlay: () => context.read<GameBloc>().add(LaunchGame(foundGame.id)),
-                  );
-                }
-                return const Scaffold(body: Center(child: CircularProgressIndicator()));
-              },
-            );
+              return BlocBuilder<GameBloc, GameState>(
+                builder: (context, blocState) {
+                  if (blocState is GameLoaded) {
+                    try {
+                      final foundGame = blocState.games.firstWhere(
+                        (g) => g.id == gameId,
+                        orElse: () => throw StateError('Game not found'),
+                      );
+                      return GameDetailPage(
+                        game: foundGame,
+                        onPlay: () => context.read<GameBloc>().add(LaunchGame(foundGame.id)),
+                      );
+                    } catch (e, stackTrace) {
+                      Sentry.captureException(
+                        e,
+                        stackTrace: stackTrace,
+                        hint: Hint.withMap({'gameId': gameId, 'context': 'Game lookup in BLoC'}),
+                      );
+                      return Scaffold(
+                        body: Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(Icons.error_outline, size: 64),
+                              const SizedBox(height: 16),
+                              Text('Game not found: $gameId'),
+                              const SizedBox(height: 16),
+                              FilledButton(
+                                onPressed: () => context.go('/dashboard'),
+                                child: const Text('Back to Dashboard'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
+                  }
+                  return const Scaffold(body: Center(child: CircularProgressIndicator()));
+                },
+              );
+            } catch (e, stackTrace) {
+              Sentry.captureException(
+                e,
+                stackTrace: stackTrace,
+                hint: Hint.withMap({'route': '/game/:id', 'context': 'Game detail route builder'}),
+              );
+              return Scaffold(
+                body: Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.error_outline, size: 64, color: Colors.red),
+                      const SizedBox(height: 16),
+                      Text('Error loading game: ${e.toString()}'),
+                      const SizedBox(height: 16),
+                      FilledButton(onPressed: () => context.go('/dashboard'), child: const Text('Back to Dashboard')),
+                    ],
+                  ),
+                ),
+              );
+            }
           },
         ),
       ],

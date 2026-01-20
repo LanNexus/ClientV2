@@ -1,5 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_js/flutter_js.dart';
+import '../../core/utils/windows_elevation.dart';
 
 /// Callback function type for JS-to-Dart communication
 typedef DartCallback = Future<dynamic> Function(Map<String, dynamic> args);
@@ -30,11 +33,78 @@ class JsScriptExecutorService {
     if (!_initialized) return;
 
     // Set up message listeners for each callback type
-    _runtime.onMessage('run', (args) {
+    // Note: flutter_js onMessage receives a String (JSON), not a Map
+    _runtime.onMessage('run', (dynamic message) {
+      print('Received run message: $message');
       try {
+        // Parse JSON string to Map if it's a String
+        Map<String, dynamic> args;
+        if (message is String) {
+          args = _parseJsonMessage(message);
+        } else if (message is Map) {
+          args = Map<String, dynamic>.from(message);
+        } else {
+          throw Exception('Unexpected message type: ${message.runtimeType}');
+        }
+
         _registeredCallbacks['run']!(args);
       } catch (e) {
         print('Error handling message run: $e');
+      }
+    });
+
+    // Error notification callback
+    _runtime.onMessage('notifyError', (dynamic message) async {
+      try {
+        Map<String, dynamic> args;
+        if (message is String) {
+          args = _parseJsonMessage(message);
+        } else if (message is Map) {
+          args = Map<String, dynamic>.from(message);
+        } else {
+          throw Exception('Unexpected message type: ${message.runtimeType}');
+        }
+
+        print('Received error notification: $args');
+        final callback = _registeredCallbacks['notifyError'];
+        if (callback != null) {
+          await callback(args);
+        }
+        return 'success';
+      } catch (e) {
+        print('Error handling notifyError: $e');
+        return 'error';
+      }
+    });
+
+    _runtime.onMessage('updateRegistryAdmin', (dynamic message) async {
+      try {
+        // Parse JSON string to Map if it's a String
+        Map<String, dynamic> args;
+        if (message is String) {
+          args = _parseJsonMessage(message);
+        } else if (message is Map) {
+          args = Map<String, dynamic>.from(message);
+        } else {
+          throw Exception('Unexpected message type: ${message.runtimeType}');
+        }
+
+        print('Received updateRegistryAdmin message: $args');
+
+        // Execute the registry update with admin elevation
+        final result = await elevateAndExecuteCommand('updateRegistryAdmin', args);
+
+        if (!result.success) {
+          final errorDesc = result.getErrorDescription();
+          print('Failed to update registry: $errorDesc (Exit code: ${result.exitCode})');
+          return 'error:${result.exitCode}:$errorDesc';
+        }
+
+        print('Registry update command executed successfully');
+        return 'success';
+      } catch (e) {
+        print('Error handling message updateRegistryAdmin: $e');
+        return 'error:0:$e';
       }
     });
   }
@@ -49,10 +119,46 @@ class JsScriptExecutorService {
     _registeredCallbacks.remove(name);
   }
 
+  /// Parse JSON message string to Map
+  Map<String, dynamic> _parseJsonMessage(String message) {
+    try {
+      final decoded = jsonDecode(message);
+      if (decoded is Map) {
+        return Map<String, dynamic>.from(decoded);
+      }
+      throw Exception('Parsed JSON is not a Map: ${decoded.runtimeType}');
+    } catch (e) {
+      throw Exception('Failed to parse JSON message: $e');
+    }
+  }
+
+  /// Extract clean error message from JavaScript error string
+  String _extractErrorMessage(String jsError) {
+    // JavaScript errors typically come as "Error: actual message" with stack trace
+    // Example: "Error: Registry update failed (Exit code 9): ...\n    at updateRegistryAdmin (<eval>:43)"
+
+    // First, remove stack trace (everything after newline)
+    final errorWithoutStack = jsError.split('\n').first.trim();
+
+    // Then remove technical prefixes for cleaner user-facing messages
+    final errorPattern = RegExp(
+      r'^(?:Uncaught )?(?:Error|TypeError|ReferenceError|SyntaxError):\s*(.+)',
+      caseSensitive: false,
+    );
+    final match = errorPattern.firstMatch(errorWithoutStack);
+
+    if (match != null && match.group(1) != null) {
+      return match.group(1)!;
+    }
+
+    // If no pattern match, return the version without stack trace
+    return errorWithoutStack;
+  }
+
   /// Execute a JavaScript script with game context and helper functions
   /// This is the unified way to execute any script (play, install, uninstall)
   /// The script can call helper functions like run() which send messages back to Dart
-  void executeScriptWithContext(String script, Map<String, dynamic> context) {
+  Future<void> executeScriptWithContext(String script, Map<String, dynamic> context) async {
     // Re-initialize runtime for fresh execution
     if (!_initialized) {
       _initializeRuntime();
@@ -64,20 +170,22 @@ class JsScriptExecutorService {
 
     try {
       // Build the context and helper functions
-      final contextScript = _buildContextScript(context);
+      final contextScript = await _buildContextScript(context);
 
       // Execute context setup
-      final contextResult = _runtime.evaluate(contextScript);
+      final contextResult = await _runtime.evaluateAsync(contextScript);
       if (contextResult.isError) {
         throw Exception('Context setup error: ${contextResult.stringResult}');
       }
 
       // Execute the user script directly
-      final result = _runtime.evaluate('''(async function() {
-          $script
-        })();''');
-      if (result.isError) {
-        throw Exception('JS execution error: ${result.stringResult}');
+      final result = await _runtime.evaluateAsync("(async function() {$script;})()", sourceUrl: 'script.js');
+      _runtime.executePendingJob();
+      JsEvalResult asyncResult = await _runtime.handlePromise(result);
+      if (asyncResult.isError) {
+        // Extract clean error message from JavaScript error
+        final errorMsg = _extractErrorMessage(asyncResult.stringResult);
+        throw Exception(errorMsg);
       }
     } catch (e) {
       print('Error executing JS script: $e');
@@ -89,7 +197,7 @@ class JsScriptExecutorService {
   }
 
   /// Build JS context with game information and helper functions
-  String _buildContextScript(Map<String, dynamic> context) {
+  Future<String> _buildContextScript(Map<String, dynamic> context) async {
     // Safely escape strings for JavaScript
     String jsEscape(dynamic value) {
       if (value == null) return '';
@@ -104,24 +212,15 @@ class JsScriptExecutorService {
     // Build gameContext object
     final contextEntries = context.entries.map((e) => '        ${e.key}: "${jsEscape(e.value)}"').join(',\n');
 
+    // Load helper functions from JS file
+    final helperFunctions = await rootBundle.loadString('assets/scripts/game_context_helpers.js');
+
     return '''
       var gameContext = {
         $contextEntries
       };
       
-      // Helper function: run() - launches the game executable
-      function run(options) {
-        var executable = gameContext.executable;
-        var workingDir = options?.workingDir || gameContext.installPath;
-        
-        var message = JSON.stringify({
-          executable: executable,
-          workingDir: workingDir
-        });
-        
-        sendMessage('run', message);
-        return true;
-      }
+      $helperFunctions
     ''';
   }
 

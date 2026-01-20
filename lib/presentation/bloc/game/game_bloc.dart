@@ -1,5 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter/material.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 import '../../../domain/entities/game.dart';
 import '../../../domain/repositories/game_repository.dart';
 import '../../../data/repositories/game_repository_impl.dart';
@@ -47,9 +48,14 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       final games = await repository.getGames();
       final sortedGames = _sortGames(games);
       emit(GameLoaded(sortedGames));
-    } catch (e) {
+    } catch (e, stackTrace) {
       // Don't emit error for WebSocket updates, just log
       print('Error reloading games after WebSocket update: $e');
+      await Sentry.captureException(
+        e,
+        stackTrace: stackTrace,
+        hint: Hint.withMap({'context': 'WebSocket game update'}),
+      );
     }
   }
 
@@ -99,8 +105,13 @@ class GameBloc extends Bloc<GameEvent, GameState> {
         if (game.logo != null && game.logo!.startsWith('http')) {
           precacheImage(CachedNetworkImageProvider(networkUrl: game.logo, cachedPath: game.cachedLogoPath), context);
         }
-      } catch (e) {
-        // Silently ignore caching errors
+      } catch (e, stackTrace) {
+        // Silently ignore caching errors but log to Sentry
+        await Sentry.captureException(
+          e,
+          stackTrace: stackTrace,
+          hint: Hint.withMap({'context': 'Image precaching', 'game': game.name}),
+        );
       }
     }
   }
@@ -129,7 +140,8 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       if (event.context != null) {
         _precacheGameImages(sortedGames, event.context);
       }
-    } catch (e) {
+    } catch (e, stackTrace) {
+      await Sentry.captureException(e, stackTrace: stackTrace, hint: Hint.withMap({'context': 'Loading games'}));
       emit(GameError(e.toString()));
     }
   }
@@ -139,6 +151,12 @@ class GameBloc extends Bloc<GameEvent, GameState> {
   }
 
   Future<void> _onLaunchGame(LaunchGame event, Emitter<GameState> emit) async {
+    // Preserve current game list for restoring after error
+    List<Game>? currentGames;
+    if (state is GameLoaded) {
+      currentGames = (state as GameLoaded).games;
+    }
+
     try {
       // Always fetch game from repository to ensure install path is loaded
       // Using fetchFromApi: false to use cache but still load install path
@@ -146,6 +164,11 @@ class GameBloc extends Bloc<GameEvent, GameState> {
 
       if (game == null) {
         emit(GameError('Game not found: ${event.gameId}'));
+        // Restore previous state after brief delay to allow listener to trigger
+        if (currentGames != null) {
+          await Future.delayed(const Duration(milliseconds: 100));
+          emit(GameLoaded(currentGames));
+        }
         return;
       }
 
@@ -154,14 +177,42 @@ class GameBloc extends Bloc<GameEvent, GameState> {
         try {
           await launcherService!.launchGame(game);
           print('Successfully launched game: ${game.name}');
-        } catch (e) {
-          // Re-throw with user-friendly message
-          emit(GameError('Failed to launch ${game.name}: $e'));
+
+          // Check if there was an error during launch (from JavaScript)
+          final error = launcherService!.getLastError();
+          if (error != null) {
+            emit(GameError('Failed to launch ${game.name}: $error'));
+            // Restore previous state after brief delay to allow listener to trigger
+            if (currentGames != null) {
+              await Future.delayed(const Duration(milliseconds: 100));
+              emit(GameLoaded(currentGames));
+            }
+            return;
+          }
+        } catch (e, stackTrace) {
+          // Extract clean error message
+          final errorMsg = e.toString().replaceFirst('Exception: ', '');
+          await Sentry.captureException(
+            e,
+            stackTrace: stackTrace,
+            hint: Hint.withMap({'context': 'Launching game', 'game': game.name}),
+          );
+          emit(GameError('Failed to launch ${game.name}: $errorMsg'));
+          // Restore previous state after brief delay to allow listener to trigger
+          if (currentGames != null) {
+            await Future.delayed(const Duration(milliseconds: 100));
+            emit(GameLoaded(currentGames));
+          }
           return;
         }
       } else {
         print('Warning: No launcher service available, cannot launch game');
         emit(GameError('Launcher service not available'));
+        // Restore previous state after brief delay to allow listener to trigger
+        if (currentGames != null) {
+          await Future.delayed(const Duration(milliseconds: 100));
+          emit(GameLoaded(currentGames));
+        }
         return;
       }
 
@@ -180,9 +231,19 @@ class GameBloc extends Bloc<GameEvent, GameState> {
         final sortedGames = _sortGames(updatedGames);
         emit(GameLoaded(sortedGames));
       }
-    } catch (e) {
+    } catch (e, stackTrace) {
       print('Error launching game: $e');
+      await Sentry.captureException(
+        e,
+        stackTrace: stackTrace,
+        hint: Hint.withMap({'context': 'General game launch error', 'gameId': event.gameId}),
+      );
       emit(GameError('Failed to launch game: $e'));
+      // Restore previous state after brief delay to allow listener to trigger
+      if (currentGames != null) {
+        await Future.delayed(const Duration(milliseconds: 100));
+        emit(GameLoaded(currentGames));
+      }
     }
   }
 
@@ -195,8 +256,13 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       } else {
         print('Warning: No session tracker available, cannot stop game');
       }
-    } catch (e) {
+    } catch (e, stackTrace) {
       print('Error stopping game: $e');
+      await Sentry.captureException(
+        e,
+        stackTrace: stackTrace,
+        hint: Hint.withMap({'context': 'Stopping game', 'gameId': event.gameId}),
+      );
       emit(GameError('Failed to stop game: $e'));
     }
   }
@@ -207,7 +273,12 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       final games = await repository.getGames();
       final sortedGames = _sortGames(games);
       emit(GameLoaded(sortedGames));
-    } catch (e) {
+    } catch (e, stackTrace) {
+      await Sentry.captureException(
+        e,
+        stackTrace: stackTrace,
+        hint: Hint.withMap({'context': 'Adding game', 'game': event.game.name}),
+      );
       emit(GameError(e.toString()));
     }
   }
@@ -218,7 +289,12 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       final games = await repository.getGames();
       final sortedGames = _sortGames(games);
       emit(GameLoaded(sortedGames));
-    } catch (e) {
+    } catch (e, stackTrace) {
+      await Sentry.captureException(
+        e,
+        stackTrace: stackTrace,
+        hint: Hint.withMap({'context': 'Removing game', 'gameId': event.gameId}),
+      );
       emit(GameError(e.toString()));
     }
   }

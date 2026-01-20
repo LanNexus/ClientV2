@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 import '../../domain/entities/game.dart';
 import '../../data/services/js_script_executor_service.dart';
 import '../../data/services/game_operations_service.dart';
@@ -104,7 +105,12 @@ class GameOperationsProvider extends ChangeNotifier {
       );
 
       return result;
-    } catch (e) {
+    } catch (e, stackTrace) {
+      await Sentry.captureException(
+        e,
+        stackTrace: stackTrace,
+        hint: Hint.withMap({'context': 'Game installation', 'game': game.name}),
+      );
       progressController.add(
         InstallProgress(status: 'Error: $e', downloadProgress: 0.0, isComplete: true, hasError: true),
       );

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 import 'dart:convert';
 import '../../data/services/dicebear_avatar_service.dart';
 // import 'package:http/http.dart' as http; // Uncomment when API is ready
@@ -196,8 +197,13 @@ class AvatarConfigProvider extends ChangeNotifier {
 
         notifyListeners();
       }
-    } catch (e) {
+    } catch (e, stackTrace) {
       print('Error loading avatar config: $e');
+      await Sentry.captureException(
+        e,
+        stackTrace: stackTrace,
+        hint: Hint.withMap({'context': 'Loading avatar config'}),
+      );
     }
   }
 
@@ -224,8 +230,9 @@ class AvatarConfigProvider extends ChangeNotifier {
 
       // Also sync to server (when API is ready)
       // await _syncToServer(config);
-    } catch (e) {
+    } catch (e, stackTrace) {
       print('Error saving avatar config: $e');
+      await Sentry.captureException(e, stackTrace: stackTrace, hint: Hint.withMap({'context': 'Saving avatar config'}));
     }
   }
 

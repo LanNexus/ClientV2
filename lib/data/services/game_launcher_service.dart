@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
 import '../../domain/entities/game.dart';
 import 'js_script_executor_service.dart';
 import 'game_session_tracking_service.dart';
@@ -21,6 +22,34 @@ class GameLauncherService {
   void _setupCallbacks() {
     // Register the 'run' callback that JS scripts can call
     _jsExecutor.registerCallback('run', _handleRunCommand);
+
+    // Register error notification callback
+    _jsExecutor.registerCallback('notifyError', _handleErrorNotification);
+  }
+
+  /// Handle error notifications from JavaScript
+  Future<void> _handleErrorNotification(Map<String, dynamic> args) async {
+    final message = args['message'] as String?;
+    final details = args['details'] as String?;
+
+    print('=== JavaScript Error Notification ===');
+    print('Message: $message');
+    if (details != null) {
+      print('Details: $details');
+    }
+    print('=====================================');
+
+    // Store the last error for retrieval by UI
+    _lastError = message ?? 'Unknown error occurred';
+  }
+
+  String? _lastError;
+
+  /// Get the last error that occurred during game launch
+  String? getLastError() {
+    final error = _lastError;
+    _lastError = null; // Clear after reading
+    return error;
   }
 
   /// Handle the 'run' command called from JS
@@ -119,12 +148,17 @@ class GameLauncherService {
 
       // Execute using unified script execution
       print('Play script: ${game.playScript}');
-      _jsExecutor.executeScriptWithContext(game.playScript!, context);
+      await _jsExecutor.executeScriptWithContext(game.playScript!, context);
       print('Play script executed successfully for ${game.name}');
-    } catch (e) {
+    } catch (e, stackTrace) {
       print('Error executing play script for ${game.name}: $e');
       print('Play script:');
       print(game.playScript);
+      await Sentry.captureException(
+        e,
+        stackTrace: stackTrace,
+        hint: Hint.withMap({'context': 'Executing play script', 'game': game.name, 'script': game.playScript ?? ''}),
+      );
       rethrow;
     }
   }
@@ -165,8 +199,17 @@ class GameLauncherService {
       });
 
       print('Game launched successfully');
-    } catch (e) {
+    } catch (e, stackTrace) {
       print('Error launching game: $e');
+      await Sentry.captureException(
+        e,
+        stackTrace: stackTrace,
+        hint: Hint.withMap({
+          'context': 'Running game executable',
+          'exePath': exePath,
+          'workingDir': workingDirectory ?? '',
+        }),
+      );
       rethrow;
     }
   }
@@ -186,6 +229,7 @@ class GameLauncherService {
 
   void dispose() {
     _jsExecutor.unregisterCallback('run');
+    _jsExecutor.unregisterCallback('notifyError');
     _sessionTracker?.dispose();
   }
 }

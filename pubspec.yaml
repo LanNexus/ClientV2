@@ -28,6 +28,7 @@ environment:
 # the latest version available on pub.dev. To see which dependencies have newer
 # versions available, run `flutter pub outdated`.
 dependencies:
+  sentry_flutter: ^9.10.0  # Temporarily disabled due to Windows CMake bug
   flutter:
     sdk: flutter
 
@@ -60,8 +61,11 @@ dependencies:
   intl: ^0.19.0
   flip_panel_plus: ^1.0.0
   crypto: ^3.0.3
+  ffi: ^2.1.3
+  win32_registry: ^1.1.5
 
 dev_dependencies:
+  sentry_dart_plugin: ^3.2.1
   flutter_test:
     sdk: flutter
 
@@ -89,6 +93,7 @@ flutter:
     - assets/logo-white.png
     - assets/icons/48x48.png
     - assets/icons/icon.ico
+    - assets/scripts/
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
 
@@ -121,3 +126,8 @@ msix_config:
   identity_name: online.lan-nexus
   msix_version: 1.0.0.0
   logo_path: assets/icons/icon.png
+sentry:
+  upload_debug_symbols: true
+  upload_source_maps: true
+  project: lan-nexus
+  org: terry-carr
