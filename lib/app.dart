@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:desktop_updater/updater_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -9,9 +10,11 @@ import 'package:tray_manager/tray_manager.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as path;
 import 'package:sentry_flutter/sentry_flutter.dart';
+import 'package:desktop_updater/desktop_updater.dart';
 import 'main.dart' show navigatorKey;
 import 'data/datasources/game_datasource.dart';
 import 'data/datasources/api_game_datasource.dart';
+import 'data/services/app_update_service.dart';
 import 'data/repositories/game_repository_impl.dart';
 import 'data/services/game_storage_service.dart';
 import 'data/services/image_cache_service.dart';
@@ -63,6 +66,7 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
   static const platform = MethodChannel('com.lannexus.app/titlebar');
   Timer? _signalCheckTimer;
   StreamSubscription? _systemThemeSubscription;
+  DesktopUpdaterController? _updateController;
 
   @override
   void initState() {
@@ -72,6 +76,7 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
     WidgetsBinding.instance.addObserver(this);
     _initSystemTray();
     _startSignalChecking();
+    _initUpdateChecker();
 
     // Listen for system theme/accent color changes with error handling
     _systemThemeSubscription = SystemTheme.onChange.listen(
@@ -96,6 +101,17 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _updateTitleBarColor();
     });
+  }
+
+  /// Initialize update checker - checks for updates on app startup
+  void _initUpdateChecker() {
+    try {
+      // TODO: Replace with your actual app-archive.json URL
+      const updateUrl = 'http://localhost:8080/test.json';
+      _updateController = AppUpdateService().getController(updateUrl);
+    } catch (e) {
+      debugPrint('Failed to initialize update checker: $e');
+    }
   }
 
   /// Start periodic checking for show signals from other instances
@@ -475,6 +491,15 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
             darkTheme: ThemeData(colorScheme: darkColorScheme, useMaterial3: true),
             themeMode: ThemeMode.system,
             routerConfig: router,
+            builder: (context, child) {
+              // Add UpdateDialogListener to check for updates on boot
+              return Stack(
+                children: [
+                  child ?? const SizedBox(),
+                  if (_updateController != null) UpdateDialogListener(controller: _updateController!),
+                ],
+              );
+            },
           );
         },
       ),

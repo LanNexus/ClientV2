@@ -47,3 +47,4 @@ app.*.map.json
 sentry.properties
 __sentry-breadcrumb*
 .sentry-native/
+dist/

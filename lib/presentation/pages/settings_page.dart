@@ -8,6 +8,7 @@ import '../../core/utils/app_restart.dart';
 import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
 import 'licenses_page.dart';
+import '../widgets/update_checker_widget.dart';
 
 enum SettingsSection { directories, general, appearance, about }
 
@@ -384,7 +385,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   onChanged: _updateStatsTracking,
                   title: const Text('Game Session Tracking'),
                   subtitle: Text(
-                    'Automatically track when games are running and send playtime statistics to the server. This helps provide insights about your gaming activity.',
+                    'Automatically track when games are running and send playtime statistics to the connected server (local LAN or cloud).',
                     style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
                   ),
                   secondary: Icon(Icons.analytics_outlined, color: colorScheme.primary),
@@ -533,6 +534,9 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
         ),
+        const SizedBox(height: 24),
+        // Update Checker Widget
+        const UpdateCheckerWidget(),
       ],
     );
   }
