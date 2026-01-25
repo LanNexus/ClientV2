@@ -28,6 +28,9 @@ class GameRepositoryImpl implements GameRepository {
   /// Check if we're in offline mode (no API datasource available)
   bool get isOfflineMode => _apiDataSource == null;
 
+  /// Expose API datasource for WebSocket subscriptions (if available)
+  ApiGameDataSource? get apiDataSource => _apiDataSource;
+
   Future<void> _initializeLocalStorage() async {
     if (_localStorage == null) {
       final prefs = await SharedPreferences.getInstance();
@@ -72,6 +75,11 @@ class GameRepositoryImpl implements GameRepository {
         return gamesWithPaths;
       }
     } catch (e) {
+      if (e is ApiHttpException && e.statusCode == 404) {
+        print('=== API returned 404 (no games found) ===');
+        return [];
+      }
+
       print('=== Failed to fetch games from API ===');
       print('Error: $e');
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'package:pusher_reverb_flutter/pusher_reverb_flutter.dart';
 import 'package:http/http.dart' as http;
 import '../../domain/entities/game.dart';
@@ -40,9 +41,12 @@ class ReverbWebSocketService {
   final String baseUrl;
   final http.Client client;
   bool _isInitialized = false;
+  bool _isConnecting = false;
+  bool _manualDisconnect = false;
+  Timer? _reconnectTimer;
+  int _reconnectAttempts = 0;
 
-  ReverbWebSocketService({required this.baseUrl, http.Client? client})
-    : client = client ?? http.Client() {
+  ReverbWebSocketService({required this.baseUrl, http.Client? client}) : client = client ?? http.Client() {
     _gameUpdateController = StreamController<Game>.broadcast();
     _gameDeletionController = StreamController<String>.broadcast();
   }
@@ -59,16 +63,11 @@ class ReverbWebSocketService {
       final uri = Uri.parse('$baseUrl/api/server/reverb');
       print('Fetching Reverb config from: $uri');
 
-      final response = await client.get(
-        uri,
-        headers: {'Accept': 'application/json'},
-      );
+      final response = await client.get(uri, headers: {'Accept': 'application/json'});
 
       if (response.statusCode == 200) {
         final data = json.decode(response.body) as Map<String, dynamic>;
-        print(
-          'Reverb config received: ${data['app_key']} at ${data['host']}:${data['port']}',
-        );
+        print('Reverb config received: ${data['app_key']} at ${data['host']}:${data['port']}');
         return ReverbConfig.fromJson(data);
       } else {
         print('Failed to fetch Reverb config: ${response.statusCode}');
@@ -82,16 +81,20 @@ class ReverbWebSocketService {
 
   /// Connect to the Laravel Reverb WebSocket server
   Future<void> connect() async {
-    if (_isInitialized) {
+    if (_isInitialized || _isConnecting) {
       print('Reverb already initialized');
       return;
     }
 
     try {
+      _isConnecting = true;
+      _manualDisconnect = false;
+
       // Fetch Reverb configuration from the server
       final config = await _fetchReverbConfig();
       if (config == null) {
         print('Cannot connect: Failed to fetch Reverb config');
+        _isConnecting = false;
         return;
       }
 
@@ -105,19 +108,61 @@ class ReverbWebSocketService {
         port: int.tryParse(config.port) ?? 443,
         appKey: config.appKey,
         useTLS: config.useTls,
+        onConnected: (socketId) {
+          _isInitialized = true;
+          _isConnecting = false;
+          _reconnectAttempts = 0;
+          _reconnectTimer?.cancel();
+          print('Reverb connected successfully');
+          subscribe('games');
+        },
+        onReconnecting: () {
+          if (!_manualDisconnect) {
+            print('Reverb reconnecting...');
+          }
+        },
+        onDisconnected: () {
+          _isInitialized = false;
+          _isConnecting = false;
+          print('Reverb disconnected');
+          _scheduleReconnect();
+        },
+        onError: (error) {
+          print('Reverb connection error: $error');
+          _isInitialized = false;
+          _isConnecting = false;
+          _scheduleReconnect();
+        },
       );
 
       await _client!.connect();
-      _isInitialized = true;
-
-      print('Reverb connected successfully');
-
-      // Subscribe to games channel
-      await subscribe('games');
+      if (!_isInitialized) {
+        _isInitialized = true;
+        print('Reverb connected successfully');
+        await subscribe('games');
+      }
+      _isConnecting = false;
     } catch (e) {
       print('Failed to initialize Reverb: $e');
       _isInitialized = false;
+      _isConnecting = false;
+      _scheduleReconnect();
     }
+  }
+
+  void _scheduleReconnect() {
+    if (_manualDisconnect) return;
+    if (_reconnectTimer?.isActive ?? false) return;
+
+    final delaySeconds = min(30, 2 * (1 << _reconnectAttempts));
+    _reconnectAttempts = min(_reconnectAttempts + 1, 5);
+    final delay = Duration(seconds: delaySeconds);
+
+    print('Scheduling Reverb reconnect in ${delay.inSeconds}s');
+    _reconnectTimer = Timer(delay, () {
+      if (_manualDisconnect) return;
+      connect();
+    });
   }
 
   /// Subscribe to the games channel
@@ -132,8 +177,7 @@ class ReverbWebSocketService {
       _gamesChannel = _client!.subscribeToChannel(channelName);
       _gamesChannel!.stream.listen((event) {
         print('Received event: ${event.eventName} with data: ${event.data}');
-        if (event.eventName == 'games.created' ||
-            event.eventName == 'games.updated') {
+        if (event.eventName == 'games.created' || event.eventName == 'games.updated') {
           print('Received event: ${event.eventName} with data: ${event.data}');
         }
 
@@ -226,10 +270,7 @@ class ReverbWebSocketService {
       headerImage: json['headerImage']?.toString(),
       imageCard: json['imageCard']?.toString(),
       heroImage: json['heroImage']?.toString(),
-      imagePath:
-          json['headerImage']?.toString() ??
-          json['imageCard']?.toString() ??
-          json['heroImage']?.toString(),
+      imagePath: json['headerImage']?.toString() ?? json['imageCard']?.toString() ?? json['heroImage']?.toString(),
       archives: json['archives']?.toString(),
       type: json['type']?.toString(),
       installScript: json['install']?.toString(),
@@ -237,9 +278,7 @@ class ReverbWebSocketService {
       playScript: json['play']?.toString(),
       needKeys: json['needKeys'] as bool? ?? false,
       executable: json['executable']?.toString(),
-      executables: (json['executables'] as List<dynamic>?)
-          ?.map((e) => e.toString())
-          .toList(),
+      executables: (json['executables'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
       status: json['status']?.toString(),
     );
   }
@@ -247,8 +286,13 @@ class ReverbWebSocketService {
   /// Disconnect from WebSocket
   Future<void> disconnect() async {
     try {
+      _manualDisconnect = true;
+      _reconnectTimer?.cancel();
+      _reconnectTimer = null;
+      _reconnectAttempts = 0;
       _client?.disconnect();
       _isInitialized = false;
+      _isConnecting = false;
     } catch (e) {
       print('Error disconnecting Reverb: $e');
     }

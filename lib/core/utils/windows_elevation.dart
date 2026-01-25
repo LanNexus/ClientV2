@@ -42,6 +42,8 @@ class ElevateCommandResult {
 const int SW_SHOWNORMAL = 1;
 const int SEE_MASK_NOCLOSEPROCESS = 0x00000040;
 const int SEE_MASK_NO_CONSOLE = 0x00008000;
+const int TOKEN_QUERY = 0x0008;
+const int TOKEN_ELEVATION_CLASS = 20;
 
 // Windows API structures
 final class SHELLEXECUTEINFO extends Struct {
@@ -66,6 +68,12 @@ final class SHELLEXECUTEINFO extends Struct {
   external Pointer<IntPtr> hProcess;
 }
 
+// Token elevation structure
+final class TokenElevation extends Struct {
+  @Uint32()
+  external int TokenIsElevated;
+}
+
 // Windows API function signatures
 typedef ShellExecuteExNative = Int32 Function(Pointer<SHELLEXECUTEINFO> pExecInfo);
 typedef ShellExecuteExDart = int Function(Pointer<SHELLEXECUTEINFO> pExecInfo);
@@ -78,6 +86,76 @@ typedef GetExitCodeProcessDart = int Function(Pointer<IntPtr> hProcess, Pointer<
 
 typedef CloseHandleNative = Int32 Function(Pointer<IntPtr> hObject);
 typedef CloseHandleDart = int Function(Pointer<IntPtr> hObject);
+
+typedef OpenProcessTokenNative =
+    Int32 Function(IntPtr ProcessHandle, Uint32 DesiredAccess, Pointer<IntPtr> TokenHandle);
+typedef OpenProcessTokenDart = int Function(int, int, Pointer<IntPtr>);
+
+typedef GetTokenInformationNative =
+    Int32 Function(
+      IntPtr TokenHandle,
+      Uint32 TokenInformationClass,
+      Pointer<Void> TokenInformation,
+      Uint32 TokenInformationLength,
+      Pointer<Uint32> ReturnLength,
+    );
+typedef GetTokenInformationDart = int Function(int, int, Pointer<Void>, int, Pointer<Uint32>);
+
+typedef GetCurrentProcessNative = IntPtr Function();
+typedef GetCurrentProcessDart = int Function();
+
+typedef CloseHandleNativeIntPtr = Int32 Function(IntPtr hObject);
+typedef CloseHandleDartIntPtr = int Function(int hObject);
+
+/// Check if the current process is elevated (running as admin)
+bool isProcessElevated() {
+  if (!Platform.isWindows) return false;
+
+  try {
+    final advapi32 = DynamicLibrary.open('advapi32.dll');
+    final kernel32 = DynamicLibrary.open('kernel32.dll');
+
+    final openProcessToken = advapi32.lookupFunction<OpenProcessTokenNative, OpenProcessTokenDart>('OpenProcessToken');
+    final getTokenInformation = advapi32.lookupFunction<GetTokenInformationNative, GetTokenInformationDart>(
+      'GetTokenInformation',
+    );
+    final getCurrentProcess = kernel32.lookupFunction<GetCurrentProcessNative, GetCurrentProcessDart>(
+      'GetCurrentProcess',
+    );
+    final closeHandleIntPtr = kernel32.lookupFunction<CloseHandleNativeIntPtr, CloseHandleDartIntPtr>('CloseHandle');
+
+    final processHandle = getCurrentProcess();
+    final tokenHandlePtr = calloc<IntPtr>();
+
+    final opened = openProcessToken(processHandle, TOKEN_QUERY, tokenHandlePtr);
+    if (opened == 0) {
+      calloc.free(tokenHandlePtr);
+      return false;
+    }
+
+    final elevation = calloc<TokenElevation>();
+    final returnedLength = calloc<Uint32>();
+
+    final infoResult = getTokenInformation(
+      tokenHandlePtr.value,
+      TOKEN_ELEVATION_CLASS,
+      elevation.cast(),
+      sizeOf<TokenElevation>(),
+      returnedLength,
+    );
+
+    final isElevated = infoResult != 0 && elevation.ref.TokenIsElevated != 0;
+
+    closeHandleIntPtr(tokenHandlePtr.value);
+    calloc.free(tokenHandlePtr);
+    calloc.free(elevation);
+    calloc.free(returnedLength);
+
+    return isElevated;
+  } catch (_) {
+    return false;
+  }
+}
 
 /// Elevate to admin and execute a command
 /// Returns ElevateCommandResult with exit code and error details
@@ -106,10 +184,12 @@ Future<ElevateCommandResult> elevateAndExecuteCommand(String commandName, Map<St
     final kernel32 = DynamicLibrary.open('kernel32.dll');
 
     final shellExecuteEx = shell32.lookupFunction<ShellExecuteExNative, ShellExecuteExDart>('ShellExecuteExW');
-    final waitForSingleObject =
-        kernel32.lookupFunction<WaitForSingleObjectNative, WaitForSingleObjectDart>('WaitForSingleObject');
-    final getExitCodeProcess =
-        kernel32.lookupFunction<GetExitCodeProcessNative, GetExitCodeProcessDart>('GetExitCodeProcess');
+    final waitForSingleObject = kernel32.lookupFunction<WaitForSingleObjectNative, WaitForSingleObjectDart>(
+      'WaitForSingleObject',
+    );
+    final getExitCodeProcess = kernel32.lookupFunction<GetExitCodeProcessNative, GetExitCodeProcessDart>(
+      'GetExitCodeProcess',
+    );
     final closeHandle = kernel32.lookupFunction<CloseHandleNative, CloseHandleDart>('CloseHandle');
 
     // Allocate memory for strings

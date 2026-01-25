@@ -80,7 +80,11 @@ class ApiGameDataSource {
     }
 
     if (response.statusCode != 200) {
-      throw Exception('Failed to fetch games: ${response.statusCode} ${response.reasonPhrase}');
+      throw ApiHttpException(
+        statusCode: response.statusCode,
+        reasonPhrase: response.reasonPhrase,
+        message: 'Failed to fetch games',
+      );
     }
 
     final jsonData = json.decode(response.body) as Map<String, dynamic>;
@@ -150,4 +154,15 @@ class ApiGameDataSource {
     _webSocketService.dispose();
     client?.close();
   }
+}
+
+class ApiHttpException implements Exception {
+  final int statusCode;
+  final String? reasonPhrase;
+  final String message;
+
+  ApiHttpException({required this.statusCode, this.reasonPhrase, required this.message});
+
+  @override
+  String toString() => '$message: $statusCode ${reasonPhrase ?? ''}'.trim();
 }

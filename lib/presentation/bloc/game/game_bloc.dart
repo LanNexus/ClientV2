@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter/material.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
@@ -14,6 +15,8 @@ class GameBloc extends Bloc<GameEvent, GameState> {
   GameRepository repository;
   final GameLauncherService? launcherService;
   final AppSettingsService _settingsService = AppSettingsService();
+  StreamSubscription<Game>? _gameUpdatesSubscription;
+  StreamSubscription<String>? _gameDeletionsSubscription;
 
   GameBloc(this.repository, {this.launcherService}) : super(const GameInitial()) {
     on<LoadGames>(_onLoadGames);
@@ -24,11 +27,59 @@ class GameBloc extends Bloc<GameEvent, GameState> {
     on<GameUpdatedFromWebSocket>(_onGameUpdatedFromWebSocket);
     on<GameDeletedFromWebSocket>(_onGameDeletedFromWebSocket);
     on<ClearGames>(_onClearGames);
+
+    _attachWebSocketStreams(repository);
   }
 
   /// Update the repository (used when server changes)
   void updateRepository(GameRepository newRepository) {
+    if (repository is GameRepositoryImpl) {
+      final oldRepository = repository as GameRepositoryImpl;
+      oldRepository.apiDataSource?.dispose();
+    }
+
     repository = newRepository;
+    _attachWebSocketStreams(newRepository);
+  }
+
+  void _attachWebSocketStreams(GameRepository sourceRepository) {
+    _gameUpdatesSubscription?.cancel();
+    _gameDeletionsSubscription?.cancel();
+
+    if (sourceRepository is GameRepositoryImpl) {
+      final apiDataSource = sourceRepository.apiDataSource;
+      if (apiDataSource != null) {
+        _gameUpdatesSubscription = apiDataSource.gameUpdates.listen(
+          (game) {
+            print('Received WebSocket update for game: ${game.name}');
+            Sentry.addBreadcrumb(Breadcrumb(message: 'WebSocket update for game: ${game.name}'));
+            add(GameUpdatedFromWebSocket(game));
+          },
+          onError: (error, stackTrace) {
+            Sentry.captureException(
+              error,
+              stackTrace: stackTrace,
+              hint: Hint.withMap({'context': 'WebSocket game updates stream error'}),
+            );
+          },
+        );
+
+        _gameDeletionsSubscription = apiDataSource.gameDeletions.listen(
+          (gameId) {
+            print('Received WebSocket deletion for game ID: $gameId');
+            Sentry.addBreadcrumb(Breadcrumb(message: 'WebSocket deletion for game ID: $gameId'));
+            add(GameDeletedFromWebSocket(gameId));
+          },
+          onError: (error, stackTrace) {
+            Sentry.captureException(
+              error,
+              stackTrace: stackTrace,
+              hint: Hint.withMap({'context': 'WebSocket game deletions stream error'}),
+            );
+          },
+        );
+      }
+    }
   }
 
   /// Sort games alphabetically by name (case-insensitive, handles numbers)
@@ -148,6 +199,13 @@ class GameBloc extends Bloc<GameEvent, GameState> {
 
   Future<void> _onClearGames(ClearGames event, Emitter<GameState> emit) async {
     emit(const GameInitial());
+  }
+
+  @override
+  Future<void> close() {
+    _gameUpdatesSubscription?.cancel();
+    _gameDeletionsSubscription?.cancel();
+    return super.close();
   }
 
   Future<void> _onLaunchGame(LaunchGame event, Emitter<GameState> emit) async {

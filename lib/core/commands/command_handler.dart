@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import '../utils/exit_codes.dart';
 import '../utils/registry_utils.dart';
+import '../utils/windows_elevation.dart';
 
 /// Handle command-line commands (runs before any UI initialization)
 Future<void> handleCommand(List<String> args) async {
@@ -13,8 +14,8 @@ Future<void> handleCommand(List<String> args) async {
   final commandName = args[1];
 
   switch (commandName) {
-    case 'updateRegistryAdmin':
-      await handleUpdateRegistryAdmin(args);
+    case 'updateRegistry':
+      await handleupdateRegistry(args);
       break;
     default:
       print('Error: Unknown command: $commandName');
@@ -22,37 +23,24 @@ Future<void> handleCommand(List<String> args) async {
   }
 }
 
-/// Handle updateRegistryAdmin command
-/// Expected args: --command updateRegistryAdmin <jsonArgs>
-///            or: --command updateRegistryAdmin --base64 <base64EncodedJson>
-/// jsonArgs contains: {"hive": "...", "key": "...", "nameVar": "...", "subkey": "...", "value": "..."}
-Future<void> handleUpdateRegistryAdmin(List<String> args) async {
+/// Handle updateRegistry command
+/// Expected args: --command updateRegistry <jsonArgs>
+/// Base64 decoding is handled in main before dispatching.
+/// jsonArgs contains: {"hive": "...", "key": "...", "nameVar": "...", "value": "..."}
+Future<void> handleupdateRegistry(List<String> args) async {
   if (args.length < 3) {
-    print('Error: Missing arguments for updateRegistryAdmin');
+    print('Error: Missing arguments for updateRegistry');
     exit(ExitCode.missingArguments);
   }
 
   try {
-    // Parse JSON arguments (either direct or base64 encoded)
-    String jsonArgs;
-    if (args[2] == '--base64') {
-      if (args.length < 4) {
-        print('Error: Missing base64 argument');
-        exit(ExitCode.missingArguments);
-      }
-      // Decode base64
-      final decoded = utf8.decode(base64Decode(args[3]));
-      jsonArgs = decoded;
-    } else {
-      jsonArgs = args[2];
-    }
-
+    // Parse JSON arguments (base64 already decoded in main)
+    final jsonArgs = args[2];
     final Map<String, dynamic> params = jsonDecode(jsonArgs);
 
     final hive = params['hive'] as String?;
     final key = params['key'] as String?;
     final nameVar = params['nameVar'] as String?;
-    final subkey = params['subkey'] as String?;
     final value = params['value'] as String?;
 
     if (hive == null || key == null || nameVar == null || value == null) {
@@ -60,11 +48,21 @@ Future<void> handleUpdateRegistryAdmin(List<String> args) async {
       exit(ExitCode.missingRequiredParameters);
     }
 
-    // Build the full registry path
-    final fullKey = subkey != null && subkey.isNotEmpty ? '$key\\$subkey' : key;
+    // If admin privileges are required, elevate when needed
+    final needsAdmin = requiresAdminForHive(hive);
+    if (needsAdmin && !isProcessElevated()) {
+      final result = await elevateAndExecuteCommand('updateRegistry', params);
+      if (!result.success) {
+        final errorDesc = result.getErrorDescription();
+        print('Error updating registry: $errorDesc');
+        exit(result.exitCode);
+      }
+      print('Registry updated successfully');
+      exit(ExitCode.success);
+    }
 
     // Execute registry update
-    await updateWindowsRegistry(hive, fullKey, nameVar, value);
+    await updateWindowsRegistry(hive, key, nameVar, value);
     print('Registry updated successfully');
     exit(ExitCode.success);
   } on FormatException catch (e) {

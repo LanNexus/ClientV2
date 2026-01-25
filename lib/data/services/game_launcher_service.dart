@@ -112,13 +112,6 @@ class GameLauncherService {
           gameUrl = 'steam://launch/${game.gameID}';
         }
         break;
-      // Add more platform types as needed:
-      // case 'epic':
-      //   gameUrl = 'com.epicgames.launcher://apps/${game.gameID}';
-      //   break;
-      // case 'gog':
-      //   gameUrl = 'goggalaxy://openGameView/${game.gameID}';
-      //   break;
       default:
         throw Exception('Unknown game type: ${game.type}');
     }

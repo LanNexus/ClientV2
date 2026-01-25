@@ -4,28 +4,24 @@
 
 // Helper function: run() - launches the game executable
 
-async function run(options) {
-    var executable = gameContext.executable;
-    var workingDir = options?.workingDir || gameContext.installPath;
-
-    var message = JSON.stringify({
+async function run(executable) {
+    const message = JSON.stringify({
         executable: executable,
-        workingDir: workingDir
+        workingDir: installPath
     });
 
     return sendMessage('run', message);
 }
 
-async function updateRegistryAdmin(hive, key, nameVar, subKey, value) {
+async function updateRegistry(hive, key, nameVar, value) {
     var message = JSON.stringify({
         hive: hive,
         key: key,
         nameVar: nameVar,
-        subKey: subKey,
         value: value
     });
 
-    var result = await sendMessage('updateRegistryAdmin', message);
+    var result = await sendMessage('updateRegistry', message);
 
     // Check if the result indicates an error
     if (result && result.startsWith && result.startsWith('error:')) {

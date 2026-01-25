@@ -397,39 +397,6 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
               );
             }
 
-            // Listen to WebSocket updates if API datasource is available
-            if (apiDataSource != null) {
-              apiDataSource.gameUpdates.listen(
-                (game) {
-                  print('Received WebSocket update for game: ${game.name}');
-                  Sentry.addBreadcrumb(Breadcrumb(message: 'WebSocket update for game: ${game.name}'));
-                  bloc.add(GameUpdatedFromWebSocket(game));
-                },
-                onError: (error, stackTrace) {
-                  Sentry.captureException(
-                    error,
-                    stackTrace: stackTrace,
-                    hint: Hint.withMap({'context': 'WebSocket game updates stream error'}),
-                  );
-                },
-              );
-
-              apiDataSource.gameDeletions.listen(
-                (gameId) {
-                  print('Received WebSocket deletion for game ID: $gameId');
-                  Sentry.addBreadcrumb(Breadcrumb(message: 'WebSocket deletion for game ID: $gameId'));
-                  bloc.add(GameDeletedFromWebSocket(gameId));
-                },
-                onError: (error, stackTrace) {
-                  Sentry.captureException(
-                    error,
-                    stackTrace: stackTrace,
-                    hint: Hint.withMap({'context': 'WebSocket game deletions stream error'}),
-                  );
-                },
-              );
-            }
-
             return bloc;
           },
         ),
@@ -450,9 +417,7 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
               return GameScheduleBloc(repository)..add(const LoadGameSchedules());
             }
             // Return a BLoC with no server (will show error state)
-            final dataSource = GameScheduleDataSource(baseUrl: 'http://localhost');
-            final repository = GameScheduleRepositoryImpl(dataSource);
-            return GameScheduleBloc(repository);
+            throw Exception('No server selected for GameScheduleBloc');
           },
         ),
       ],

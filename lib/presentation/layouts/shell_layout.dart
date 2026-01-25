@@ -8,6 +8,11 @@ import '../providers/avatar_config_provider.dart';
 import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
 
+import '../../data/datasources/game_datasource.dart';
+import '../../data/repositories/game_repository_impl.dart';
+import '../../data/services/game_storage_service.dart';
+import '../../data/services/image_cache_service.dart';
+
 import '../../data/services/dicebear_avatar_service.dart';
 
 /// Shell layout that wraps all pages with a persistent custom title bar
@@ -263,12 +268,32 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
               leading: const Icon(Icons.router),
               title: const Text('Server Discovery'),
               selected: isOnDiscovery,
-              onTap: () {
+              onTap: () async {
                 Navigator.pop(context);
                 if (!isOnDiscovery) {
                   // Clear selected server and game data when going to discovery
+                  final gameBloc = context.read<GameBloc>();
+
+                  if (gameBloc.repository is GameRepositoryImpl) {
+                    final repository = gameBloc.repository as GameRepositoryImpl;
+                    repository.apiDataSource?.dispose();
+                  }
+
+                  if (gameBloc.launcherService?.sessionTracker != null) {
+                    await gameBloc.launcherService!.sessionTracker!.dispose();
+                  }
+
+                  // Reset to offline repository to clear baseUrl usage
+                  final dataSource = GameDataSource();
+                  final storageService = GameStorageService();
+                  final imageCacheService = ImageCacheService();
+                  imageCacheService.initialize();
+
+                  final offlineRepository = GameRepositoryImpl(dataSource, storageService, imageCacheService);
+                  gameBloc.updateRepository(offlineRepository);
+
                   SelectedServer.server = null;
-                  context.read<GameBloc>().add(const ClearGames());
+                  gameBloc.add(const ClearGames());
                   context.go('/');
                 }
               },

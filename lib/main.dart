@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:system_theme/system_theme.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:path/path.dart' as path;
@@ -16,10 +18,12 @@ import 'package:sentry_flutter/sentry_flutter.dart';
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
 void main(List<String> args) async {
+  SharedPreferences.setPrefix('ln.');
   // Check for command-line commands BEFORE any initialization or singleton checks
   if (args.isNotEmpty && args[0] == '--command') {
     try {
-      await handleCommand(args);
+      final normalizedArgs = _normalizeCommandArgs(args);
+      await handleCommand(normalizedArgs);
     } catch (e, stackTrace) {
       print('Error handling command: $e');
       await Sentry.captureException(
@@ -142,6 +146,35 @@ void main(List<String> args) async {
   } else {
     // Run app without Sentry
     runApp(const MyApp());
+  }
+}
+
+/// Normalize command arguments (e.g., decode base64 payloads)
+List<String> _normalizeCommandArgs(List<String> args) {
+  final base64Index = args.indexOf('--base64');
+  if (base64Index == -1) return args;
+
+  if (base64Index + 1 >= args.length) {
+    print('Error: Missing base64 argument');
+    exit(ExitCode.missingArguments);
+  }
+
+  try {
+    final decoded = utf8.decode(base64Decode(args[base64Index + 1]));
+    // Expected format: --command <commandName> --base64 <payload>
+    if (base64Index == 2 && args.length >= 2) {
+      return [args[0], args[1], decoded, ...args.sublist(base64Index + 2)];
+    }
+
+    // Fallback: inject decoded payload after command name
+    final normalized = <String>[args[0], args[1], decoded];
+    if (base64Index + 2 < args.length) {
+      normalized.addAll(args.sublist(base64Index + 2));
+    }
+    return normalized;
+  } on FormatException catch (e) {
+    print('Error: Invalid base64 argument: $e');
+    exit(ExitCode.jsonParseError);
   }
 }
 

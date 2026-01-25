@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_js/flutter_js.dart';
+import '../../core/utils/registry_utils.dart';
 import '../../core/utils/windows_elevation.dart';
 
 /// Callback function type for JS-to-Dart communication
@@ -77,7 +78,7 @@ class JsScriptExecutorService {
       }
     });
 
-    _runtime.onMessage('updateRegistryAdmin', (dynamic message) async {
+    _runtime.onMessage('updateRegistry', (dynamic message) async {
       try {
         // Parse JSON string to Map if it's a String
         Map<String, dynamic> args;
@@ -89,21 +90,41 @@ class JsScriptExecutorService {
           throw Exception('Unexpected message type: ${message.runtimeType}');
         }
 
-        print('Received updateRegistryAdmin message: $args');
+        print('Received updateRegistry message: $args');
 
-        // Execute the registry update with admin elevation
-        final result = await elevateAndExecuteCommand('updateRegistryAdmin', args);
+        final hive = args['hive'] as String?;
+        final key = args['key'] as String?;
+        final nameVar = args['nameVar'] as String?;
+        final subkey = args['subkey'] as String?;
+        final value = args['value'] as String?;
 
-        if (!result.success) {
-          final errorDesc = result.getErrorDescription();
-          print('Failed to update registry: $errorDesc (Exit code: ${result.exitCode})');
-          return 'error:${result.exitCode}:$errorDesc';
+        if (hive == null || key == null || nameVar == null || value == null) {
+          throw Exception('Missing required parameters (hive, key, nameVar, or value)');
         }
 
-        print('Registry update command executed successfully');
+        // Build the full registry path
+        final fullKey = subkey != null && subkey.isNotEmpty ? '$key\\$subkey' : key;
+
+        if (requiresAdminForHive(hive)) {
+          // Execute the registry update with admin elevation
+          final result = await elevateAndExecuteCommand('updateRegistry', args);
+
+          if (!result.success) {
+            final errorDesc = result.getErrorDescription();
+            print('Failed to update registry: $errorDesc (Exit code: ${result.exitCode})');
+            return 'error:${result.exitCode}:$errorDesc';
+          }
+
+          print('Registry update command executed successfully');
+          return 'success';
+        }
+
+        // Non-admin path: update in-process
+        await updateWindowsRegistry(hive, fullKey, nameVar, value);
+        print('Registry updated successfully');
         return 'success';
       } catch (e) {
-        print('Error handling message updateRegistryAdmin: $e');
+        print('Error handling message updateRegistry: $e');
         return 'error:0:$e';
       }
     });
@@ -135,7 +156,7 @@ class JsScriptExecutorService {
   /// Extract clean error message from JavaScript error string
   String _extractErrorMessage(String jsError) {
     // JavaScript errors typically come as "Error: actual message" with stack trace
-    // Example: "Error: Registry update failed (Exit code 9): ...\n    at updateRegistryAdmin (<eval>:43)"
+    // Example: "Error: Registry update failed (Exit code 9): ...\n    at updateRegistry (<eval>:43)"
 
     // First, remove stack trace (everything after newline)
     final errorWithoutStack = jsError.split('\n').first.trim();
@@ -173,7 +194,7 @@ class JsScriptExecutorService {
       final contextScript = await _buildContextScript(context);
 
       // Execute context setup
-      final contextResult = await _runtime.evaluateAsync(contextScript);
+      final contextResult = _runtime.evaluate(contextScript);
       if (contextResult.isError) {
         throw Exception('Context setup error: ${contextResult.stringResult}');
       }
@@ -210,15 +231,13 @@ class JsScriptExecutorService {
     }
 
     // Build gameContext object
-    final contextEntries = context.entries.map((e) => '        ${e.key}: "${jsEscape(e.value)}"').join(',\n');
+    final contextEntries = context.entries.map((e) => 'const ${e.key} = "${jsEscape(e.value)}"').join(';\n');
 
     // Load helper functions from JS file
     final helperFunctions = await rootBundle.loadString('assets/scripts/game_context_helpers.js');
 
     return '''
-      var gameContext = {
-        $contextEntries
-      };
+      $contextEntries
       
       $helperFunctions
     ''';
