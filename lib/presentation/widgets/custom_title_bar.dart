@@ -1,6 +1,10 @@
+import 'dart:io' show File, Platform;
+
 import 'package:flutter/material.dart';
+import 'package:libadwaita/libadwaita.dart';
 import 'package:snap_layouts/snap_layouts.dart';
 import 'package:window_manager/window_manager.dart';
+import 'package:yaru/yaru.dart';
 import '../providers/download_state_provider.dart';
 
 class CustomTitleBar extends StatefulWidget {
@@ -15,43 +19,29 @@ class CustomTitleBar extends StatefulWidget {
   State<CustomTitleBar> createState() => _CustomTitleBarState();
 }
 
-class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
-  bool _isMaximized = false;
+class _CustomTitleBarState extends State<CustomTitleBar> {
+  late final Future<bool> _isUbuntuFuture = _detectUbuntu();
 
-  @override
-  void initState() {
-    super.initState();
-    windowManager.addListener(this);
-    _checkMaximized();
-  }
-
-  @override
-  void dispose() {
-    windowManager.removeListener(this);
-    super.dispose();
-  }
-
-  Future<void> _checkMaximized() async {
-    final isMaximized = await windowManager.isMaximized();
-    if (mounted) {
-      setState(() {
-        _isMaximized = isMaximized;
-      });
+  Future<bool> _detectUbuntu() async {
+    if (!Platform.isLinux) return false;
+    try {
+      final content = await File('/etc/os-release').readAsString();
+      final values = <String, String>{};
+      for (final line in content.split('\n')) {
+        final trimmed = line.trim();
+        if (trimmed.isEmpty || trimmed.startsWith('#')) continue;
+        final parts = trimmed.split('=');
+        if (parts.length < 2) continue;
+        final key = parts.first.toLowerCase();
+        final value = parts.sublist(1).join('=').replaceAll('"', '').toLowerCase();
+        values[key] = value;
+      }
+      final id = values['id'] ?? '';
+      final idLike = values['id_like'] ?? '';
+      return id == 'ubuntu' || idLike.split(' ').contains('ubuntu');
+    } catch (_) {
+      return false;
     }
-  }
-
-  @override
-  void onWindowMaximize() {
-    setState(() {
-      _isMaximized = true;
-    });
-  }
-
-  @override
-  void onWindowUnmaximize() {
-    setState(() {
-      _isMaximized = false;
-    });
   }
 
   @override
@@ -59,6 +49,7 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
     final colorScheme = Theme.of(context).colorScheme;
     final backgroundColor = widget.backgroundColor ?? colorScheme.surface;
     final foregroundColor = widget.foregroundColor ?? colorScheme.onSurface;
+    final isLinux = Platform.isLinux;
 
     return Container(
       height: 40,
@@ -79,7 +70,6 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
                 windowManager.startDragging();
               },
               onDoubleTap: () async {
-                // Double-click to maximize/restore window (Windows standard behavior)
                 if (await windowManager.isMaximized()) {
                   windowManager.unmaximize();
                 } else {
@@ -131,64 +121,119 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
           ),
 
           // Window control buttons
-          _WindowButton(
-            icon: Icons.remove,
-            tooltip: 'Minimize',
-            foregroundColor: foregroundColor,
-            onPressed: () {
-              windowManager.minimize();
-            },
-          ),
-          FutureBuilder(
-            future: windowManager.isMaximized(),
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
+          if (isLinux)
+            FutureBuilder<bool>(
+              future: _isUbuntuFuture,
+              builder: (context, snapshot) {
+                final isUbuntu = snapshot.data ?? false;
+                if (isUbuntu) {
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      YaruWindowControl(type: YaruWindowControlType.minimize, onTap: windowManager.minimize),
+                      SizedBox.fromSize(size: Size(4, 4)),
+                      FutureBuilder(
+                        future: windowManager.isMaximized(),
+                        builder: (context, maximizeSnapshot) {
+                          final isMaximized = maximizeSnapshot.data ?? false;
+                          return YaruWindowControl(
+                            type: isMaximized ? YaruWindowControlType.restore : YaruWindowControlType.maximize,
+                            onTap: () async {
+                              if (await windowManager.isMaximized()) {
+                                windowManager.unmaximize();
+                              } else {
+                                windowManager.maximize();
+                              }
+                            },
+                          );
+                        },
+                      ),
+                      SizedBox.fromSize(size: Size(4, 4)),
+                      YaruWindowControl(type: YaruWindowControlType.close, onTap: windowManager.close),
+                      SizedBox.fromSize(size: Size(4, 4)),
+                    ],
+                  );
+                }
+                return Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AdwWindowButton(
+                      buttonType: WindowButtonType.minimize,
+                      onPressed: windowManager.minimize,
+                      nativeControls: false,
+                    ),
+                    FutureBuilder(
+                      future: windowManager.isMaximized(),
+                      builder: (context, maximizeSnapshot) {
+                        return AdwWindowButton(
+                          buttonType: WindowButtonType.maximize,
+                          onPressed: () async {
+                            if (await windowManager.isMaximized()) {
+                              windowManager.unmaximize();
+                            } else {
+                              windowManager.maximize();
+                            }
+                          },
+                          nativeControls: false,
+                        );
+                      },
+                    ),
+                    AdwWindowButton(
+                      buttonType: WindowButtonType.close,
+                      onPressed: windowManager.close,
+                      nativeControls: false,
+                    ),
+                  ],
+                );
+              },
+            )
+          else ...[
+            _WindowButton(
+              icon: Icons.remove,
+              tooltip: 'Minimize',
+              foregroundColor: foregroundColor,
+              onPressed: () {
+                windowManager.minimize();
+              },
+            ),
+            FutureBuilder(
+              future: windowManager.isMaximized(),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return SnapLayoutsButton.maximize(
+                    brightness: Theme.of(context).brightness,
+                    onPressed: () async {
+                      windowManager.maximize();
+                    },
+                  );
+                }
+                final isMaximized = snapshot.data ?? false;
+                if (isMaximized) {
+                  return SnapLayoutsButton.unmaximize(
+                    brightness: Theme.of(context).brightness,
+                    onPressed: () async {
+                      windowManager.unmaximize();
+                    },
+                  );
+                }
                 return SnapLayoutsButton.maximize(
                   brightness: Theme.of(context).brightness,
                   onPressed: () async {
                     windowManager.maximize();
                   },
                 );
-              }
-              final isMaximized = snapshot.data ?? false;
-              if (isMaximized) {
-                return SnapLayoutsButton.unmaximize(
-                  brightness: Theme.of(context).brightness,
-                  onPressed: () async {
-                    windowManager.unmaximize();
-                  },
-                );
-              }
-              return SnapLayoutsButton.maximize(
-                brightness: Theme.of(context).brightness,
-                onPressed: () async {
-                  windowManager.maximize();
-                },
-              );
-            },
-          ),
-
-          // _WindowButton(
-          //   icon: _isMaximized ? Icons.filter_none : Icons.crop_square,
-          //   tooltip: _isMaximized ? 'Restore' : 'Maximize',
-          //   foregroundColor: foregroundColor,
-          //   onPressed: () async {
-          //     if (await windowManager.isMaximized()) {
-          //       windowManager.unmaximize();
-          //     } else {
-          //       windowManager.maximize();
-          //     }
-          //   },
-          // ),
-          _WindowButton(
-            icon: Icons.close,
-            tooltip: 'Close',
-            foregroundColor: foregroundColor,
-            isClose: true,
-            onPressed: () {
-              windowManager.close();
-            },
-          ),
+              },
+            ),
+            _WindowButton(
+              icon: Icons.close,
+              tooltip: 'Close',
+              foregroundColor: foregroundColor,
+              isClose: true,
+              onPressed: () {
+                windowManager.close();
+              },
+            ),
+          ],
         ],
       ),
     );
@@ -221,9 +266,10 @@ class _WindowButtonState extends State<_WindowButton> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     Color hoverColor;
+    final isLinux = Platform.isLinux;
 
     if (widget.isClose) {
-      hoverColor = _isHovered ? Colors.red : Colors.transparent;
+      hoverColor = _isHovered ? (isLinux ? colorScheme.errorContainer : Colors.red) : Colors.transparent;
     } else {
       hoverColor = _isHovered ? colorScheme.onSurface.withValues(alpha: 0.05) : Colors.transparent;
     }

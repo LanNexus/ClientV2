@@ -455,6 +455,7 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
             theme: ThemeData(colorScheme: lightColorScheme, useMaterial3: true),
             darkTheme: ThemeData(colorScheme: darkColorScheme, useMaterial3: true),
             themeMode: ThemeMode.system,
+            debugShowCheckedModeBanner: false,
             routerConfig: router,
             builder: (context, child) {
               // Add UpdateDialogListener to check for updates on boot
