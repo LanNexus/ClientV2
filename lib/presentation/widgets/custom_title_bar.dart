@@ -51,6 +51,252 @@ class _CustomTitleBarState extends State<CustomTitleBar> {
     final foregroundColor = widget.foregroundColor ?? colorScheme.onSurface;
     final isLinux = Platform.isLinux;
 
+    if (isLinux) {
+      return LinuxTitleBar(
+        title: widget.title,
+        backgroundColor: backgroundColor,
+        foregroundColor: foregroundColor,
+        leading: widget.leading,
+        isUbuntuFuture: _isUbuntuFuture,
+      );
+    } else {
+      return WindowsTitleBar(
+        title: widget.title,
+        backgroundColor: backgroundColor,
+        foregroundColor: foregroundColor,
+        leading: widget.leading,
+      );
+    }
+  }
+}
+
+// Windows-specific title bar
+class WindowsTitleBar extends StatefulWidget {
+  final String title;
+  final Color backgroundColor;
+  final Color foregroundColor;
+  final Widget? leading;
+
+  const WindowsTitleBar({
+    required this.title,
+    required this.backgroundColor,
+    required this.foregroundColor,
+    this.leading,
+  });
+
+  @override
+  State<WindowsTitleBar> createState() => _WindowsTitleBarState();
+}
+
+class _WindowsTitleBarState extends State<WindowsTitleBar> implements WindowListener {
+  @override
+  void onWindowClose() {}
+
+  @override
+  void onWindowDocked() {}
+
+  @override
+  void onWindowMoved() {}
+
+  @override
+  void onWindowResized() {}
+
+  @override
+  void onWindowUndocked() {}
+  bool _isMaximized = false;
+  bool _initialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _initMaximizedState();
+    windowManager.addListener(this);
+  }
+
+  @override
+  void dispose() {
+    windowManager.removeListener(this);
+    super.dispose();
+  }
+
+  @override
+  void onWindowMaximize() async {
+    if (mounted) {
+      setState(() {
+        _isMaximized = true;
+      });
+    }
+  }
+
+  @override
+  void onWindowUnmaximize() async {
+    if (mounted) {
+      setState(() {
+        _isMaximized = false;
+      });
+    }
+  }
+
+  // Other WindowListener methods can be left empty
+  @override
+  void onWindowMinimize() {}
+  @override
+  void onWindowRestore() {}
+  @override
+  void onWindowResize() {}
+  @override
+  void onWindowMove() {}
+  @override
+  void onWindowEnterFullScreen() {}
+  @override
+  void onWindowLeaveFullScreen() {}
+  @override
+  void onWindowFocus() {}
+  @override
+  void onWindowBlur() {}
+  @override
+  void onWindowEvent(String eventName) {}
+
+  Future<void> _initMaximizedState() async {
+    final maximized = await windowManager.isMaximized();
+    if (mounted) {
+      setState(() {
+        _isMaximized = maximized;
+        _initialized = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      height: 40,
+      decoration: BoxDecoration(
+        color: widget.backgroundColor,
+        border: Border(bottom: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.2), width: 1)),
+      ),
+      child: Row(
+        children: [
+          if (widget.leading != null) widget.leading!,
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onPanStart: (details) {
+                windowManager.startDragging();
+              },
+              onDoubleTap: () async {
+                if (_isMaximized) {
+                  await windowManager.unmaximize();
+                } else {
+                  await windowManager.maximize();
+                }
+                // setState will be triggered by window event listener
+              },
+              child: Padding(
+                padding: const EdgeInsets.only(left: 16, top: 10, bottom: 10),
+                child: Row(
+                  children: [
+                    Text(
+                      widget.title,
+                      style: TextStyle(color: widget.foregroundColor, fontSize: 13, fontWeight: FontWeight.w500),
+                    ),
+                    ListenableBuilder(
+                      listenable: DownloadStateProvider(),
+                      builder: (context, child) {
+                        final downloadState = DownloadStateProvider();
+                        if (!downloadState.hasActiveDownloads) return const SizedBox.shrink();
+                        return Padding(
+                          padding: const EdgeInsets.only(left: 16),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 12,
+                                height: 12,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  valueColor: AlwaysStoppedAnimation<Color>(colorScheme.primary),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                '${downloadState.activeDownloadCount} downloading',
+                                style: TextStyle(color: widget.foregroundColor.withValues(alpha: 0.7), fontSize: 11),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          _WindowButton(
+            icon: Icons.remove,
+            tooltip: 'Minimize',
+            foregroundColor: widget.foregroundColor,
+            onPressed: () {
+              windowManager.minimize();
+            },
+          ),
+          if (!_initialized)
+            SnapLayoutsButton.maximize(
+              brightness: Theme.of(context).brightness,
+              onPressed: () async {
+                await windowManager.maximize();
+              },
+            )
+          else if (_isMaximized)
+            SnapLayoutsButton.unmaximize(
+              brightness: Theme.of(context).brightness,
+              onPressed: () async {
+                await windowManager.unmaximize();
+              },
+            )
+          else
+            SnapLayoutsButton.maximize(
+              brightness: Theme.of(context).brightness,
+              onPressed: () async {
+                await windowManager.maximize();
+              },
+            ),
+          _WindowButton(
+            icon: Icons.close,
+            tooltip: 'Close',
+            foregroundColor: widget.foregroundColor,
+            isClose: true,
+            onPressed: () {
+              windowManager.close();
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// Linux-specific title bar
+class LinuxTitleBar extends StatelessWidget {
+  final String title;
+  final Color backgroundColor;
+  final Color foregroundColor;
+  final Widget? leading;
+  final Future<bool> isUbuntuFuture;
+
+  const LinuxTitleBar({
+    required this.title,
+    required this.backgroundColor,
+    required this.foregroundColor,
+    this.leading,
+    required this.isUbuntuFuture,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     return Container(
       height: 40,
       decoration: BoxDecoration(
@@ -59,10 +305,7 @@ class _CustomTitleBarState extends State<CustomTitleBar> {
       ),
       child: Row(
         children: [
-          // Leading widget (optional icon or back button)
-          if (widget.leading != null) widget.leading!,
-
-          // Title - draggable area with double-tap to maximize
+          if (leading != null) leading!,
           Expanded(
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
@@ -81,16 +324,14 @@ class _CustomTitleBarState extends State<CustomTitleBar> {
                 child: Row(
                   children: [
                     Text(
-                      widget.title,
+                      title,
                       style: TextStyle(color: foregroundColor, fontSize: 13, fontWeight: FontWeight.w500),
                     ),
-                    // Download indicator
                     ListenableBuilder(
                       listenable: DownloadStateProvider(),
                       builder: (context, child) {
                         final downloadState = DownloadStateProvider();
                         if (!downloadState.hasActiveDownloads) return const SizedBox.shrink();
-
                         return Padding(
                           padding: const EdgeInsets.only(left: 16),
                           child: Row(
@@ -119,121 +360,71 @@ class _CustomTitleBarState extends State<CustomTitleBar> {
               ),
             ),
           ),
-
-          // Window control buttons
-          if (isLinux)
-            FutureBuilder<bool>(
-              future: _isUbuntuFuture,
-              builder: (context, snapshot) {
-                final isUbuntu = snapshot.data ?? false;
-                if (isUbuntu) {
-                  return Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      YaruWindowControl(type: YaruWindowControlType.minimize, onTap: windowManager.minimize),
-                      SizedBox.fromSize(size: Size(4, 4)),
-                      FutureBuilder(
-                        future: windowManager.isMaximized(),
-                        builder: (context, maximizeSnapshot) {
-                          final isMaximized = maximizeSnapshot.data ?? false;
-                          return YaruWindowControl(
-                            type: isMaximized ? YaruWindowControlType.restore : YaruWindowControlType.maximize,
-                            onTap: () async {
-                              if (await windowManager.isMaximized()) {
-                                windowManager.unmaximize();
-                              } else {
-                                windowManager.maximize();
-                              }
-                            },
-                          );
-                        },
-                      ),
-                      SizedBox.fromSize(size: Size(4, 4)),
-                      YaruWindowControl(type: YaruWindowControlType.close, onTap: windowManager.close),
-                      SizedBox.fromSize(size: Size(4, 4)),
-                    ],
-                  );
-                }
+          FutureBuilder<bool>(
+            future: isUbuntuFuture,
+            builder: (context, snapshot) {
+              final isUbuntu = snapshot.data ?? false;
+              if (isUbuntu) {
                 return Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    AdwWindowButton(
-                      buttonType: WindowButtonType.minimize,
-                      onPressed: windowManager.minimize,
-                      nativeControls: false,
-                    ),
+                    YaruWindowControl(type: YaruWindowControlType.minimize, onTap: windowManager.minimize),
+                    SizedBox.fromSize(size: Size(4, 4)),
                     FutureBuilder(
                       future: windowManager.isMaximized(),
                       builder: (context, maximizeSnapshot) {
-                        return AdwWindowButton(
-                          buttonType: WindowButtonType.maximize,
-                          onPressed: () async {
+                        final isMaximized = maximizeSnapshot.data ?? false;
+                        return YaruWindowControl(
+                          type: isMaximized ? YaruWindowControlType.restore : YaruWindowControlType.maximize,
+                          onTap: () async {
                             if (await windowManager.isMaximized()) {
                               windowManager.unmaximize();
                             } else {
                               windowManager.maximize();
                             }
                           },
-                          nativeControls: false,
                         );
                       },
                     ),
-                    AdwWindowButton(
-                      buttonType: WindowButtonType.close,
-                      onPressed: windowManager.close,
-                      nativeControls: false,
-                    ),
+                    SizedBox.fromSize(size: Size(4, 4)),
+                    YaruWindowControl(type: YaruWindowControlType.close, onTap: windowManager.close),
+                    SizedBox.fromSize(size: Size(4, 4)),
                   ],
                 );
-              },
-            )
-          else ...[
-            _WindowButton(
-              icon: Icons.remove,
-              tooltip: 'Minimize',
-              foregroundColor: foregroundColor,
-              onPressed: () {
-                windowManager.minimize();
-              },
-            ),
-            FutureBuilder(
-              future: windowManager.isMaximized(),
-              builder: (context, snapshot) {
-                if (snapshot.connectionState != ConnectionState.done) {
-                  return SnapLayoutsButton.maximize(
-                    brightness: Theme.of(context).brightness,
-                    onPressed: () async {
-                      windowManager.maximize();
+              }
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AdwWindowButton(
+                    buttonType: WindowButtonType.minimize,
+                    onPressed: windowManager.minimize,
+                    nativeControls: false,
+                  ),
+                  FutureBuilder(
+                    future: windowManager.isMaximized(),
+                    builder: (context, maximizeSnapshot) {
+                      return AdwWindowButton(
+                        buttonType: WindowButtonType.maximize,
+                        onPressed: () async {
+                          if (await windowManager.isMaximized()) {
+                            windowManager.unmaximize();
+                          } else {
+                            windowManager.maximize();
+                          }
+                        },
+                        nativeControls: false,
+                      );
                     },
-                  );
-                }
-                final isMaximized = snapshot.data ?? false;
-                if (isMaximized) {
-                  return SnapLayoutsButton.unmaximize(
-                    brightness: Theme.of(context).brightness,
-                    onPressed: () async {
-                      windowManager.unmaximize();
-                    },
-                  );
-                }
-                return SnapLayoutsButton.maximize(
-                  brightness: Theme.of(context).brightness,
-                  onPressed: () async {
-                    windowManager.maximize();
-                  },
-                );
-              },
-            ),
-            _WindowButton(
-              icon: Icons.close,
-              tooltip: 'Close',
-              foregroundColor: foregroundColor,
-              isClose: true,
-              onPressed: () {
-                windowManager.close();
-              },
-            ),
-          ],
+                  ),
+                  AdwWindowButton(
+                    buttonType: WindowButtonType.close,
+                    onPressed: windowManager.close,
+                    nativeControls: false,
+                  ),
+                ],
+              );
+            },
+          ),
         ],
       ),
     );
