@@ -1186,39 +1186,74 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
       final installPath = _currentInstallPath ?? widget.game.installPath;
 
       if (installPath != null) {
+        String? directoryToDelete;
+
         // Check if it's a file or directory
         final fileEntity = FileSystemEntity.typeSync(installPath);
 
         if (fileEntity == FileSystemEntityType.directory) {
-          final directory = Directory(installPath);
-          if (await directory.exists()) {
-            await directory.delete(recursive: true);
-          }
+          directoryToDelete = installPath;
         } else if (fileEntity == FileSystemEntityType.file) {
-          // If it's a file, delete its parent directory
-          final file = File(installPath);
-          if (await file.exists()) {
-            final parentDir = file.parent;
-            if (await parentDir.exists()) {
-              await parentDir.delete(recursive: true);
-            }
+          directoryToDelete = File(installPath).parent.path;
+        }
+
+        // Try to delete the directory
+        bool deleted = false;
+        if (directoryToDelete != null) {
+          try {
+            await Directory(directoryToDelete).delete(recursive: true);
+            deleted = true;
+          } catch (e) {
+            // Deletion failed, will open Finder instead
+            print('Delete failed: $e');
           }
         }
 
-        // Remove saved install path
+        // Remove from app tracking regardless
         await _storageService.removeGameInstallPath(widget.game.id);
         setState(() {
           _currentInstallPath = null;
         });
 
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('${widget.game.name} uninstalled successfully'),
-              backgroundColor: Colors.green,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
+          if (deleted) {
+            // Success - show green message
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('${widget.game.name} uninstalled successfully'),
+                backgroundColor: Colors.green,
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          } else {
+            // Failed - open Finder and show instructions
+            if (directoryToDelete != null) {
+              try {
+                // Try -R flag first to reveal and select
+                var result = await Process.run('open', ['-R', directoryToDelete]);
+                if (result.exitCode != 0) {
+                  // If that fails, try standard open
+                  result = await Process.run('open', [directoryToDelete]);
+                  if (result.exitCode != 0) {
+                    // Last resort: open parent directory
+                    await Process.run('open', [Directory(directoryToDelete).parent.path]);
+                  }
+                }
+              } catch (e) {
+                print('Failed to open Finder: $e');
+              }
+            }
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: const Text(
+                  'Please delete the folder manually in Finder.\nThe game is marked as uninstalled in the app.',
+                ),
+                backgroundColor: Theme.of(context).colorScheme.secondary,
+                behavior: SnackBarBehavior.floating,
+                duration: const Duration(seconds: 8),
+              ),
+            );
+          }
 
           // Re-check installation status
           await _checkInstallation();

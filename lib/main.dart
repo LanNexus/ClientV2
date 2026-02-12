@@ -58,20 +58,28 @@ void main(List<String> args) async {
   }
 
   // Configure window
-  WindowOptions windowOptions = const WindowOptions(
-    size: Size(1280, 720),
-    minimumSize: Size(800, 600),
+  final WindowOptions windowOptions = WindowOptions(
+    size: const Size(1280, 720),
+    minimumSize: const Size(800, 600),
     center: true,
     backgroundColor: Colors.transparent,
     skipTaskbar: false,
-    titleBarStyle: TitleBarStyle.hidden,
-    windowButtonVisibility: false,
+    titleBarStyle: Platform.isMacOS ? null : TitleBarStyle.hidden,
   );
 
-  windowManager.waitUntilReadyToShow(windowOptions, () async {
+  if (Platform.isMacOS) {
+    // On macOS, don't use waitUntilReadyToShow to avoid overriding native settings
     await windowManager.show();
     await windowManager.focus();
-  });
+    await windowManager.setSize(windowOptions.size!);
+    await windowManager.setMinimumSize(windowOptions.minimumSize!);
+    await windowManager.center();
+  } else {
+    windowManager.waitUntilReadyToShow(windowOptions, () async {
+      await windowManager.show();
+      await windowManager.focus();
+    });
+  }
 
   // Prevent window from closing by default - we'll handle it manually
   await windowManager.setPreventClose(true);

@@ -50,8 +50,16 @@ class _CustomTitleBarState extends State<CustomTitleBar> {
     final backgroundColor = widget.backgroundColor ?? colorScheme.surface;
     final foregroundColor = widget.foregroundColor ?? colorScheme.onSurface;
     final isLinux = Platform.isLinux;
+    final isMacOS = Platform.isMacOS;
 
-    if (isLinux) {
+    if (isMacOS) {
+      return MacOSTitleBar(
+        title: widget.title,
+        backgroundColor: backgroundColor,
+        foregroundColor: foregroundColor,
+        leading: widget.leading,
+      );
+    } else if (isLinux) {
       return LinuxTitleBar(
         title: widget.title,
         backgroundColor: backgroundColor,
@@ -273,6 +281,142 @@ class _WindowsTitleBarState extends State<WindowsTitleBar> implements WindowList
             },
           ),
         ],
+      ),
+    );
+  }
+}
+
+// macOS-specific title bar
+class MacOSTitleBar extends StatelessWidget {
+  final String title;
+  final Color backgroundColor;
+  final Color foregroundColor;
+  final Widget? leading;
+
+  const MacOSTitleBar({
+    required this.title,
+    required this.backgroundColor,
+    required this.foregroundColor,
+    this.leading,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      left: true,
+      minimum: const EdgeInsets.only(left: 72),
+      child: Container(
+        height: 32,
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        decoration: BoxDecoration(
+          color: backgroundColor,
+          border: Border(bottom: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.2), width: 1)),
+        ),
+        child: Row(
+          children: [
+            if (leading != null) leading!,
+            // Draggable title area
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onPanStart: (details) {
+                  windowManager.startDragging();
+                },
+                onDoubleTap: () async {
+                  final isMaximized = await windowManager.isMaximized();
+                  if (isMaximized) {
+                    await windowManager.unmaximize();
+                  } else {
+                    await windowManager.maximize();
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 0),
+                  child: Row(
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(color: foregroundColor, fontSize: 13, fontWeight: FontWeight.w500),
+                      ),
+                      ListenableBuilder(
+                        listenable: DownloadStateProvider(),
+                        builder: (context, child) {
+                          final downloadState = DownloadStateProvider();
+                          if (!downloadState.hasActiveDownloads) return const SizedBox.shrink();
+                          return Padding(
+                            padding: const EdgeInsets.only(left: 16),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  width: 12,
+                                  height: 12,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    valueColor: AlwaysStoppedAnimation<Color>(colorScheme.primary),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '${downloadState.activeDownloadCount} downloading',
+                                  style: TextStyle(color: foregroundColor.withValues(alpha: 0.7), fontSize: 11),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// macOS-style window control button
+class _MacOSWindowButton extends StatefulWidget {
+  final Color color;
+  final IconData symbol;
+  final bool showIcon;
+  final VoidCallback onPressed;
+
+  const _MacOSWindowButton({
+    required this.color,
+    required this.symbol,
+    required this.showIcon,
+    required this.onPressed,
+  });
+
+  @override
+  State<_MacOSWindowButton> createState() => _MacOSWindowButtonState();
+}
+
+class _MacOSWindowButtonState extends State<_MacOSWindowButton> {
+  bool _isHovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      child: GestureDetector(
+        onTap: widget.onPressed,
+        child: Container(
+          width: 12,
+          height: 12,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: widget.color,
+            border: _isHovered ? Border.all(color: widget.color.withValues(alpha: 0.5), width: 0.5) : null,
+          ),
+          child: (widget.showIcon || _isHovered) ? Center(child: Icon(widget.symbol)) : null,
+        ),
       ),
     );
   }

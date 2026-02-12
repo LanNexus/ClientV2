@@ -119,6 +119,7 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
   Widget? _getLeadingForRoute(BuildContext context, String location) {
     if (location == '/' || location == '/dashboard' || location == '/schedules') {
       return IconButton(
+        padding: const EdgeInsets.only(right: 0),
         icon: AnimatedIcon(icon: AnimatedIcons.menu_arrow, progress: _animationController),
         onPressed: () {
           if (drawerOpen) {
@@ -130,6 +131,7 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
       );
     } else if (location == '/settings' || location == '/avatar-editor' || location.startsWith('/game/')) {
       return IconButton(
+        padding: const EdgeInsets.all(0),
         icon: AnimatedIcon(icon: AnimatedIcons.menu_arrow, progress: _animationController),
         onPressed: () {
           context.pop();

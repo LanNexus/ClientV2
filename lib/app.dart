@@ -179,28 +179,51 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
   }
 
   Future<void> _initSystemTray() async {
-    // Set tray icon - Windows requires .ico format
-    // Get the directory where the executable is located
+    // Set tray icon based on platform
     String exePath = Platform.resolvedExecutable;
     String exeDir = path.dirname(exePath);
 
-    // Try multiple icon locations
-    List<String> iconPaths = [
-      path.join(exeDir, 'data', 'flutter_assets', 'assets', 'icons', 'icon.ico'),
-      path.join(exeDir, 'app_icon.ico'),
-      path.join(exeDir, '..', 'windows', 'runner', 'resources', 'app_icon.ico'),
-    ];
+    // Platform-specific icon paths
+    List<String> iconPaths;
+    if (Platform.isMacOS) {
+      // macOS uses PNG for tray icons
+      iconPaths = [
+        path.join(exeDir, '..', 'Frameworks', 'App.framework', 'Resources', 'flutter_assets', 'assets', 'icons', 'icon.png'),
+        path.join(exeDir, '..', 'Frameworks', 'App.framework', 'Resources', 'flutter_assets', 'assets', 'icons', '48x48.png'),
+        path.join(exeDir, 'data', 'flutter_assets', 'assets', 'icons', 'icon.png'),
+        path.join(exeDir, 'data', 'flutter_assets', 'assets', 'icons', '48x48.png'),
+        'assets/icons/icon.png',
+        'assets/icons/48x48.png',
+      ];
+    } else if (Platform.isWindows) {
+      // Windows uses ICO format
+      iconPaths = [
+        path.join(exeDir, 'data', 'flutter_assets', 'assets', 'icons', 'icon.ico'),
+        path.join(exeDir, 'app_icon.ico'),
+        path.join(exeDir, '..', 'windows', 'runner', 'resources', 'app_icon.ico'),
+      ];
+    } else {
+      // Linux uses PNG
+      iconPaths = [
+        path.join(exeDir, 'data', 'flutter_assets', 'assets', 'icons', 'icon.png'),
+        'assets/icons/icon.png',
+      ];
+    }
 
     String? iconPath;
     for (String tryPath in iconPaths) {
       if (await File(tryPath).exists()) {
         iconPath = tryPath;
+        print('Found tray icon at: $iconPath');
         break;
       }
     }
 
     if (iconPath == null) {
-      print('Warning: Could not find tray icon file');
+      print('Warning: Could not find tray icon file. Tried paths:');
+      for (String tryPath in iconPaths) {
+        print('  - $tryPath');
+      }
       return;
     }
 
@@ -239,12 +262,14 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
     final closeToTray = await _settingsService.getCloseToTray();
 
     if (closeToTray) {
-      // Hide window instead of closing - keep tray icon
+      // Hide window instead of closing - keep tray icon and app running
       await windowManager.hide();
+      // On macOS, the app will keep running with just the tray icon
     } else {
-      // Actually exit the application and destroy window
+      // Actually exit the application
       await trayManager.destroy();
       await windowManager.destroy();
+      exit(0);
     }
   }
 
@@ -313,7 +338,9 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
       windowManager.show();
       windowManager.focus();
     } else if (menuItem.key == 'exit') {
+      trayManager.destroy();
       windowManager.destroy();
+      exit(0);
     }
   }
 

@@ -213,7 +213,10 @@ class _DashboardPageState extends State<DashboardPage> {
       child: BlocBuilder<GameBloc, GameState>(
         builder: (context, state) {
           if (state is GameLoading) {
-            return const Center(child: CircularProgressIndicator());
+            return Container(
+              color: Theme.of(context).colorScheme.surface,
+              child: const Center(child: CircularProgressIndicator()),
+            );
           } else if (state is GameError) {
             // Don't show full-screen error for launch failures (already shown in snackbar)
             if (state.message.contains('Failed to launch')) {
@@ -244,36 +247,42 @@ class _DashboardPageState extends State<DashboardPage> {
             }
 
             // Show full-screen error for other types of errors (like loading failures)
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.error_outline, size: 64, color: colorScheme.error),
-                  const SizedBox(height: 16),
-                  Text('Error: ${state.message}', style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: () => context.read<GameBloc>().add(LoadGames(context: context)),
-                    child: const Text('Retry'),
-                  ),
-                ],
+            return Container(
+              color: Theme.of(context).colorScheme.surface,
+              child: Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.error_outline, size: 64, color: colorScheme.error),
+                    const SizedBox(height: 16),
+                    Text('Error: ${state.message}', style: Theme.of(context).textTheme.titleLarge),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: () => context.read<GameBloc>().add(LoadGames(context: context)),
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
               ),
             );
           } else if (state is GameLoaded) {
             if (state.games.isEmpty) {
-              return Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.sports_esports_outlined, size: 64, color: colorScheme.onSurfaceVariant),
-                    const SizedBox(height: 16),
-                    Text('No games found', style: Theme.of(context).textTheme.titleLarge),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Add some games to get started',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
-                    ),
-                  ],
+              return Container(
+                color: Theme.of(context).colorScheme.surface,
+                child: Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.sports_esports_outlined, size: 64, color: colorScheme.onSurfaceVariant),
+                      const SizedBox(height: 16),
+                      Text('No games found', style: Theme.of(context).textTheme.titleLarge),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Add some games to get started',
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
                 ),
               );
             }
@@ -282,24 +291,27 @@ class _DashboardPageState extends State<DashboardPage> {
               _updateGameList(state.games);
             });
 
-            return Padding(
-              padding: const EdgeInsets.all(16),
-              child: AnimatedGrid(
-                key: _gridKey,
-                initialItemCount: state.games.length,
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 180,
-                  childAspectRatio: 0.667, // 300x450 aspect ratio (2:3)
-                  crossAxisSpacing: 16,
-                  mainAxisSpacing: 16,
+            return Container(
+              color: Theme.of(context).colorScheme.surface,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: AnimatedGrid(
+                  key: _gridKey,
+                  initialItemCount: state.games.length,
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 180,
+                    childAspectRatio: 0.667, // 300x450 aspect ratio (2:3)
+                    crossAxisSpacing: 16,
+                    mainAxisSpacing: 16,
+                  ),
+                  itemBuilder: (context, index, animation) {
+                    if (index >= state.games.length) {
+                      return const SizedBox.shrink();
+                    }
+                    final game = state.games[index];
+                    return _buildAnimatedGameCard(context, game, animation);
+                  },
                 ),
-                itemBuilder: (context, index, animation) {
-                  if (index >= state.games.length) {
-                    return const SizedBox.shrink();
-                  }
-                  final game = state.games[index];
-                  return _buildAnimatedGameCard(context, game, animation);
-                },
               ),
             );
           }

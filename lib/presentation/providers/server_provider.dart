@@ -18,7 +18,7 @@ class ServerProvider {
     serverName: 'LAN Nexus Cloud',
     version: '1.0',
     lastSeen: DateTime.now(),
-    ipAddress: 'cloud.lan-nexus.online',
+    ipAddress: 'lannexus.cloud',
     isLan: false,
   );
 
