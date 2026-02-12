@@ -188,8 +188,28 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
     if (Platform.isMacOS) {
       // macOS uses PNG for tray icons
       iconPaths = [
-        path.join(exeDir, '..', 'Frameworks', 'App.framework', 'Resources', 'flutter_assets', 'assets', 'icons', 'icon.png'),
-        path.join(exeDir, '..', 'Frameworks', 'App.framework', 'Resources', 'flutter_assets', 'assets', 'icons', '48x48.png'),
+        path.join(
+          exeDir,
+          '..',
+          'Frameworks',
+          'App.framework',
+          'Resources',
+          'flutter_assets',
+          'assets',
+          'icons',
+          'icon.png',
+        ),
+        path.join(
+          exeDir,
+          '..',
+          'Frameworks',
+          'App.framework',
+          'Resources',
+          'flutter_assets',
+          'assets',
+          'icons',
+          '48x48.png',
+        ),
         path.join(exeDir, 'data', 'flutter_assets', 'assets', 'icons', 'icon.png'),
         path.join(exeDir, 'data', 'flutter_assets', 'assets', 'icons', '48x48.png'),
         'assets/icons/icon.png',
@@ -204,10 +224,7 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
       ];
     } else {
       // Linux uses PNG
-      iconPaths = [
-        path.join(exeDir, 'data', 'flutter_assets', 'assets', 'icons', 'icon.png'),
-        'assets/icons/icon.png',
-      ];
+      iconPaths = [path.join(exeDir, 'data', 'flutter_assets', 'assets', 'icons', 'icon.png'), 'assets/icons/icon.png'];
     }
 
     String? iconPath;
