@@ -2,17 +2,39 @@ import 'dart:io';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import '../../domain/entities/game.dart';
+import '../../domain/repositories/game_repository.dart';
 import 'js_script_executor_service.dart';
 import 'game_session_tracking_service.dart';
+import '../repositories/game_repository_impl.dart';
 
 /// Service for launching games with JS play script support
 class GameLauncherService {
   final JsScriptExecutorService _jsExecutor;
   final GameSessionTrackingService? _sessionTracker;
+  GameRepository _repository;
 
-  GameLauncherService(this._jsExecutor, {GameSessionTrackingService? sessionTracker})
-    : _sessionTracker = sessionTracker {
+  /// Track assigned game keys for cleanup when games stop
+  final Map<String, String> _assignedGameKeys = {};
+
+  GameLauncherService(this._jsExecutor, {GameSessionTrackingService? sessionTracker, GameRepository? repository})
+    : _sessionTracker = sessionTracker,
+      _repository = repository ?? _createDummyRepository() {
     _setupCallbacks();
+  }
+
+  /// Create a dummy repository for cases where no repository is provided
+  static GameRepository _createDummyRepository() {
+    // This is a dummy implementation that doesn't support API operations
+    return _DummyGameRepository();
+  }
+
+  /// Update the repository (used when server changes)
+  void updateRepository(GameRepository newRepository) {
+    // Dispose old repository's apiDataSource if it exists
+    if (_repository is GameRepositoryImpl) {
+      (_repository as GameRepositoryImpl).apiDataSource?.dispose();
+    }
+    _repository = newRepository;
   }
 
   /// Get the session tracker (null if not available)
@@ -100,6 +122,34 @@ class GameLauncherService {
     // No need to manually start tracking - it happens in the background
   }
 
+  /// Execute a game's stop script (JS) after the game has stopped
+  Future<void> executeStopScript(Game game) async {
+    if (game.stopScript == null || game.stopScript!.isEmpty) {
+      return;
+    }
+
+    await _executeStopScript(game);
+  }
+
+  /// Unassign game key when a game stops (called after game process ends)
+  Future<void> unassignGameKeyIfNeeded(String gameId) async {
+    final assignedKey = _assignedGameKeys[gameId];
+    final apiDataSource = (_repository as GameRepositoryImpl?)?.apiDataSource;
+    if (assignedKey != null && apiDataSource != null) {
+      try {
+        print('=== Unassigning game key for game $gameId: $assignedKey ===');
+        await apiDataSource.unassignGameKey(gameId);
+        print('=== Successfully unassigned game key for game $gameId ===');
+      } catch (e) {
+        print('=== Error unassigning game key for game $gameId: $e ===');
+        // Don't rethrow - key unassignment failure shouldn't prevent other cleanup
+      } finally {
+        // Always remove from tracking map
+        _assignedGameKeys.remove(gameId);
+      }
+    }
+  }
+
   /// Launch a game via platform-specific URL (Steam, Epic, GOG, etc.)
   Future<void> _launchGameUrl(Game game) async {
     final gameType = game.type?.toLowerCase() ?? '';
@@ -136,7 +186,7 @@ class GameLauncherService {
       print('=== Executing play script for ${game.name} ===');
 
       // Build context map for the script
-      final context = _buildGameContextMap(game);
+      final context = await _buildGameContextMap(game, assignKeys: true);
       print('Game context: $context');
 
       // Execute using unified script execution
@@ -156,15 +206,66 @@ class GameLauncherService {
     }
   }
 
+  /// Execute the game's JS stop script
+  Future<void> _executeStopScript(Game game) async {
+    try {
+      print('=== Executing stop script for ${game.name} ===');
+
+      // Build context map for the script (don't assign keys for stop scripts)
+      final context = await _buildGameContextMap(game, assignKeys: false);
+      print('Game context: $context');
+
+      // Execute using unified script execution
+      print('Stop script: ${game.stopScript}');
+      await _jsExecutor.executeScriptWithContext(game.stopScript!, context);
+      print('Stop script executed successfully for ${game.name}');
+    } catch (e, stackTrace) {
+      print('Error executing stop script for ${game.name}: $e');
+      print('Stop script:');
+      print(game.stopScript);
+      await Sentry.captureException(
+        e,
+        stackTrace: stackTrace,
+        hint: Hint.withMap({'context': 'Executing stop script', 'game': game.name, 'script': game.stopScript ?? ''}),
+      );
+      rethrow;
+    }
+  }
+
   /// Build game context map for JS execution
-  Map<String, dynamic> _buildGameContextMap(Game game) {
-    return {
+  Future<Map<String, dynamic>> _buildGameContextMap(Game game, {bool assignKeys = true}) async {
+    final context = {
       'id': game.id,
       'name': game.name,
       'installPath': game.installPath ?? '',
       'executable': game.executable ?? '',
       'type': game.type ?? '',
     };
+
+    // If game requires keys and we're in a launch context, fetch auto-assign key
+    final apiDataSource = (_repository as GameRepositoryImpl?)?.apiDataSource;
+    if (game.needKeys == true && assignKeys && apiDataSource != null) {
+      print('=== Game ${game.name} requires key (needKeys: ${game.needKeys}), fetching auto-assign key ===');
+      try {
+        final gameKey = await apiDataSource.fetchAutoAssignKey(game.id);
+        if (gameKey != null) {
+          context['gameKey'] = gameKey;
+          // Store the assigned key for later cleanup
+          _assignedGameKeys[game.id] = gameKey;
+          print('=== Auto-assigned key for ${game.name}: $gameKey ===');
+        } else {
+          throw Exception('Failed to fetch auto-assign key for ${game.name}');
+        }
+      } catch (e) {
+        throw Exception('Failed to fetch auto-assign key for ${game.name}: $e');
+      }
+    } else {
+      print(
+        '=== Game ${game.name} does not require key (needKeys: ${game.needKeys}, assignKeys: $assignKeys, apiDataSource: ${apiDataSource != null}) ===',
+      );
+    }
+
+    return context;
   }
 
   /// Run a game executable directly
@@ -225,4 +326,23 @@ class GameLauncherService {
     _jsExecutor.unregisterCallback('notifyError');
     _sessionTracker?.dispose();
   }
+}
+
+/// Dummy repository implementation for cases where no repository is provided
+class _DummyGameRepository implements GameRepository {
+  @override
+  Future<List<Game>> getGames({bool fetchFromApi = true, bool offlineMode = false, bool installedOnly = false}) async =>
+      [];
+
+  @override
+  Future<Game?> getGameById(String id, {bool fetchFromApi = true}) async => null;
+
+  @override
+  Future<void> addGame(Game game) async {}
+
+  @override
+  Future<void> removeGame(String id) async {}
+
+  @override
+  Future<void> updateLastPlayed(String id) async {}
 }

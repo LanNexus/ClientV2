@@ -1,4 +1,3 @@
-import 'dart:convert';
 import '../../domain/entities/game.dart';
 import '../../domain/repositories/game_repository.dart';
 import '../datasources/game_datasource.dart';
@@ -31,6 +30,18 @@ class GameRepositoryImpl implements GameRepository {
   /// Expose API datasource for WebSocket subscriptions (if available)
   ApiGameDataSource? get apiDataSource => _apiDataSource;
 
+  String? get _currentServerKey => _apiDataSource?.baseUrl;
+
+  Future<bool> _isOfflineCacheValid() async {
+    if (_apiDataSource == null) return true;
+    await _initializeLocalStorage();
+    final cachedServerKey = await _localStorage!.getCachedServerKey();
+    if (cachedServerKey == null || cachedServerKey.isEmpty) {
+      return false;
+    }
+    return cachedServerKey == _currentServerKey;
+  }
+
   Future<void> _initializeLocalStorage() async {
     if (_localStorage == null) {
       final prefs = await SharedPreferences.getInstance();
@@ -45,7 +56,7 @@ class GameRepositoryImpl implements GameRepository {
 
     // In offline mode, load from local cache
     if (shouldUseOfflineMode) {
-      return await _getOfflineGames(installedOnly: installedOnly);
+      return await _getOfflineGames(installedOnly: installedOnly, allowDifferentServer: true);
     }
 
     // Try to fetch from API first
@@ -116,8 +127,16 @@ class GameRepositoryImpl implements GameRepository {
   }
 
   /// Get games from offline cache
-  Future<List<Game>> _getOfflineGames({bool installedOnly = false}) async {
+  Future<List<Game>> _getOfflineGames({bool installedOnly = false, bool allowDifferentServer = false}) async {
     await _initializeLocalStorage();
+
+    if (!allowDifferentServer && _apiDataSource != null) {
+      final cacheValid = await _isOfflineCacheValid();
+      if (!cacheValid) {
+        print('=== Skipping offline cache (server mismatch or missing key) ===');
+        return [];
+      }
+    }
 
     final cachedGameMaps = await _localStorage!.getCachedGames();
     if (cachedGameMaps.isEmpty) {
@@ -140,6 +159,9 @@ class GameRepositoryImpl implements GameRepository {
 
     final gameMaps = games.map((game) => _gameToJson(game)).toList();
     await _localStorage!.saveCachedGames(gameMaps);
+    if (_currentServerKey != null) {
+      await _localStorage!.saveCachedServerKey(_currentServerKey!);
+    }
   }
 
   /// Cache all images for a list of games
@@ -195,6 +217,7 @@ class GameRepositoryImpl implements GameRepository {
       'installScript': game.installScript,
       'uninstallScript': game.uninstallScript,
       'playScript': game.playScript,
+      'stopScript': game.stopScript,
       'needKeys': game.needKeys,
       'executable': game.executable,
       'executables': game.executables,
@@ -228,6 +251,7 @@ class GameRepositoryImpl implements GameRepository {
       installScript: json['installScript']?.toString(),
       uninstallScript: json['uninstallScript']?.toString(),
       playScript: json['playScript']?.toString(),
+      stopScript: json['stopScript']?.toString(),
       needKeys: json['needKeys'] as bool?,
       executable: json['executable']?.toString(),
       executables: (json['executables'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
@@ -268,6 +292,12 @@ class GameRepositoryImpl implements GameRepository {
 
     // Last resort: Check local storage cache (for offline mode)
     try {
+      if (_apiDataSource != null) {
+        final cacheValid = await _isOfflineCacheValid();
+        if (!cacheValid) {
+          return null;
+        }
+      }
       await _initializeLocalStorage();
       final cachedGameMaps = await _localStorage!.getCachedGames();
       for (final gameMap in cachedGameMaps) {

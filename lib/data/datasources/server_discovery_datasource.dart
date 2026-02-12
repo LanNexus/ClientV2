@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:udp/udp.dart';
+import 'package:dio/dio.dart';
 
 class DiscoveredServer {
   final String protocol;
@@ -56,7 +57,9 @@ class ServerDiscoveryDataSource {
       StreamController.broadcast();
   UDP? _udp;
   Timer? _pingTimer;
+  Timer? _mdnsCheckTimer;
   bool _running = false;
+  final Dio _dio = Dio();
 
   ServerDiscoveryDataSource({
     this.listenPort = 50001,
@@ -82,6 +85,10 @@ class ServerDiscoveryDataSource {
       } catch (_) {}
     });
     _pingTimer = Timer.periodic(const Duration(seconds: 2), (_) => _sendPing());
+    
+    // Check for lannexus.local mDNS address
+    _checkMdnsServer();
+    _mdnsCheckTimer = Timer.periodic(const Duration(seconds: 5), (_) => _checkMdnsServer());
   }
 
   void _sendPing() {
@@ -93,6 +100,7 @@ class ServerDiscoveryDataSource {
 
   Future<void> stopDiscovery() async {
     _pingTimer?.cancel();
+    _mdnsCheckTimer?.cancel();
     _udp?.close();
     _running = false;
   }
@@ -100,6 +108,74 @@ class ServerDiscoveryDataSource {
   void dispose() {
     _controller.close();
     _pingTimer?.cancel();
+    _mdnsCheckTimer?.cancel();
     _udp?.close();
+    _dio.close();
+  }
+
+  /// Check for lannexus.local mDNS server
+  Future<void> _checkMdnsServer() async {
+    try {
+      // Try HTTP first (port 80)
+      final httpResponse = await _dio.get(
+        'http://lannexus.local/api/server-info',
+        options: Options(
+          receiveTimeout: const Duration(seconds: 3),
+          sendTimeout: const Duration(seconds: 3),
+        ),
+      ).timeout(const Duration(seconds: 3));
+
+      if (httpResponse.statusCode == 200 && httpResponse.data != null) {
+        final data = httpResponse.data is String 
+            ? json.decode(httpResponse.data) 
+            : httpResponse.data;
+        
+        if (data is Map<String, dynamic>) {
+          final server = DiscoveredServer(
+            protocol: 'http',
+            port: data['port'] as int? ?? 80,
+            serverName: data['serverName'] as String? ?? 'LAN Nexus Local',
+            version: data['version'] as String? ?? '2.0',
+            lastSeen: DateTime.now(),
+            ipAddress: 'lannexus.local',
+            isLan: true,
+          );
+          _controller.add(server);
+          return;
+        }
+      }
+    } catch (_) {
+      // HTTP failed, try HTTPS
+      try {
+        final httpsResponse = await _dio.get(
+          'https://lannexus.local/api/server-info',
+          options: Options(
+            receiveTimeout: const Duration(seconds: 3),
+            sendTimeout: const Duration(seconds: 3),
+          ),
+        ).timeout(const Duration(seconds: 3));
+
+        if (httpsResponse.statusCode == 200 && httpsResponse.data != null) {
+          final data = httpsResponse.data is String 
+              ? json.decode(httpsResponse.data) 
+              : httpsResponse.data;
+          
+          if (data is Map<String, dynamic>) {
+            final server = DiscoveredServer(
+              protocol: 'https',
+              port: data['port'] as int? ?? 443,
+              serverName: data['serverName'] as String? ?? 'LAN Nexus Local',
+              version: data['version'] as String? ?? '2.0',
+              lastSeen: DateTime.now(),
+              ipAddress: 'lannexus.local',
+              isLan: true,
+            );
+            _controller.add(server);
+          }
+        }
+      } catch (_) {
+        // mDNS server not available, that's fine
+      }
+    }
   }
 }

@@ -30,6 +30,7 @@ class GameSessionTrackingService {
   final AuthService _authService;
   final AppSettingsService _settingsService;
   final Dio dio;
+  final Future<void> Function(Game game)? onGameStopped;
 
   // Map of game ID to active sessions
   final Map<String, GameSession> _activeSessions = {};
@@ -47,7 +48,7 @@ class GameSessionTrackingService {
   // Map of executable name (lowercase) to game for quick lookup
   final Map<String, Game> _executableToGameMap = {};
 
-  GameSessionTrackingService({required this.baseUrl, Dio? dio})
+  GameSessionTrackingService({required this.baseUrl, Dio? dio, this.onGameStopped})
     : dio = dio ?? Dio(),
       _authService = AuthService(),
       _settingsService = AppSettingsService();
@@ -498,6 +499,24 @@ class GameSessionTrackingService {
 
     // Remove from active sessions
     _activeSessions.remove(session.gameId);
+
+    // Fire stop script callback if available
+    if (onGameStopped != null) {
+      try {
+        Game? game;
+        for (final g in _gamesLibrary) {
+          if (g.id == session.gameId || g.gameID == session.gameId) {
+            game = g;
+            break;
+          }
+        }
+        if (game != null) {
+          await onGameStopped!(game);
+        }
+      } catch (e) {
+        print('Error in onGameStopped callback: $e');
+      }
+    }
   }
 
   /// Stop tracking a specific game

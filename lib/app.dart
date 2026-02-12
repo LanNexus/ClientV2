@@ -373,27 +373,6 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
             // Initialize JS executor and launcher service
             final jsExecutor = JsScriptExecutorService();
 
-            // Create session tracker - works in both online and offline mode
-            // In offline mode, it still tracks PIDs locally but won't send server updates
-            GameSessionTrackingService sessionTracker;
-            if (SelectedServer.server != null) {
-              final server = SelectedServer.server!;
-              // Build baseUrl - omit default ports (443 for https, 80 for http)
-              String baseUrl;
-              if ((server.protocol == 'https' && server.port == 443) ||
-                  (server.protocol == 'http' && server.port == 80)) {
-                baseUrl = '${server.protocol}://${server.ipAddress}';
-              } else {
-                baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
-              }
-              sessionTracker = GameSessionTrackingService(baseUrl: baseUrl);
-            } else {
-              // Offline mode - use dummy URL, tracker will still work for local PID monitoring
-              sessionTracker = GameSessionTrackingService(baseUrl: 'http://offline');
-            }
-
-            final launcherService = GameLauncherService(jsExecutor, sessionTracker: sessionTracker);
-
             // Create API datasource if a server is selected
             ApiGameDataSource? apiDataSource;
             if (SelectedServer.server != null) {
@@ -420,6 +399,40 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
               imageCacheService,
               apiDataSource: apiDataSource,
             );
+
+            // Create session tracker - works in both online and offline mode
+            // In offline mode, it still tracks PIDs locally but won't send server updates
+            GameSessionTrackingService sessionTracker;
+            GameLauncherService? launcherService;
+            if (SelectedServer.server != null) {
+              final server = SelectedServer.server!;
+              // Build baseUrl - omit default ports (443 for https, 80 for http)
+              String baseUrl;
+              if ((server.protocol == 'https' && server.port == 443) ||
+                  (server.protocol == 'http' && server.port == 80)) {
+                baseUrl = '${server.protocol}://${server.ipAddress}';
+              } else {
+                baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
+              }
+              sessionTracker = GameSessionTrackingService(
+                baseUrl: baseUrl,
+                onGameStopped: (game) async {
+                  await launcherService?.executeStopScript(game);
+                  await launcherService?.unassignGameKeyIfNeeded(game.id);
+                },
+              );
+            } else {
+              // Offline mode - use dummy URL, tracker will still work for local PID monitoring
+              sessionTracker = GameSessionTrackingService(
+                baseUrl: 'http://offline',
+                onGameStopped: (game) async {
+                  await launcherService?.executeStopScript(game);
+                  await launcherService?.unassignGameKeyIfNeeded(game.id);
+                },
+              );
+            }
+
+            launcherService = GameLauncherService(jsExecutor, sessionTracker: sessionTracker, repository: repository);
             final bloc = GameBloc(repository, launcherService: launcherService)..add(LoadGames(context: context));
 
             // Start session tracking monitoring when games are loaded

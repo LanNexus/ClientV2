@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import '../providers/server_provider.dart';
 import '../widgets/network_background.dart';
 import '../../data/datasources/server_discovery_datasource.dart';
@@ -17,6 +18,8 @@ import '../../data/services/image_cache_service.dart';
 import '../../data/services/app_settings_service.dart';
 import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
+
+enum _VersionStatus { outdated, tooNew }
 
 class ServerDiscoveryPage extends StatefulWidget {
   const ServerDiscoveryPage({super.key});
@@ -41,11 +44,14 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
   bool _isLocalStorageInitialized = false;
   bool _showOfflineOption = false;
   Timer? _offlineTimer;
+  String? _clientVersion;
+  int? _clientMajorVersion;
 
   @override
   void initState() {
     super.initState();
     _initializeLocalStorage();
+    _loadClientVersion();
     _pulseController = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500))..repeat();
     _dataSource = ServerDiscoveryDataSource();
     _repository = ServerRepositoryImpl(_dataSource);
@@ -96,6 +102,42 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
       _localStorage = LocalStorageDataSource(prefs);
       _isLocalStorageInitialized = true;
     });
+  }
+
+  Future<void> _loadClientVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (!mounted) return;
+      setState(() {
+        _clientVersion = info.version;
+        _clientMajorVersion = _parseMajorVersion(info.version);
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _clientVersion = null;
+        _clientMajorVersion = null;
+      });
+    }
+  }
+
+  int? _parseMajorVersion(String? version) {
+    if (version == null || version.isEmpty) return null;
+    final match = RegExp(r'^(\d+)').firstMatch(version.trim());
+    if (match == null) return null;
+    return int.tryParse(match.group(1)!);
+  }
+
+  _VersionStatus? _getVersionStatus(DiscoveredServer server) {
+    final serverMajor = _parseMajorVersion(server.version);
+    if (serverMajor == null || _clientMajorVersion == null) return null;
+    if (serverMajor < _clientMajorVersion!) {
+      return _VersionStatus.outdated;
+    }
+    if (serverMajor > _clientMajorVersion!) {
+      return _VersionStatus.tooNew;
+    }
+    return null;
   }
 
   Future<void> _checkForOfflineGames() async {
@@ -471,6 +513,8 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
     ColorScheme colorScheme,
     TextTheme textTheme,
   ) {
+    final versionStatus = _getVersionStatus(server);
+    final isDisabled = versionStatus != null;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: AnimatedContainer(
@@ -501,80 +545,120 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
         ),
         child: Material(
           color: Colors.transparent,
-          child: InkWell(
-            onTap: () => _onServerTap(server),
-            borderRadius: BorderRadius.circular(16),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                children: [
-                  // Compact icon
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: isSelected ? colorScheme.primary : colorScheme.primaryContainer,
-                      borderRadius: BorderRadius.circular(10),
+          child: Opacity(
+            opacity: isDisabled ? 0.6 : 1.0,
+            child: InkWell(
+              onTap: isDisabled ? null : () => _onServerTap(server),
+              borderRadius: BorderRadius.circular(16),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  children: [
+                    // Compact icon
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: isSelected ? colorScheme.primary : colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        Icons.dns_rounded,
+                        color: isSelected ? colorScheme.onPrimary : colorScheme.onPrimaryContainer,
+                        size: 20,
+                      ),
                     ),
-                    child: Icon(
-                      Icons.dns_rounded,
-                      color: isSelected ? colorScheme.onPrimary : colorScheme.onPrimaryContainer,
-                      size: 20,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                server.serverName,
-                                style: textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  color: isSelected ? colorScheme.onPrimaryContainer : colorScheme.onSurface,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  server.serverName,
+                                  style: textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: isSelected ? colorScheme.onPrimaryContainer : colorScheme.onSurface,
+                                  ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: server.isLan ? colorScheme.tertiaryContainer : colorScheme.secondaryContainer,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                server.isLan ? 'LAN' : 'WAN',
-                                style: textTheme.labelSmall?.copyWith(
-                                  color: server.isLan
-                                      ? colorScheme.onTertiaryContainer
-                                      : colorScheme.onSecondaryContainer,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 10,
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: server.isLan ? colorScheme.tertiaryContainer : colorScheme.secondaryContainer,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  server.isLan ? 'LAN' : 'WAN',
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: server.isLan
+                                        ? colorScheme.onTertiaryContainer
+                                        : colorScheme.onSecondaryContainer,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 10,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${server.ipAddress} · ${server.protocol} · Port ${server.port}',
-                          style: textTheme.bodySmall?.copyWith(
-                            color: isSelected ? colorScheme.onPrimaryContainer : colorScheme.onSurfaceVariant,
+                              if (versionStatus != null) ...[
+                                const SizedBox(width: 6),
+                                _buildVersionStatusChip(context, server, colorScheme, textTheme, versionStatus),
+                              ],
+                            ],
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 2),
+                          Text(
+                            '${server.ipAddress} · ${server.protocol} · Port ${server.port}',
+                            style: textTheme.bodySmall?.copyWith(
+                              color: isSelected ? colorScheme.onPrimaryContainer : colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          if (server.version.isNotEmpty)
+                            Text(
+                              'Version ${server.version}',
+                              style: textTheme.bodySmall?.copyWith(
+                                color: isSelected ? colorScheme.onPrimaryContainer : colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                  if (isSelected) Icon(Icons.check_circle_rounded, color: colorScheme.primary, size: 24),
-                ],
+                    if (isSelected) Icon(Icons.check_circle_rounded, color: colorScheme.primary, size: 24),
+                  ],
+                ),
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVersionStatusChip(
+    BuildContext context,
+    DiscoveredServer server,
+    ColorScheme colorScheme,
+    TextTheme textTheme,
+    _VersionStatus status,
+  ) {
+    final isOutdated = status == _VersionStatus.outdated;
+    final backgroundColor = isOutdated ? colorScheme.errorContainer : colorScheme.tertiaryContainer;
+    final foregroundColor = isOutdated ? colorScheme.onErrorContainer : colorScheme.onTertiaryContainer;
+    final label = isOutdated ? 'Outdated' : 'Too new';
+    final tooltip = _clientVersion == null ? label : '$label · Client $_clientVersion · Server ${server.version}';
+
+    return Tooltip(
+      message: tooltip,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(color: backgroundColor, borderRadius: BorderRadius.circular(6)),
+        child: Text(
+          label,
+          style: textTheme.labelSmall?.copyWith(color: foregroundColor, fontWeight: FontWeight.bold, fontSize: 10),
         ),
       ),
     );

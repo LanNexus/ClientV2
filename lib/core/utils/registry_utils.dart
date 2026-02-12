@@ -20,6 +20,29 @@ RegistryKey _openOrCreatePath(RegistryHive hive, String path) {
   return current;
 }
 
+/// Map hive string to RegistryHive enum
+RegistryHive _mapHiveStringToRegistryHive(String hive) {
+  switch (hive.toUpperCase()) {
+    case 'HKEY_CURRENT_USER':
+    case 'HKCU':
+      return RegistryHive.currentUser;
+    case 'HKEY_LOCAL_MACHINE':
+    case 'HKLM':
+      return RegistryHive.localMachine;
+    case 'HKEY_CLASSES_ROOT':
+    case 'HKCR':
+      return RegistryHive.classesRoot;
+    case 'HKEY_USERS':
+    case 'HKU':
+      return RegistryHive.allUsers;
+    case 'HKEY_CURRENT_CONFIG':
+    case 'HKCC':
+      return RegistryHive.currentConfig;
+    default:
+      throw Exception('Unknown registry hive: $hive');
+  }
+}
+
 /// Update Windows Registry using win32_registry
 Future<void> updateWindowsRegistry(String hive, String key, String nameVar, String value) async {
   if (!Platform.isWindows) {
@@ -29,31 +52,7 @@ Future<void> updateWindowsRegistry(String hive, String key, String nameVar, Stri
 
   try {
     // Map hive string to RegistryHive enum
-    final RegistryHive registryHive;
-    switch (hive.toUpperCase()) {
-      case 'HKEY_CURRENT_USER':
-      case 'HKCU':
-        registryHive = RegistryHive.currentUser;
-        break;
-      case 'HKEY_LOCAL_MACHINE':
-      case 'HKLM':
-        registryHive = RegistryHive.localMachine;
-        break;
-      case 'HKEY_CLASSES_ROOT':
-      case 'HKCR':
-        registryHive = RegistryHive.classesRoot;
-        break;
-      case 'HKEY_USERS':
-      case 'HKU':
-        registryHive = RegistryHive.allUsers;
-        break;
-      case 'HKEY_CURRENT_CONFIG':
-      case 'HKCC':
-        registryHive = RegistryHive.currentConfig;
-        break;
-      default:
-        throw Exception('Unknown registry hive: $hive');
-    }
+    final registryHive = _mapHiveStringToRegistryHive(hive);
 
     // Open or create the registry key with write access (creates all missing segments)
     final regKey = _openOrCreatePath(registryHive, key);
@@ -65,6 +64,30 @@ Future<void> updateWindowsRegistry(String hive, String key, String nameVar, Stri
     regKey.close();
   } catch (e) {
     throw Exception('Failed to update registry: $e');
+  }
+}
+
+/// Delete a Windows Registry value using win32_registry
+Future<void> deleteWindowsRegistryValue(String hive, String key, String nameVar) async {
+  if (!Platform.isWindows) {
+    print('Error: Registry operations are only supported on Windows');
+    exit(ExitCode.notWindows);
+  }
+
+  try {
+    // Map hive string to RegistryHive enum
+    final registryHive = _mapHiveStringToRegistryHive(hive);
+
+    // Open the registry key with write access
+    final regKey = Registry.openPath(registryHive, path: key, desiredAccessRights: AccessRights.allAccess);
+
+    // Delete the value
+    regKey.deleteValue(nameVar);
+
+    // Close the key
+    regKey.close();
+  } catch (e) {
+    throw Exception('Failed to delete registry value: $e');
   }
 }
 

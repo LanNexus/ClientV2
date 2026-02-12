@@ -14,6 +14,7 @@ class LocalStorageDataSource {
   static const String _installDirectoriesKey = 'install_directories';
   static const String _defaultInstallDirectoryKey = 'default_install_directory';
   static const String _cachedGamesKey = 'cached_games';
+  static const String _cachedServerKey = 'cached_server_key';
 
   final SharedPreferences _prefs;
 
@@ -114,6 +115,19 @@ class LocalStorageDataSource {
     await _prefs.remove(_cachedGamesKey);
   }
 
+  // Cached server key (for validating offline cache)
+  Future<void> saveCachedServerKey(String serverKey) async {
+    await _prefs.setString(_cachedServerKey, serverKey);
+  }
+
+  Future<String?> getCachedServerKey() async {
+    return _prefs.getString(_cachedServerKey);
+  }
+
+  Future<void> removeCachedServerKey() async {
+    await _prefs.remove(_cachedServerKey);
+  }
+
   // Clear all data
   Future<void> clearAll() async {
     await _prefs.remove(_gameInstallPathsKey);
@@ -121,5 +135,6 @@ class LocalStorageDataSource {
     await _prefs.remove(_installDirectoriesKey);
     await _prefs.remove(_defaultInstallDirectoryKey);
     await _prefs.remove(_cachedGamesKey);
+    await _prefs.remove(_cachedServerKey);
   }
 }

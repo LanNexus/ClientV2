@@ -175,6 +175,14 @@ class _WindowsTitleBarState extends State<WindowsTitleBar> implements WindowList
     }
   }
 
+  Widget _wrapSnapButton(Widget child) {
+    return SizedBox(
+      width: 46,
+      height: 40,
+      child: Align(alignment: Alignment.centerLeft, child: child),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -251,25 +259,31 @@ class _WindowsTitleBarState extends State<WindowsTitleBar> implements WindowList
             },
           ),
           if (!_initialized)
-            SnapLayoutsButton.maximize(
-              brightness: Theme.of(context).brightness,
-              onPressed: () async {
-                await windowManager.maximize();
-              },
+            _wrapSnapButton(
+              SnapLayoutsButton.maximize(
+                brightness: Theme.of(context).brightness,
+                onPressed: () async {
+                  await windowManager.maximize();
+                },
+              ),
             )
           else if (_isMaximized)
-            SnapLayoutsButton.unmaximize(
-              brightness: Theme.of(context).brightness,
-              onPressed: () async {
-                await windowManager.unmaximize();
-              },
+            _wrapSnapButton(
+              SnapLayoutsButton.unmaximize(
+                brightness: Theme.of(context).brightness,
+                onPressed: () async {
+                  await windowManager.unmaximize();
+                },
+              ),
             )
           else
-            SnapLayoutsButton.maximize(
-              brightness: Theme.of(context).brightness,
-              onPressed: () async {
-                await windowManager.maximize();
-              },
+            _wrapSnapButton(
+              SnapLayoutsButton.maximize(
+                brightness: Theme.of(context).brightness,
+                onPressed: () async {
+                  await windowManager.maximize();
+                },
+              ),
             ),
           _WindowButton(
             icon: Icons.close,

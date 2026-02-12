@@ -2,8 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:pusher_reverb_flutter/pusher_reverb_flutter.dart';
-import 'package:http/http.dart' as http;
+import 'package:dio/dio.dart';
 import '../../domain/entities/game.dart';
+import '../../core/utils/dio_client.dart';
 
 /// Reverb configuration from the server
 class ReverbConfig {
@@ -39,14 +40,14 @@ class ReverbWebSocketService {
   late final StreamController<Game> _gameUpdateController;
   late final StreamController<String> _gameDeletionController;
   final String baseUrl;
-  final http.Client client;
+  final DioClient _dioClient;
   bool _isInitialized = false;
   bool _isConnecting = false;
   bool _manualDisconnect = false;
   Timer? _reconnectTimer;
   int _reconnectAttempts = 0;
 
-  ReverbWebSocketService({required this.baseUrl, http.Client? client}) : client = client ?? http.Client() {
+  ReverbWebSocketService({required this.baseUrl, Dio? dio}) : _dioClient = DioClient(baseUrl: baseUrl, dio: dio) {
     _gameUpdateController = StreamController<Game>.broadcast();
     _gameDeletionController = StreamController<String>.broadcast();
   }
@@ -60,13 +61,13 @@ class ReverbWebSocketService {
   /// Fetch Reverb configuration from the server
   Future<ReverbConfig?> _fetchReverbConfig() async {
     try {
-      final uri = Uri.parse('$baseUrl/api/server/reverb');
-      print('Fetching Reverb config from: $uri');
+      final uri = '/api/server/reverb';
+      print('Fetching Reverb config from: $baseUrl$uri');
 
-      final response = await client.get(uri, headers: {'Accept': 'application/json'});
+      final response = await _dioClient.get(uri, options: Options(headers: {'Accept': 'application/json'}));
 
       if (response.statusCode == 200) {
-        final data = json.decode(response.body) as Map<String, dynamic>;
+        final data = response.data as Map<String, dynamic>;
         print('Reverb config received: ${data['app_key']} at ${data['host']}:${data['port']}');
         return ReverbConfig.fromJson(data);
       } else {
@@ -276,7 +277,7 @@ class ReverbWebSocketService {
       installScript: json['install']?.toString(),
       uninstallScript: json['uninstall']?.toString(),
       playScript: json['play']?.toString(),
-      needKeys: json['needKeys'] as bool? ?? false,
+      needKeys: (json['needs_key'] as int?) == 1,
       executable: json['executable']?.toString(),
       executables: (json['executables'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
       status: json['status']?.toString(),
@@ -303,6 +304,6 @@ class ReverbWebSocketService {
     disconnect();
     _gameUpdateController.close();
     _gameDeletionController.close();
-    client.close();
+    _dioClient.dispose();
   }
 }

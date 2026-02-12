@@ -1,7 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:http/http.dart' as http;
+import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/utils/dio_client.dart';
 
 /// Service for handling authentication with the server
 class AuthService {
@@ -9,9 +10,9 @@ class AuthService {
   static const String _machineIdKey = 'machine_id';
   static const String _userKey = 'auth_user';
 
-  final http.Client client;
+  final DioClient _dioClient;
 
-  AuthService({http.Client? client}) : client = client ?? http.Client();
+  AuthService({Dio? dio}) : _dioClient = DioClient(baseUrl: '', dio: dio);
 
   /// Get the stored auth token
   Future<String?> getToken() async {
@@ -64,33 +65,29 @@ class AuthService {
       final deviceName = getDeviceName();
       final userName = getUserName();
 
-      final uri = Uri.parse('$baseUrl/api/auth/machine-login');
-      final response = await client.post(
+      final uri = '$baseUrl/api/auth/machine-login';
+      final data = json.encode({'machine_id': machineId, 'device_name': deviceName, 'name': userName});
+
+      final response = await _dioClient.postWithBaseUrl(
         uri,
-        headers: {'Content-Type': 'application/json'},
-        body: json.encode({
-          'machine_id': machineId,
-          'device_name': deviceName,
-          'name': userName,
-        }),
+        data: data,
+        options: Options(headers: {'Content-Type': 'application/json'}),
       );
 
       if (response.statusCode == 200 || response.statusCode == 201) {
-        final data = json.decode(response.body) as Map<String, dynamic>;
-        final token = data['token'] as String?;
+        final responseData = response.data as Map<String, dynamic>;
+        final token = responseData['token'] as String?;
 
         if (token != null) {
           await setToken(token);
           // Optionally store user data
           final prefs = await SharedPreferences.getInstance();
-          await prefs.setString(_userKey, json.encode(data['user']));
+          await prefs.setString(_userKey, json.encode(responseData['user']));
           return token;
         }
       }
 
-      print(
-        'Machine login failed: ${response.statusCode} ${response.reasonPhrase}',
-      );
+      print('Machine login failed: ${response.statusCode} ${response.statusMessage}');
       return null;
     } catch (e) {
       print('Error during machine login: $e');
@@ -109,6 +106,6 @@ class AuthService {
   }
 
   void dispose() {
-    client.close();
+    _dioClient.dispose();
   }
 }

@@ -39,6 +39,7 @@ class GameBloc extends Bloc<GameEvent, GameState> {
     }
 
     repository = newRepository;
+    launcherService?.updateRepository(newRepository);
     _attachWebSocketStreams(newRepository);
   }
 
@@ -307,6 +308,33 @@ class GameBloc extends Bloc<GameEvent, GameState> {
 
   Future<void> _onStopGame(StopGame event, Emitter<GameState> emit) async {
     try {
+      Game? game;
+      if (state is GameLoaded) {
+        final currentGames = (state as GameLoaded).games;
+        for (final g in currentGames) {
+          if (g.id == event.gameId || g.gameID == event.gameId) {
+            game = g;
+            break;
+          }
+        }
+      }
+
+      if (game == null) {
+        try {
+          game = await repository.getGameById(event.gameId, fetchFromApi: false);
+        } catch (_) {
+          game = null;
+        }
+      }
+
+      if (game == null) {
+        try {
+          game = await repository.getGameById(event.gameId, fetchFromApi: true);
+        } catch (_) {
+          game = null;
+        }
+      }
+
       // Stop the game using the session tracker if available
       if (launcherService?.sessionTracker != null) {
         await launcherService!.sessionTracker!.stopTrackingGame(event.gameId, killProcess: true);
@@ -314,6 +342,8 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       } else {
         print('Warning: No session tracker available, cannot stop game');
       }
+
+      // Stop script is executed by session tracker when the process ends.
     } catch (e, stackTrace) {
       print('Error stopping game: $e');
       await Sentry.captureException(

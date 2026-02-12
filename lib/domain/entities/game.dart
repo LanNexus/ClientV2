@@ -19,6 +19,7 @@ class Game {
   final String? installScript; // JS install script
   final String? uninstallScript; // JS uninstall script
   final String? playScript; // JS start script
+  final String? stopScript; // JS stop script
   final bool? needKeys;
   final String? executable; // Main binary
   final List<String>? executables; // For process monitoring
@@ -50,6 +51,7 @@ class Game {
     this.installScript,
     this.uninstallScript,
     this.playScript,
+    this.stopScript,
     this.needKeys,
     this.executable,
     this.executables,
@@ -80,6 +82,7 @@ class Game {
     String? installScript,
     String? uninstallScript,
     String? playScript,
+    String? stopScript,
     bool? needKeys,
     String? executable,
     List<String>? executables,
@@ -109,6 +112,7 @@ class Game {
       installScript: installScript ?? this.installScript,
       uninstallScript: uninstallScript ?? this.uninstallScript,
       playScript: playScript ?? this.playScript,
+      stopScript: stopScript ?? this.stopScript,
       needKeys: needKeys ?? this.needKeys,
       executable: executable ?? this.executable,
       executables: executables ?? this.executables,

@@ -33,3 +33,23 @@ async function updateRegistry(hive, key, nameVar, value) {
 
     return result;
 }
+
+async function deleteRegistry(hive, key, nameVar) {
+    var message = JSON.stringify({
+        hive: hive,
+        key: key,
+        nameVar: nameVar
+    });
+
+    var result = await sendMessage('deleteRegistry', message);
+
+    // Check if the result indicates an error
+    if (result && result.startsWith && result.startsWith('error:')) {
+        var parts = result.split(':');
+        var exitCode = parts[1];
+        var errorMessage = parts.slice(2).join(':');
+        throw new Error('Registry delete failed (Exit code ' + exitCode + '): ' + errorMessage);
+    }
+
+    return result;
+}

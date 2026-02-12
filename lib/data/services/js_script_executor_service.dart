@@ -1,12 +1,70 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_js/flutter_js.dart';
 import '../../core/utils/registry_utils.dart';
 import '../../core/utils/windows_elevation.dart';
 
 /// Callback function type for JS-to-Dart communication
 typedef DartCallback = Future<dynamic> Function(Map<String, dynamic> args);
+
+/// Embedded JavaScript helper functions
+const String _gameContextHelpers = '''
+// @ts-nocheck
+// Game Context Helper Functions
+// This file provides helper functions that can be called from game scripts
+
+// Helper function: run() - launches the game executable
+
+async function run(executable) {
+    const message = JSON.stringify({
+        executable: executable,
+        workingDir: installPath
+    });
+
+    return sendMessage('run', message);
+}
+
+async function updateRegistry(hive, key, nameVar, value) {
+    var message = JSON.stringify({
+        hive: hive,
+        key: key,
+        nameVar: nameVar,
+        value: value
+    });
+
+    var result = await sendMessage('updateRegistry', message);
+
+    // Check if the result indicates an error
+    if (result && result.startsWith && result.startsWith('error:')) {
+        var parts = result.split(':');
+        var exitCode = parts[1];
+        var errorMessage = parts.slice(2).join(':');
+        throw new Error('Registry update failed (Exit code ' + exitCode + '): ' + errorMessage);
+    }
+
+    return result;
+}
+
+async function deleteRegistry(hive, key, nameVar) {
+    var message = JSON.stringify({
+        hive: hive,
+        key: key,
+        nameVar: nameVar
+    });
+
+    var result = await sendMessage('deleteRegistry', message);
+
+    // Check if the result indicates an error
+    if (result && result.startsWith && result.startsWith('error:')) {
+        var parts = result.split(':');
+        var exitCode = parts[1];
+        var errorMessage = parts.slice(2).join(':');
+        throw new Error('Registry delete failed (Exit code ' + exitCode + '): ' + errorMessage);
+    }
+
+    return result;
+}
+''';
 
 /// Service for executing JavaScript scripts and translating them to Dart commands
 class JsScriptExecutorService {
@@ -128,6 +186,56 @@ class JsScriptExecutorService {
         return 'error:0:$e';
       }
     });
+
+    _runtime.onMessage('deleteRegistry', (dynamic message) async {
+      try {
+        // Parse JSON string to Map if it's a String
+        Map<String, dynamic> args;
+        if (message is String) {
+          args = _parseJsonMessage(message);
+        } else if (message is Map) {
+          args = Map<String, dynamic>.from(message);
+        } else {
+          throw Exception('Unexpected message type: ${message.runtimeType}');
+        }
+
+        print('Received deleteRegistry message: $args');
+
+        final hive = args['hive'] as String?;
+        final key = args['key'] as String?;
+        final nameVar = args['nameVar'] as String?;
+        final subkey = args['subkey'] as String?;
+
+        if (hive == null || key == null || nameVar == null) {
+          throw Exception('Missing required parameters (hive, key, or nameVar)');
+        }
+
+        // Build the full registry path
+        final fullKey = subkey != null && subkey.isNotEmpty ? '$key\\$subkey' : key;
+
+        if (requiresAdminForHive(hive)) {
+          // Execute the registry delete with admin elevation
+          final result = await elevateAndExecuteCommand('deleteRegistry', args);
+
+          if (!result.success) {
+            final errorDesc = result.getErrorDescription();
+            print('Failed to delete registry: $errorDesc (Exit code: ${result.exitCode})');
+            return 'error:${result.exitCode}:$errorDesc';
+          }
+
+          print('Registry delete command executed successfully');
+          return 'success';
+        }
+
+        // Non-admin path: delete in-process
+        await deleteWindowsRegistryValue(hive, fullKey, nameVar);
+        print('Registry value deleted successfully');
+        return 'success';
+      } catch (e) {
+        print('Error handling message deleteRegistry: $e');
+        return 'error:0:$e';
+      }
+    });
   }
 
   /// Register a Dart callback that can be called from JS
@@ -233,8 +341,8 @@ class JsScriptExecutorService {
     // Build gameContext object
     final contextEntries = context.entries.map((e) => 'const ${e.key} = "${jsEscape(e.value)}"').join(';\n');
 
-    // Load helper functions from JS file
-    final helperFunctions = await rootBundle.loadString('assets/scripts/game_context_helpers.js');
+    // Use embedded helper functions instead of loading from assets
+    final helperFunctions = _gameContextHelpers;
 
     return '''
       $contextEntries

@@ -16,7 +16,7 @@ class ServerProvider {
     protocol: 'https',
     port: 443,
     serverName: 'LAN Nexus Cloud',
-    version: '1.0',
+    version: '2.0',
     lastSeen: DateTime.now(),
     ipAddress: 'lannexus.cloud',
     isLan: false,
