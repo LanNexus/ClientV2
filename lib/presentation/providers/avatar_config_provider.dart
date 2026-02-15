@@ -59,7 +59,7 @@ class AvatarConfigProvider extends ChangeNotifier {
   AvataaarsEyes get eyes => _eyes;
 
   // Create Avataaars object from current configuration
-  Avataaars createAvatar({int? size, int? radius, Color? backgroundColor}) {
+  Avataaars generateAvatarWithFeatures({int? size, int? radius, Color? backgroundColor}) {
     return Avataaars(
       seed: '',
       size: size ?? 200,
@@ -77,6 +77,10 @@ class AvatarConfigProvider extends ChangeNotifier {
       backgroundColor: backgroundColor,
       eyes: _eyes,
     );
+  }
+
+  Avataaars generateAvatar({int? size, int? radius, Color? backgroundColor, seed = ''}) {
+    return Avataaars(seed: seed, size: size ?? 200, radius: radius ?? 0, backgroundColor: backgroundColor);
   }
 
   // Update methods

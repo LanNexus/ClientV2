@@ -551,7 +551,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final screenHeight = MediaQuery.of(context).size.height;
-    final expandedHeight = screenHeight * 0.5;
+    final expandedHeight = 350.0;
     final kToolbarHeight = 56.0;
 
     return BlocListener<GameBloc, GameState>(
@@ -630,7 +630,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
       slivers: [
         // Parallax Hero Image
         SliverAppBar(
-          expandedHeight: screenHeight * 0.5,
+          expandedHeight: 350,
           pinned: true,
           stretch: true,
           backgroundColor: colorScheme.surface,
@@ -748,7 +748,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                 Positioned(
                   left: 0,
                   right: 0,
-                  bottom: 0,
+                  bottom: -1,
                   height: 50,
                   child: Container(
                     decoration: BoxDecoration(

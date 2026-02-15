@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import '../providers/install_directories_provider.dart';
 import '../../data/services/app_settings_service.dart';
 import '../../core/utils/app_restart.dart';
@@ -20,6 +21,7 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  static const int _developerToolsUnlockTapCount = 7;
   late InstallDirectoriesProvider _provider;
   final AppSettingsService _settingsService = AppSettingsService();
   bool _closeToTray = true;
@@ -27,6 +29,8 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _showInstalledOnly = false;
   bool _sentryErrorReporting = true;
   bool _isLoadingSettings = true;
+  int _aboutVersionTapCount = 0;
+  bool _developerToolsUnlocked = false;
   SettingsSection _selectedSection = SettingsSection.general;
 
   @override
@@ -146,6 +150,45 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
     );
+  }
+
+  void _handleAboutVersionTap() {
+    if (_developerToolsUnlocked) {
+      return;
+    }
+
+    final messenger = ScaffoldMessenger.of(context);
+
+    final nextTapCount = _aboutVersionTapCount + 1;
+    final tapsRemaining = _developerToolsUnlockTapCount - nextTapCount;
+
+    if (tapsRemaining <= 0) {
+      setState(() {
+        _developerToolsUnlocked = true;
+        _aboutVersionTapCount = 0;
+      });
+
+      messenger
+        ..removeCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('Developer tools unlocked')));
+      return;
+    }
+
+    setState(() {
+      _aboutVersionTapCount = nextTapCount;
+    });
+
+    if (tapsRemaining <= 3) {
+      final tapLabel = tapsRemaining == 1 ? 'tap' : 'taps';
+      messenger
+        ..removeCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('$tapsRemaining more $tapLabel to unlock developer tools'),
+            duration: const Duration(milliseconds: 1200),
+          ),
+        );
+    }
   }
 
   @override
@@ -436,6 +479,41 @@ class _SettingsPageState extends State<SettingsPage> {
                   contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                 ),
         ),
+        if (_developerToolsUnlocked) ...[
+          const SizedBox(height: 32),
+
+          // Developer Tools Section
+          Row(
+            children: [
+              Icon(Icons.developer_mode, size: 28, color: colorScheme.secondary),
+              const SizedBox(width: 16),
+              Text('Developer Tools', style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // SIP UA Test Page
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+            child: ListTile(
+              leading: Icon(Icons.phone_in_talk, color: colorScheme.primary),
+              title: const Text('SIP UA Test'),
+              subtitle: Text(
+                'Test SIP (Session Initiation Protocol) User Agent functionality',
+                style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+              ),
+              trailing: FilledButton.icon(
+                onPressed: () {
+                  context.go('/sip-test');
+                },
+                icon: const Icon(Icons.arrow_forward),
+                label: const Text('Open'),
+              ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -505,9 +583,15 @@ class _SettingsPageState extends State<SettingsPage> {
             children: [
               Center(child: Image.asset('assets/logo.png', width: 200, height: 100)),
               Center(
-                child: Text(
-                  'Version 1.0.0',
-                  style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+                child: GestureDetector(
+                  onTap: _handleAboutVersionTap,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    child: Text(
+                      'Version 1.0.0',
+                      style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: 24),

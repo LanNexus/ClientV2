@@ -5,6 +5,7 @@
 list(APPEND FLUTTER_PLUGIN_LIST
   desktop_updater
   flutter_js
+  flutter_webrtc
   gtk
   screen_retriever_linux
   sentry_flutter

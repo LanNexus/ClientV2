@@ -1,0 +1,817 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:sip_ua/sip_ua.dart';
+
+import 'sip_shared_helper_service.dart';
+
+class SipRegisterConfig {
+  const SipRegisterConfig({
+    required this.displayName,
+    required this.username,
+    required this.authUser,
+    required this.password,
+    required this.server,
+    required this.sipDomain,
+    required this.port,
+    required this.useSecureWebSocket,
+  });
+
+  final String displayName;
+  final String username;
+  final String authUser;
+  final String password;
+  final String server;
+  final String sipDomain;
+  final String port;
+  final bool useSecureWebSocket;
+}
+
+class SipBackendService extends ChangeNotifier with WidgetsBindingObserver implements SipUaHelperListener {
+  SipBackendService._();
+
+  static final SipBackendService instance = SipBackendService._();
+
+  static const int _incomingCallNotificationId = 7001;
+  static const String _notificationActionAnswer = 'sip_answer';
+  static const String _notificationActionReject = 'sip_reject';
+  static const String _darwinIncomingCallCategory = 'incoming_call_actions';
+
+  final SIPUAHelper _helper = SipSharedHelperService.instance.helper;
+  final FlutterLocalNotificationsPlugin _notifications = FlutterLocalNotificationsPlugin();
+  final StreamController<String> _incomingCallAlertController = StreamController<String>.broadcast();
+
+  RegistrationState _registrationState = RegistrationState(state: RegistrationStateEnum.NONE);
+  String? _statusMessage;
+  final Map<String, Call> _callsById = <String, Call>{};
+  final List<String> _callStack = <String>[];
+  String? _activeCallId;
+  String? _incomingCallId;
+  String? _pendingHoldCallId;
+  bool _isCalling = false;
+  bool _isMuted = false;
+  bool _isCallUiMinimized = false;
+  bool _notificationsReady = false;
+  bool _isAppForeground = true;
+  String? _lastIncomingAlertCallId;
+  final Set<String> _activeIncomingAlertCallIds = <String>{};
+  final Set<String> _closedIncomingAlertCallIds = <String>{};
+  final Set<String> _suppressedIncomingAlertCallIds = <String>{};
+  bool _initialized = false;
+
+  RegistrationState get registrationState => _registrationState;
+  String? get statusMessage => _statusMessage;
+  bool get isCalling => _isCalling;
+  bool get isMuted => _isMuted;
+  bool get isCallUiMinimized => _isCallUiMinimized;
+  String? get activeClientData => resolveClientData(activeCall);
+  String? get incomingClientData => resolveClientData(incomingCall);
+  String? get currentClientData => activeClientData ?? incomingClientData;
+  Map<String, dynamic>? get activeClientDataMap => resolveClientDataMap(activeCall);
+  Map<String, dynamic>? get incomingClientDataMap => resolveClientDataMap(incomingCall);
+  Map<String, dynamic>? get currentClientDataMap => activeClientDataMap ?? incomingClientDataMap;
+  String? get activeCallId => _activeCallId;
+  String? get incomingCallId => _incomingCallId;
+  Call? get activeCall => _activeCallId == null ? null : _callsById[_activeCallId!];
+  Call? get incomingCall => _incomingCallId == null ? null : _callsById[_incomingCallId!];
+  int get trackedCallsCount => _callsById.length;
+  int get callStackDepth => _callStack.length;
+  Map<String, Call> get callsById => Map<String, Call>.unmodifiable(_callsById);
+  List<String> get callStack => List<String>.unmodifiable(_callStack);
+  SIPUAHelper get helper => _helper;
+  Stream<String> get incomingCallAlerts => _incomingCallAlertController.stream;
+
+  Future<void> initialize() async {
+    if (_initialized) return;
+    _initialized = true;
+    WidgetsBinding.instance.addObserver(this);
+    _helper.addSipUaHelperListener(this);
+    _syncRegistrationFromHelper();
+    await _initializeNotifications();
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _helper.removeSipUaHelperListener(this);
+    WidgetsBinding.instance.removeObserver(this);
+    _incomingCallAlertController.close();
+    super.dispose();
+  }
+
+  String? _safeCallId(Call call) => call.id;
+
+  bool _isEndedState(CallStateEnum state) {
+    return state == CallStateEnum.ENDED || state == CallStateEnum.FAILED;
+  }
+
+  bool _canHoldCall(Call call) {
+    return call.state == CallStateEnum.ACCEPTED ||
+        call.state == CallStateEnum.CONFIRMED ||
+        call.state == CallStateEnum.UNHOLD ||
+        call.state == CallStateEnum.STREAM;
+  }
+
+  void _pushCallToStack(String? callId) {
+    if (callId == null) return;
+    _callStack.removeWhere((id) => id == callId);
+    _callStack.add(callId);
+  }
+
+  void _removeCallFromStack(String callId) {
+    _callStack.removeWhere((id) => id == callId);
+  }
+
+  Call? _selectFallbackCall() {
+    while (_callStack.isNotEmpty) {
+      final fallbackId = _callStack.removeLast();
+      final fallbackCall = _callsById[fallbackId];
+      if (fallbackCall == null) {
+        continue;
+      }
+      if (_isEndedState(fallbackCall.state)) {
+        continue;
+      }
+      return fallbackCall;
+    }
+
+    for (final call in _callsById.values) {
+      if (call.state == CallStateEnum.ACCEPTED ||
+          call.state == CallStateEnum.CONFIRMED ||
+          call.state == CallStateEnum.UNHOLD ||
+          call.state == CallStateEnum.HOLD ||
+          call.state == CallStateEnum.PROGRESS ||
+          call.state == CallStateEnum.CALL_INITIATION) {
+        return call;
+      }
+    }
+    return null;
+  }
+
+  void _syncCallingFlag() {
+    _isCalling = _callsById.isNotEmpty || incomingCall != null;
+  }
+
+  void _syncRegistrationFromHelper() {
+    final snapshot = _helper.registerState;
+    final snapshotState = snapshot.state ?? RegistrationStateEnum.NONE;
+    _registrationState = RegistrationState(state: snapshotState, cause: snapshot.cause);
+    if (_registrationState.state == RegistrationStateEnum.REGISTERED) {
+      _statusMessage = 'Registered successfully';
+    }
+  }
+
+  String resolveCallerName(Call? call, {String fallback = 'Unknown Caller'}) {
+    if (call == null) {
+      return fallback;
+    }
+
+    final displayName = (call.remote_display_name ?? '').trim();
+    if (displayName.isNotEmpty && displayName.toLowerCase() != 'unknown') {
+      return displayName;
+    }
+
+    final remoteIdentity = (call.remote_identity ?? '').trim();
+    if (remoteIdentity.isNotEmpty && remoteIdentity.toLowerCase() != 'anonymous') {
+      return remoteIdentity;
+    }
+
+    final callId = (call.id ?? '').trim();
+    if (callId.isNotEmpty) {
+      return 'Call $callId';
+    }
+
+    return fallback;
+  }
+
+  String? resolveClientData(Call? call) {
+    if (call == null) {
+      return null;
+    }
+
+    final request = call.session.request;
+    final headerCandidates = <String>['X-Client-Data-B64', 'X-CLIENT_DATA_B64', 'Client-Data-B64', 'CLIENT_DATA_B64'];
+
+    for (final headerName in headerCandidates) {
+      try {
+        if (request != null && request.hasHeader(headerName)) {
+          final headerValue = request.getHeader(headerName)?.toString().trim();
+          if (headerValue != null && headerValue.isNotEmpty) {
+            try {
+              final decoded = utf8.decode(base64.decode(_normalizeBase64(headerValue)));
+              return decoded;
+            } catch (_) {
+              // Invalid base64 or UTF-8, continue to next header
+            }
+          }
+        }
+      } catch (_) {
+        // Ignore dynamic request parsing errors and continue fallback checks.
+      }
+    }
+
+    return null;
+  }
+
+  Map<String, dynamic>? resolveClientDataMap(Call? call) {
+    final clientData = resolveClientData(call);
+    if (clientData == null || clientData.isEmpty) {
+      return null;
+    }
+
+    try {
+      final decoded = jsonDecode(clientData);
+      if (decoded is Map<String, dynamic>) {
+        return decoded;
+      }
+      if (decoded is Map) {
+        return decoded.map((key, value) => MapEntry(key.toString(), value));
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _normalizeBase64(String value) {
+    final unquoted = value.replaceAll('"', '').replaceAll("'", '').trim();
+    final compact = unquoted.replaceAll(RegExp(r'\s+'), '');
+    final standardAlphabet = compact.replaceAll('-', '+').replaceAll('_', '/');
+    final remainder = standardAlphabet.length % 4;
+    if (remainder == 0) {
+      return standardAlphabet;
+    }
+    final paddingNeeded = 4 - remainder;
+    return '$standardAlphabet${'=' * paddingNeeded}';
+  }
+
+  String _incomingCallBody(Call call) {
+    final callerName = resolveCallerName(call, fallback: 'Unknown caller');
+    return 'Incoming call from $callerName';
+  }
+
+  Future<void> _initializeNotifications() async {
+    final darwinSettings = DarwinInitializationSettings(
+      requestAlertPermission: true,
+      requestBadgePermission: false,
+      requestSoundPermission: true,
+      notificationCategories: <DarwinNotificationCategory>[
+        DarwinNotificationCategory(
+          _darwinIncomingCallCategory,
+          actions: <DarwinNotificationAction>[
+            DarwinNotificationAction.plain(
+              _notificationActionAnswer,
+              'Answer',
+              options: <DarwinNotificationActionOption>{DarwinNotificationActionOption.foreground},
+            ),
+            DarwinNotificationAction.plain(
+              _notificationActionReject,
+              'Reject',
+              options: <DarwinNotificationActionOption>{
+                DarwinNotificationActionOption.destructive,
+                DarwinNotificationActionOption.foreground,
+              },
+            ),
+          ],
+        ),
+      ],
+    );
+
+    const linuxSettings = LinuxInitializationSettings(defaultActionName: 'Open LAN Nexus');
+
+    const windowsSettings = WindowsInitializationSettings(
+      appName: 'LAN Nexus',
+      appUserModelId: 'online.lan_nexus.desktop',
+      guid: 'cd76db95-209e-4f8c-9f98-bfd44fe7a679',
+    );
+
+    final initializationSettings = InitializationSettings(
+      macOS: darwinSettings,
+      iOS: darwinSettings,
+      linux: linuxSettings,
+      windows: windowsSettings,
+    );
+
+    await _notifications.initialize(initializationSettings, onDidReceiveNotificationResponse: _onNotificationResponse);
+    _notificationsReady = true;
+  }
+
+  Future<void> _onNotificationResponse(NotificationResponse response) async {
+    final actionCandidates = <String?>[
+      response.actionId,
+      response.data['actionId']?.toString(),
+      response.data['action']?.toString(),
+      response.data['arguments']?.toString(),
+    ].whereType<String>();
+
+    String? normalizedAction;
+    for (final candidate in actionCandidates) {
+      final value = candidate.trim().toLowerCase();
+      if (value.startsWith(_notificationActionAnswer) || value.startsWith(_notificationActionReject)) {
+        normalizedAction = value;
+        break;
+      }
+    }
+
+    String? extractCallIdFromAction() {
+      for (final rawValue in actionCandidates) {
+        final value = rawValue.trim();
+        final lower = value.toLowerCase();
+        if (lower.startsWith('$_notificationActionAnswer:') || lower.startsWith('$_notificationActionReject:')) {
+          final separatorIndex = value.indexOf(':');
+          if (separatorIndex > -1 && separatorIndex < value.length - 1) {
+            final actionCallId = value.substring(separatorIndex + 1).trim();
+            if (actionCallId.isNotEmpty) {
+              return actionCallId;
+            }
+          }
+        }
+      }
+      return null;
+    }
+
+    bool isKnownCallId(String callId) {
+      return _callsById.containsKey(callId) || _helper.findCall(callId) != null;
+    }
+
+    final payloadCallId = response.data['callId']?.toString() ?? response.payload;
+    final actionCallId = extractCallIdFromAction();
+    final resolvedCallIdCandidates = [actionCallId, payloadCallId].whereType<String>().map((value) => value.trim());
+    String? resolvedCallId;
+    for (final candidate in resolvedCallIdCandidates) {
+      if (candidate.isEmpty) {
+        continue;
+      }
+      if (isKnownCallId(candidate)) {
+        resolvedCallId = candidate;
+        break;
+      }
+    }
+
+    final shouldAnswer = normalizedAction?.startsWith(_notificationActionAnswer) ?? false;
+    final shouldReject = normalizedAction?.startsWith(_notificationActionReject) ?? false;
+
+    if (shouldAnswer) {
+      if (resolvedCallId != null) {
+        await answerCallById(resolvedCallId);
+        return;
+      }
+      await answerIncomingCall();
+      return;
+    }
+
+    if (shouldReject) {
+      if (resolvedCallId != null) {
+        await rejectCallById(resolvedCallId);
+        return;
+      }
+      await rejectIncomingCall();
+      return;
+    }
+
+    debugPrint(
+      'Ignoring notification callback without explicit SIP action. '
+      'actionId=${response.actionId}, payload=${response.payload}, data=${response.data}',
+    );
+  }
+
+  Future<void> _showIncomingNotification(String callId) async {
+    if (!_notificationsReady) return;
+    if (!_activeIncomingAlertCallIds.contains(callId)) return;
+    if (_incomingCallId != callId) return;
+
+    final call = _callsById[callId] ?? _helper.findCall(callId);
+    if (call == null) return;
+    if (_isEndedState(call.state)) return;
+
+    final details = NotificationDetails(
+      windows: WindowsNotificationDetails(
+        scenario: WindowsNotificationScenario.incomingCall,
+        actions: <WindowsAction>[
+          WindowsAction(content: 'Answer', arguments: '$_notificationActionAnswer:$callId'),
+          WindowsAction(content: 'Reject', arguments: '$_notificationActionReject:$callId'),
+        ],
+      ),
+      linux: LinuxNotificationDetails(
+        defaultActionName: 'Open LAN Nexus',
+        actions: <LinuxNotificationAction>[
+          LinuxNotificationAction(key: _notificationActionAnswer, label: 'Answer'),
+          LinuxNotificationAction(key: _notificationActionReject, label: 'Reject'),
+        ],
+      ),
+      macOS: const DarwinNotificationDetails(
+        categoryIdentifier: _darwinIncomingCallCategory,
+        presentAlert: true,
+        presentBanner: true,
+        presentList: true,
+        presentSound: true,
+      ),
+      iOS: const DarwinNotificationDetails(categoryIdentifier: _darwinIncomingCallCategory),
+    );
+
+    await _notifications.show(
+      _incomingCallNotificationId,
+      'Incoming Call',
+      _incomingCallBody(call),
+      details,
+      payload: callId,
+    );
+  }
+
+  Future<void> _clearIncomingNotification() async {
+    if (!_notificationsReady) return;
+    await _notifications.cancel(_incomingCallNotificationId);
+    if (Platform.isWindows) {
+      await _notifications.cancelAll();
+    }
+  }
+
+  void _handleIncomingCallAlerts(Call call) {
+    final callId = _safeCallId(call);
+    if (callId != null && _closedIncomingAlertCallIds.contains(callId)) {
+      return;
+    }
+    if (callId != null && _suppressedIncomingAlertCallIds.contains(callId)) {
+      return;
+    }
+    if (callId != null && callId == _lastIncomingAlertCallId) {
+      return;
+    }
+
+    _lastIncomingAlertCallId = callId;
+    if (callId != null) {
+      _activeIncomingAlertCallIds.add(callId);
+      _incomingCallAlertController.add(callId);
+      if (!_isAppForeground) {
+        unawaited(_showIncomingNotification(callId));
+      }
+    }
+  }
+
+  Future<void> register(SipRegisterConfig config) async {
+    final username = config.username.trim();
+    final server = config.server.trim();
+    final sipDomain = config.sipDomain.trim().isNotEmpty ? config.sipDomain.trim() : server;
+    final authUser = config.authUser.trim().isNotEmpty ? config.authUser.trim() : username;
+
+    if (username.isEmpty || server.isEmpty) {
+      _statusMessage = 'Error: Username and Server are required';
+      notifyListeners();
+      return;
+    }
+
+    final uaSettings = UaSettings();
+    uaSettings.transportType = TransportType.WS;
+
+    final protocol = config.useSecureWebSocket ? 'wss' : 'ws';
+    uaSettings.webSocketUrl = '$protocol://$server:${config.port}/ws';
+    uaSettings.webSocketSettings.extraHeaders = {};
+    uaSettings.webSocketSettings.allowBadCertificate = true;
+    uaSettings.webSocketSettings.userAgent = 'LAN Nexus SIP Client';
+
+    uaSettings.uri = 'sip:$username@$sipDomain';
+    uaSettings.authorizationUser = authUser;
+    uaSettings.password = config.password.isNotEmpty ? config.password : null;
+    uaSettings.realm = sipDomain;
+    uaSettings.registrarServer = 'sip:$sipDomain';
+    uaSettings.displayName = config.displayName.isNotEmpty ? config.displayName : username;
+    uaSettings.userAgent = 'LAN Nexus SIP Client';
+    uaSettings.dtmfMode = DtmfMode.RFC2833;
+    uaSettings.register = true;
+    uaSettings.iceServers = [
+      {'urls': 'stun:stun.l.google.com:19302'},
+    ];
+
+    try {
+      await _helper.start(uaSettings);
+      _statusMessage = 'Registering...';
+    } catch (e, stackTrace) {
+      _statusMessage = 'Registration error: $e';
+      debugPrint('Registration error: $e\nStack trace: $stackTrace');
+    }
+    notifyListeners();
+  }
+
+  Future<void> unregister() async {
+    try {
+      _helper.stop();
+      await _clearIncomingNotification();
+      _statusMessage = 'Unregistering...';
+    } catch (e) {
+      _statusMessage = 'Unregister error: $e';
+    }
+    notifyListeners();
+  }
+
+  Future<void> makeCall(String destination) async {
+    final target = destination.trim();
+    if (target.isEmpty) {
+      _statusMessage = 'Error: Please enter a destination';
+      notifyListeners();
+      return;
+    }
+
+    _isCalling = true;
+    _statusMessage = 'Calling $target...';
+    notifyListeners();
+
+    try {
+      await _helper.call(target);
+    } catch (e, stackTrace) {
+      _statusMessage = 'Call error: $e';
+      _isCalling = false;
+      debugPrint('Call error: $e\nStack trace: $stackTrace');
+      notifyListeners();
+    }
+  }
+
+  Future<void> hangUp() async {
+    final callToEnd = activeCall ?? incomingCall;
+    if (callToEnd == null) return;
+    callToEnd.hangup();
+    await _clearIncomingNotification();
+    _statusMessage = 'Ending call...';
+    _isMuted = false;
+    _isCallUiMinimized = false;
+    notifyListeners();
+  }
+
+  void minimizeCallUi() {
+    if (_isCallUiMinimized) return;
+    _isCallUiMinimized = true;
+    notifyListeners();
+  }
+
+  void expandCallUi() {
+    if (!_isCallUiMinimized) return;
+    _isCallUiMinimized = false;
+    notifyListeners();
+  }
+
+  Future<void> setMuted(bool muted) async {
+    final call = activeCall;
+    if (call == null) return;
+
+    try {
+      if (muted) {
+        call.mute(true, false);
+      } else {
+        call.unmute(true, false);
+      }
+      _isMuted = muted;
+      _statusMessage = muted ? 'Microphone muted' : 'Microphone unmuted';
+    } catch (e) {
+      _statusMessage = muted ? 'Mute error: $e' : 'Unmute error: $e';
+    }
+    notifyListeners();
+  }
+
+  Future<void> toggleMute() async {
+    await setMuted(!_isMuted);
+  }
+
+  Future<void> answerIncomingCall() async {
+    final callToAnswer = incomingCall;
+    if (callToAnswer == null) {
+      _statusMessage = 'No incoming call to answer';
+      notifyListeners();
+      return;
+    }
+    await answerCallById(callToAnswer.id ?? '');
+  }
+
+  Future<void> rejectIncomingCall() async {
+    final callToReject = incomingCall;
+    if (callToReject == null) {
+      _statusMessage = 'No incoming call to reject';
+      notifyListeners();
+      return;
+    }
+    await rejectCallById(callToReject.id ?? '');
+  }
+
+  Future<void> answerCallById(String callId) async {
+    if (callId.isEmpty) return;
+    final call = _callsById[callId] ?? _helper.findCall(callId);
+    if (call == null) return;
+
+    final previousActiveId = _activeCallId;
+    _activeIncomingAlertCallIds.remove(callId);
+    _suppressedIncomingAlertCallIds.add(callId);
+    _lastIncomingAlertCallId = callId;
+
+    try {
+      call.answer(_helper.buildCallOptions());
+      await _clearIncomingNotification();
+      _pendingHoldCallId = previousActiveId;
+      _syncCallingFlag();
+      _isCallUiMinimized = false;
+      _statusMessage = 'Call answered';
+    } catch (e, stackTrace) {
+      _statusMessage = 'Answer error: $e';
+      debugPrint('Answer error: $e\nStack trace: $stackTrace');
+    }
+    notifyListeners();
+  }
+
+  Future<void> rejectCallById(String callId) async {
+    if (callId.isEmpty) return;
+    final call = _callsById[callId] ?? _helper.findCall(callId);
+    if (call == null) return;
+
+    _closedIncomingAlertCallIds.add(callId);
+    _activeIncomingAlertCallIds.remove(callId);
+    _suppressedIncomingAlertCallIds.add(callId);
+    _lastIncomingAlertCallId = callId;
+
+    try {
+      call.hangup();
+      await _clearIncomingNotification();
+      _isCallUiMinimized = false;
+      _statusMessage = 'Rejecting incoming call...';
+    } catch (e, stackTrace) {
+      _statusMessage = 'Reject error: $e';
+      debugPrint('Reject error: $e\nStack trace: $stackTrace');
+    }
+    notifyListeners();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isAppForeground = state == AppLifecycleState.resumed;
+    if (_isAppForeground) {
+      _syncRegistrationFromHelper();
+      notifyListeners();
+    }
+  }
+
+  @override
+  void callStateChanged(Call call, CallState state) {
+    bool shouldAlertIncoming = false;
+    bool shouldClearIncomingAlerts = false;
+
+    final callId = _safeCallId(call);
+    final isIncomingCall = call.direction != Direction.outgoing;
+    if (callId != null) {
+      _callsById[callId] = call;
+    }
+
+    _statusMessage = 'Call state: ${state.state.toString()}';
+
+    switch (state.state) {
+      case CallStateEnum.CALL_INITIATION:
+        if (callId != null) {
+          _closedIncomingAlertCallIds.remove(callId);
+          if (isIncomingCall) {
+            _incomingCallId = callId;
+            _statusMessage = 'Incoming call';
+            shouldAlertIncoming = true;
+          } else if (_activeCallId == null) {
+            _activeCallId = callId;
+          } else if (callId != _activeCallId) {
+            _incomingCallId = callId;
+            _statusMessage = 'Incoming call waiting';
+            shouldAlertIncoming = true;
+          }
+        }
+        break;
+      case CallStateEnum.PROGRESS:
+      case CallStateEnum.CONNECTING:
+        if (callId != null) {
+          if (isIncomingCall) {
+            if (_closedIncomingAlertCallIds.contains(callId)) {
+              break;
+            }
+            _incomingCallId = callId;
+            _statusMessage = 'Incoming call';
+            shouldAlertIncoming = true;
+          } else if (_activeCallId == null) {
+            _activeCallId = callId;
+          }
+        }
+        break;
+      case CallStateEnum.ACCEPTED:
+      case CallStateEnum.CONFIRMED:
+      case CallStateEnum.UNHOLD:
+        if (callId != null) {
+          final previousToHoldId = _pendingHoldCallId;
+          if (previousToHoldId != null && previousToHoldId != callId) {
+            final previousActive = _callsById[previousToHoldId];
+            if (previousActive != null && _canHoldCall(previousActive)) {
+              _pushCallToStack(previousToHoldId);
+              previousActive.hold();
+            }
+          }
+          _activeCallId = callId;
+          if (_incomingCallId == callId) {
+            _incomingCallId = null;
+            _activeIncomingAlertCallIds.remove(callId);
+            shouldClearIncomingAlerts = true;
+          }
+          if (_pendingHoldCallId == previousToHoldId) {
+            _pendingHoldCallId = null;
+          }
+        }
+        _statusMessage = 'Call connected';
+        break;
+      case CallStateEnum.HOLD:
+        if (_activeCallId == callId) {
+          final fallback = _selectFallbackCall();
+          _activeCallId = fallback?.id;
+        }
+        break;
+      case CallStateEnum.FAILED:
+      case CallStateEnum.ENDED:
+        _isMuted = false;
+        _isCallUiMinimized = false;
+        shouldClearIncomingAlerts = true;
+        if (callId != null) {
+          _closedIncomingAlertCallIds.add(callId);
+          final wasAlertedCall = callId == _lastIncomingAlertCallId || _suppressedIncomingAlertCallIds.contains(callId);
+          _activeIncomingAlertCallIds.remove(callId);
+          _suppressedIncomingAlertCallIds.remove(callId);
+          _callsById.remove(callId);
+          _removeCallFromStack(callId);
+          if (_pendingHoldCallId == callId) {
+            _pendingHoldCallId = null;
+          }
+          if (_incomingCallId == callId) {
+            _incomingCallId = null;
+            shouldClearIncomingAlerts = true;
+          }
+          if (wasAlertedCall) {
+            shouldClearIncomingAlerts = true;
+          }
+          if (_activeCallId == callId) {
+            final fallback = _selectFallbackCall();
+            _activeCallId = fallback?.id;
+            if (fallback != null && fallback.state == CallStateEnum.HOLD) {
+              fallback.unhold();
+            }
+          }
+        }
+        _statusMessage = _activeCallId != null ? 'Switched to active call' : 'Call ended';
+        break;
+      default:
+        break;
+    }
+
+    _syncCallingFlag();
+
+    if (shouldAlertIncoming) {
+      _handleIncomingCallAlerts(call);
+    }
+
+    if (shouldClearIncomingAlerts) {
+      unawaited(_clearIncomingNotification());
+    }
+
+    notifyListeners();
+  }
+
+  @override
+  void onNewMessage(SIPMessageRequest msg) {
+    _statusMessage = 'New message received';
+    notifyListeners();
+  }
+
+  @override
+  void onNewNotify(Notify notify) {
+    _statusMessage = 'Notification received';
+    notifyListeners();
+  }
+
+  @override
+  void onNewReinvite(ReInvite event) {
+    _statusMessage = 'RE-INVITE received';
+    notifyListeners();
+  }
+
+  @override
+  void registrationStateChanged(RegistrationState state) {
+    _registrationState = state;
+    switch (state.state) {
+      case RegistrationStateEnum.REGISTERED:
+        _statusMessage = 'Registered successfully';
+        break;
+      case RegistrationStateEnum.UNREGISTERED:
+        _statusMessage = 'Unregistered';
+        break;
+      case RegistrationStateEnum.REGISTRATION_FAILED:
+        _statusMessage = 'Registration failed: ${state.cause}';
+        break;
+      default:
+        _statusMessage = 'Registration state: ${state.state}';
+    }
+    notifyListeners();
+  }
+
+  @override
+  void transportStateChanged(TransportState state) {
+    _statusMessage = 'Transport: ${state.state}';
+    notifyListeners();
+  }
+}

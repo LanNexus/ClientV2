@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:sip_ua/sip_ua.dart';
 import '../widgets/custom_title_bar.dart';
 import '../../domain/entities/game.dart';
 import '../providers/server_provider.dart';
@@ -12,6 +15,7 @@ import '../../data/datasources/game_datasource.dart';
 import '../../data/repositories/game_repository_impl.dart';
 import '../../data/services/game_storage_service.dart';
 import '../../data/services/image_cache_service.dart';
+import '../../data/services/sip_backend_service.dart';
 
 import '../../data/services/dicebear_avatar_service.dart';
 
@@ -26,20 +30,36 @@ class ShellLayout extends StatefulWidget {
   State<ShellLayout> createState() => _ShellLayoutState();
 }
 
-class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStateMixin {
+class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   bool drawerOpen = false;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   late AnimationController _animationController;
   String _previousLocation = '';
+  final SipBackendService _sipBackend = SipBackendService.instance;
+  StreamSubscription<String>? _incomingCallAlertSubscription;
+  bool _isAppForeground = true;
+  bool _incomingSnackVisible = false;
+  String? _incomingSnackCallId;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_sipBackend.initialize());
+    _sipBackend.addListener(_onSipBackendChanged);
+    _incomingCallAlertSubscription = _sipBackend.incomingCallAlerts.listen((callId) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _showIncomingCallSnackCard(callId);
+      });
+    });
     _animationController = AnimationController(vsync: this, duration: const Duration(milliseconds: 300));
     _previousLocation = widget.state.uri.toString();
 
     // Set initial state without animation
-    if (_previousLocation == '/settings' || _previousLocation.startsWith('/game/')) {
+    if (_previousLocation == '/settings' ||
+        _previousLocation == '/sip-test' ||
+        _previousLocation == '/sip-call' ||
+        _previousLocation.startsWith('/game/')) {
       _animationController.value = 1.0;
     }
   }
@@ -56,9 +76,17 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
       final oldIsMenu = oldLocation == '/' || oldLocation == '/dashboard';
       final newIsMenu = newLocation == '/' || newLocation == '/dashboard';
       final oldIsBack =
-          oldLocation == '/settings' || oldLocation == '/avatar-editor' || oldLocation.startsWith('/game/');
+          oldLocation == '/settings' ||
+          oldLocation == '/avatar-editor' ||
+          oldLocation == '/sip-test' ||
+          oldLocation == '/sip-call' ||
+          oldLocation.startsWith('/game/');
       final newIsBack =
-          newLocation == '/settings' || newLocation == '/avatar-editor' || newLocation.startsWith('/game/');
+          newLocation == '/settings' ||
+          newLocation == '/avatar-editor' ||
+          newLocation == '/sip-test' ||
+          newLocation == '/sip-call' ||
+          newLocation.startsWith('/game/');
 
       // Animate forward when going from menu page to back page
       if (oldIsMenu && newIsBack) {
@@ -79,8 +107,268 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _incomingCallAlertSubscription?.cancel();
+    _sipBackend.removeListener(_onSipBackendChanged);
     _animationController.dispose();
     super.dispose();
+  }
+
+  void _onSipBackendChanged() {
+    if (!mounted) return;
+
+    final activeIncomingId = _sipBackend.incomingCall?.id;
+    if (_incomingSnackCallId != null && activeIncomingId != _incomingSnackCallId) {
+      _dismissIncomingSnackIfVisible();
+    }
+
+    setState(() {});
+  }
+
+  void _dismissIncomingSnackIfVisible() {
+    if (!_incomingSnackVisible || !mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    _incomingSnackVisible = false;
+    _incomingSnackCallId = null;
+  }
+
+  Future<void> _answerIncomingCall(String callId) async {
+    await _sipBackend.answerCallById(callId);
+    _sipBackend.expandCallUi();
+    _dismissIncomingSnackIfVisible();
+  }
+
+  Future<void> _rejectIncomingCall(String callId) async {
+    await _sipBackend.rejectCallById(callId);
+    _dismissIncomingSnackIfVisible();
+  }
+
+  void _expandCallWindow() {
+    _sipBackend.expandCallUi();
+  }
+
+  void _minimizeCallWindow() {
+    _sipBackend.minimizeCallUi();
+  }
+
+  Future<void> _hangUpFromHoverWindow() async {
+    await _sipBackend.hangUp();
+  }
+
+  String _resolveCallStatus(Call? call) {
+    final callState = call?.state;
+    if (callState == null) {
+      return 'Connecting...';
+    }
+
+    switch (callState) {
+      case CallStateEnum.ACCEPTED:
+      case CallStateEnum.CONFIRMED:
+      case CallStateEnum.UNHOLD:
+      case CallStateEnum.STREAM:
+        return _sipBackend.isMuted ? 'Connected • Muted' : 'Connected';
+      case CallStateEnum.HOLD:
+        return 'On Hold';
+      case CallStateEnum.PROGRESS:
+      case CallStateEnum.CONNECTING:
+        return 'Connecting...';
+      default:
+        return 'In Call';
+    }
+  }
+
+  Widget _buildFullCallOverlay(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final avatarProvider = AvatarConfigProvider();
+    final call = _sipBackend.activeCall ?? _sipBackend.incomingCall;
+    final callerName = _sipBackend.resolveCallerName(call);
+    final tags = _sipBackend.resolveClientDataMap(call);
+    final callStatus = _resolveCallStatus(call);
+
+    return Material(
+      color: colorScheme.surface,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (callerName.isNotEmpty && callerName != 'Unknown Caller')
+                  DiceBearAvatarService.toCircularAvatar(
+                    avatarProvider.generateAvatar(seed: callerName, size: 300, backgroundColor: colorScheme.primary),
+                    radius: 72,
+                  ),
+                const SizedBox(height: 24),
+                Text(
+                  callerName,
+                  style: textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
+                Text(callStatus, style: textTheme.titleMedium?.copyWith(color: colorScheme.onSurfaceVariant)),
+                const SizedBox(height: 20),
+                OutlinedButton.icon(
+                  onPressed: _minimizeCallWindow,
+                  icon: const Icon(Icons.open_in_new),
+                  label: const Text('Minimize to Hover Window'),
+                ),
+                const SizedBox(height: 40),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    FilledButton.tonalIcon(
+                      onPressed: _sipBackend.toggleMute,
+                      icon: Icon(_sipBackend.isMuted ? Icons.mic_off : Icons.mic),
+                      label: Text(_sipBackend.isMuted ? 'Unmute' : 'Mute'),
+                    ),
+                    const SizedBox(width: 16),
+                    FilledButton.icon(
+                      onPressed: _hangUpFromHoverWindow,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: colorScheme.error,
+                        foregroundColor: colorScheme.onError,
+                      ),
+                      icon: const Icon(Icons.call_end),
+                      label: const Text('Hang Up'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCallHoverWindow(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final call = _sipBackend.activeCall ?? _sipBackend.incomingCall;
+    final callerName = _sipBackend.resolveCallerName(call);
+
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        width: 320,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: colorScheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: colorScheme.outlineVariant),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.call, size: 18, color: colorScheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    callerName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _expandCallWindow,
+                  tooltip: 'Open call screen',
+                  icon: const Icon(Icons.open_in_full),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _sipBackend.isMuted ? 'In call • Muted' : 'In call',
+              style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: _sipBackend.toggleMute,
+                  icon: Icon(_sipBackend.isMuted ? Icons.mic_off : Icons.mic),
+                  label: Text(_sipBackend.isMuted ? 'Unmute' : 'Mute'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: _hangUpFromHoverWindow,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: colorScheme.error,
+                    foregroundColor: colorScheme.onError,
+                  ),
+                  icon: const Icon(Icons.call_end),
+                  label: const Text('Hang Up'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showIncomingCallSnackCard(String callId) {
+    if (!mounted) return;
+    if (_sipBackend.incomingCallId != callId) return;
+    if (_incomingSnackVisible || _incomingSnackCallId == callId) return;
+
+    _incomingSnackVisible = true;
+    _incomingSnackCallId = callId;
+
+    final colorScheme = Theme.of(context).colorScheme;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.removeCurrentSnackBar();
+    final incomingCall = _sipBackend.callsById[callId] ?? _sipBackend.incomingCall;
+    final callerName = _sipBackend.resolveCallerName(incomingCall, fallback: callId);
+
+    final snackBar = SnackBar(
+      behavior: SnackBarBehavior.floating,
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      duration: const Duration(minutes: 5),
+      backgroundColor: colorScheme.surfaceContainerHigh,
+      content: Row(
+        children: [
+          Expanded(
+            child: Text('Incoming call from $callerName', style: TextStyle(color: colorScheme.onSurface)),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: () {
+              _rejectIncomingCall(callId);
+            },
+            child: const Text('Reject'),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.tonal(
+            onPressed: () {
+              _answerIncomingCall(callId);
+            },
+            child: const Text('Answer'),
+          ),
+        ],
+      ),
+    );
+
+    messenger.showSnackBar(snackBar).closed.then((_) {
+      if (!mounted) return;
+      if (_incomingSnackCallId == callId) {
+        _incomingSnackVisible = false;
+        _incomingSnackCallId = null;
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isAppForeground = state == AppLifecycleState.resumed;
   }
 
   bool _shouldUseWhiteLogo(Color backgroundColor) {
@@ -103,6 +391,10 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
       return 'LAN Nexus - Game Schedules';
     } else if (location == '/settings') {
       return 'LAN Nexus - Settings';
+    } else if (location == '/sip-test') {
+      return 'LAN Nexus - SIP UA Test';
+    } else if (location == '/sip-call') {
+      return 'LAN Nexus - Active Call';
     } else if (location == '/avatar-editor') {
       return 'LAN Nexus - Avatar Editor';
     } else if (location.startsWith('/game/')) {
@@ -129,12 +421,36 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
           }
         },
       );
-    } else if (location == '/settings' || location == '/avatar-editor' || location.startsWith('/game/')) {
+    } else if (location == '/settings' ||
+        location == '/avatar-editor' ||
+        location == '/sip-test' ||
+        location == '/sip-call' ||
+        location.startsWith('/game/')) {
       return IconButton(
         padding: const EdgeInsets.all(0),
         icon: AnimatedIcon(icon: AnimatedIcons.menu_arrow, progress: _animationController),
         onPressed: () {
-          context.pop();
+          if (context.canPop()) {
+            context.pop();
+            return;
+          }
+
+          if (location == '/sip-call') {
+            context.go('/dashboard');
+            return;
+          }
+
+          if (location == '/sip-test' || location == '/avatar-editor' || location == '/sip-call') {
+            context.go('/settings');
+            return;
+          }
+
+          if (location.startsWith('/game/')) {
+            context.go('/dashboard');
+            return;
+          }
+
+          context.go('/dashboard');
         },
       );
     }
@@ -193,7 +509,7 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
                                           builder: (context, child) {
                                             return Container(
                                               child: DiceBearAvatarService.toCircularAvatar(
-                                                avatarProvider.createAvatar(
+                                                avatarProvider.generateAvatarWithFeatures(
                                                   size: 200,
                                                   backgroundColor: colorScheme.primary,
                                                 ),
@@ -311,6 +627,10 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
   Widget build(BuildContext context) {
     final location = widget.state.uri.toString();
     final colorScheme = Theme.of(context).colorScheme;
+    final hasActiveCall = _sipBackend.activeCall != null;
+    final showCallHoverWindow = hasActiveCall && _sipBackend.isCallUiMinimized;
+    final showFullCallOverlay = hasActiveCall && !_sipBackend.isCallUiMinimized;
+    const overlayAnimationDuration = Duration(milliseconds: 240);
 
     return Scaffold(
       body: Column(
@@ -331,7 +651,45 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
                   }
                 });
               },
-              body: widget.child,
+              body: Stack(
+                children: [
+                  Positioned.fill(child: widget.child),
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      ignoring: !showFullCallOverlay,
+                      child: AnimatedOpacity(
+                        opacity: showFullCallOverlay ? 1 : 0,
+                        duration: overlayAnimationDuration,
+                        curve: Curves.easeInOut,
+                        child: AnimatedScale(
+                          scale: showFullCallOverlay ? 1 : 0.96,
+                          duration: overlayAnimationDuration,
+                          curve: Curves.easeInOut,
+                          child: _buildFullCallOverlay(context),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    right: 16,
+                    bottom: 16,
+                    child: IgnorePointer(
+                      ignoring: !showCallHoverWindow,
+                      child: AnimatedOpacity(
+                        opacity: showCallHoverWindow ? 1 : 0,
+                        duration: overlayAnimationDuration,
+                        curve: Curves.easeInOut,
+                        child: AnimatedScale(
+                          scale: showCallHoverWindow ? 1 : 0.92,
+                          duration: overlayAnimationDuration,
+                          curve: Curves.easeInOut,
+                          child: _buildCallHoverWindow(context),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],

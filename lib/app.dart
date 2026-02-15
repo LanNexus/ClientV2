@@ -33,6 +33,8 @@ import 'presentation/pages/settings_page.dart';
 import 'presentation/pages/game_detail_page.dart';
 import 'presentation/pages/game_schedules_page.dart';
 import 'presentation/pages/avatar_editor_page.dart';
+import 'presentation/pages/sip_call_page.dart';
+import 'presentation/pages/sip_test_page.dart';
 import 'data/datasources/game_schedule_datasource.dart';
 import 'data/repositories/game_schedule_repository_impl.dart';
 import 'presentation/layouts/shell_layout.dart';
@@ -566,6 +568,8 @@ final GoRouter router = GoRouter(
         GoRoute(path: '/schedules', builder: (context, state) => const GameSchedulesPage()),
         GoRoute(path: '/settings', builder: (context, state) => const SettingsPage()),
         GoRoute(path: '/avatar-editor', builder: (context, state) => const AvatarEditorPage()),
+        GoRoute(path: '/sip-call', builder: (context, state) => const SipCallPage()),
+        GoRoute(path: '/sip-test', builder: (context, state) => const SipTestPage()),
         GoRoute(
           path: '/game/:id',
           builder: (context, state) {
