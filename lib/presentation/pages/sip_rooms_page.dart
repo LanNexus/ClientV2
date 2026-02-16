@@ -216,7 +216,11 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
   }
 
   Widget _buildParticipantsContent(BuildContext context, SipBridgeRoom room) {
-    if (room.participants.length > 6) {
+    final screenHeight = MediaQuery.of(context).size.height;
+    final useGridOnSmallHeight = screenHeight < 760;
+    final useListLayout = room.participants.length > 6 && !useGridOnSmallHeight;
+
+    if (useListLayout) {
       return _buildParticipantsList(context, room);
     }
     return _buildParticipantsAvatarGrid(context, room);
@@ -297,10 +301,10 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
     return GridView.builder(
       padding: const EdgeInsets.all(20),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: (MediaQuery.of(context).size.width ~/ 300).clamp(0, 10),
-        crossAxisSpacing: 16,
-        mainAxisSpacing: 16,
-        childAspectRatio: 0.9,
+        crossAxisCount: (MediaQuery.of(context).size.width ~/ 250).clamp(2, 10),
+        crossAxisSpacing: 0,
+        mainAxisSpacing: 0,
+        childAspectRatio: 1.5,
       ),
       itemCount: participants.length,
       itemBuilder: (context, index) {
@@ -309,60 +313,11 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
 
         return LayoutBuilder(
           builder: (context, itemConstraints) {
-            return Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-              decoration: BoxDecoration(
-                color: isTalking ? colorScheme.primaryContainer.withAlpha(153) : colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: isTalking ? colorScheme.primary : colorScheme.outlineVariant,
-                  width: isTalking ? 1.6 : 1,
-                ),
-              ),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final targetRadius = (constraints.maxWidth / 3).clamp(32.0, 64.0);
+            final targetRadius = (itemConstraints.maxWidth / 3).clamp(32.0, 64.0);
 
-                  return Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      CircleAvatar(
-                        radius: targetRadius,
-                        backgroundColor: Colors.transparent,
-                        child: _buildParticipantAvatar(
-                          context,
-                          participant,
-                          radius: targetRadius,
-                          isTalking: isTalking,
-                        ),
-                      ),
-
-                      const SizedBox(height: 10),
-                      Text(
-                        participant.user,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: isTalking ? colorScheme.onPrimaryContainer : colorScheme.onSurface,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        isTalking ? 'Talking' : 'Connected',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: textTheme.labelSmall?.copyWith(
-                          color: isTalking ? colorScheme.primary : colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
+            return Tooltip(
+              message: participant.user,
+              child: _buildParticipantGlowingAvatar(context, participant, radius: targetRadius, isTalking: isTalking),
             );
           },
         );
@@ -374,59 +329,71 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
-    return ListView.separated(
+    return GridView.builder(
       padding: const EdgeInsets.all(20),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: (MediaQuery.of(context).size.width ~/ 160).clamp(1, 8),
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 10,
+        childAspectRatio: 0.88,
+      ),
       itemBuilder: (context, index) {
         final participant = room.participants[index];
         final isTalking = participant.talking;
 
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: isTalking ? colorScheme.primaryContainer.withValues(alpha: 0.6) : colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isTalking ? colorScheme.primary : colorScheme.outlineVariant,
-              width: isTalking ? 1.6 : 1,
-            ),
-          ),
-          child: Row(
+        return Tooltip(
+          message: '${participant.user}\n${participant.machineId ?? participant.channel}',
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              CircleAvatar(
-                radius: 18,
-                backgroundColor: Colors.transparent,
-                child: _buildParticipantAvatar(context, participant, radius: 18, isTalking: isTalking),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      participant.user,
-                      style: textTheme.titleMedium?.copyWith(
-                        color: isTalking ? colorScheme.onPrimaryContainer : colorScheme.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      participant.machineId ?? participant.channel,
-                      style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
-                    ),
-                  ],
+              _buildParticipantGlowingAvatar(context, participant, radius: 30, isTalking: isTalking),
+              const SizedBox(height: 8),
+              Text(
+                isTalking ? 'Talking' : 'Connected',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: textTheme.labelSmall?.copyWith(
+                  color: isTalking ? colorScheme.primary : colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
-              if (isTalking)
-                Text(
-                  'Talking',
-                  style: textTheme.labelMedium?.copyWith(color: colorScheme.primary, fontWeight: FontWeight.w700),
-                ),
             ],
           ),
         );
       },
-      separatorBuilder: (context, index) => const SizedBox(height: 10),
       itemCount: room.participants.length,
+    );
+  }
+
+  Widget _buildParticipantGlowingAvatar(
+    BuildContext context,
+    SipBridgeParticipant participant, {
+    required double radius,
+    required bool isTalking,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        boxShadow: isTalking
+            ? [
+                BoxShadow(
+                  offset: Offset(0, 5),
+                  color: colorScheme.primary.withValues(alpha: 0.3),
+                  blurRadius: 18,
+                  spreadRadius: 1,
+                ),
+              ]
+            : const [BoxShadow(offset: Offset(0, 5), color: Colors.transparent, blurRadius: 18, spreadRadius: 1)],
+      ),
+      child: CircleAvatar(
+        radius: radius,
+        backgroundColor: Colors.transparent,
+        child: _buildParticipantAvatar(context, participant, radius: radius, isTalking: isTalking),
+      ),
     );
   }
 
@@ -484,7 +451,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
     if (_isCurrentUserParticipant(participant)) {
       return DiceBearAvatarService.toCircularAvatar(
         _avatarProvider.generateAvatarWithFeatures(
-          size: (radius * 2).round(),
+          size: (radius * 100).round(),
           backgroundColor: colorScheme.onSurfaceVariant,
         ),
         radius: radius,
@@ -853,11 +820,13 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
                                         decoration: BoxDecoration(
                                           color: isOwnMessage ? colorScheme.primary : colorScheme.surface,
                                           borderRadius: BorderRadius.only(
-                                            topLeft: Radius.circular(linkedWithPrevious ? 18 : 18),
-                                            topRight: Radius.circular(linkedWithPrevious ? 4 : 18),
-                                            bottomLeft: Radius.circular(linkedWithNext ? 18 : (isOwnMessage ? 18 : 4)),
+                                            topLeft: Radius.circular(linkedWithPrevious ? (isOwnMessage ? 18 : 4) : 18),
+                                            topRight: Radius.circular(
+                                              linkedWithPrevious ? (isOwnMessage ? 4 : 18) : 18,
+                                            ),
+                                            bottomLeft: Radius.circular(linkedWithNext ? (isOwnMessage ? 18 : 4) : 18),
                                             bottomRight: Radius.circular(
-                                              linkedWithNext ? 4 : (isOwnMessage ? (isLastMessage ? 18 : 4) : 18),
+                                              linkedWithNext ? (isOwnMessage ? (isLastMessage ? 18 : 4) : 18) : 18,
                                             ),
                                           ),
                                           border: Border.all(
@@ -992,6 +961,8 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
         selectedRoom != null &&
         (_sipBackend.activeGroupRoomId == null || _sipBackend.activeGroupRoomId != selectedRoom.bridge);
     const headerActionHeight = 40.0;
+    final screenHeight = MediaQuery.of(context).size.height;
+    final showChatOnly = screenHeight < 650;
 
     return Row(
       children: [
@@ -1127,13 +1098,18 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
                     ),
                     const Divider(height: 1),
                     Expanded(
-                      child: Column(
-                        children: [
-                          SizedBox(height: 260, child: _buildParticipantsContent(context, selectedRoom)),
-                          const Divider(height: 1),
-                          Expanded(child: _buildRoomChatPanel(context, selectedRoom)),
-                        ],
-                      ),
+                      child: showChatOnly
+                          ? _buildRoomChatPanel(context, selectedRoom)
+                          : Column(
+                              children: [
+                                Expanded(child: SizedBox(child: _buildParticipantsContent(context, selectedRoom))),
+                                const Divider(height: 1),
+                                SizedBox(
+                                  height: (screenHeight / 2).clamp(100, 600),
+                                  child: _buildRoomChatPanel(context, selectedRoom),
+                                ),
+                              ],
+                            ),
                     ),
                   ],
                 ),
