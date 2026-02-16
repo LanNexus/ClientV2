@@ -511,10 +511,10 @@ class _CachedCircularAvatarState extends State<_CachedCircularAvatar> {
   Widget _buildSvg(String url) {
     return SvgPicture.network(
       url,
-      width: widget.radius * 2,
-      height: widget.radius * 2,
+      width: 44,
+      height: 44,
       fit: BoxFit.cover,
-      placeholderBuilder: (context) => Icon(Icons.person, size: widget.radius),
+      placeholderBuilder: (context) => Icon(Icons.person, size: 44),
     );
   }
 

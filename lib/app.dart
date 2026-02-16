@@ -489,8 +489,8 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
           final seedColor = accentColor != Colors.transparent ? accentColor : Colors.pink;
 
           final lightColorScheme = ColorScheme.fromSeed(
-            dynamicSchemeVariant: DynamicSchemeVariant.content,
-            contrastLevel: 0.2,
+            dynamicSchemeVariant: DynamicSchemeVariant.vibrant,
+            contrastLevel: -1,
             seedColor: seedColor,
             brightness: Brightness.light,
           );

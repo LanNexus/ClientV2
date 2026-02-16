@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:yaru/yaru.dart';
 import '../providers/server_provider.dart';
 import '../widgets/network_background.dart';
 import '../../data/datasources/server_discovery_datasource.dart';
@@ -388,7 +389,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
             ),
 
             // Security notice
-            SliverToBoxAdapter(child: _buildSecurityNotice(context, colorScheme, textTheme)),
+            // SliverToBoxAdapter(child: _buildSecurityNotice(context, colorScheme, textTheme)),
 
             // Bottom spacing
             const SliverToBoxAdapter(child: SizedBox(height: 24)),
@@ -544,7 +545,8 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
               : null,
         ),
         child: Material(
-          color: Colors.transparent,
+          color: Theme.of(context).colorScheme.secondaryContainer,
+          borderRadius: BorderRadius.circular(16),
           child: Opacity(
             opacity: isDisabled ? 0.6 : 1.0,
             child: InkWell(
@@ -582,7 +584,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
                                   server.serverName,
                                   style: textTheme.titleSmall?.copyWith(
                                     fontWeight: FontWeight.w600,
-                                    color: isSelected ? colorScheme.onPrimaryContainer : colorScheme.onSurface,
+                                    color: isSelected ? colorScheme.onSecondaryContainer : colorScheme.onSurface,
                                   ),
                                 ),
                               ),
@@ -590,15 +592,13 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: server.isLan ? colorScheme.tertiaryContainer : colorScheme.secondaryContainer,
+                                  color: server.isLan ? colorScheme.tertiary : colorScheme.secondary,
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(
                                   server.isLan ? 'LAN' : 'WAN',
                                   style: textTheme.labelSmall?.copyWith(
-                                    color: server.isLan
-                                        ? colorScheme.onTertiaryContainer
-                                        : colorScheme.onSecondaryContainer,
+                                    color: server.isLan ? colorScheme.onTertiary : colorScheme.onSecondary,
                                     fontWeight: FontWeight.bold,
                                     fontSize: 10,
                                   ),
@@ -614,14 +614,14 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
                           Text(
                             '${server.ipAddress} · ${server.protocol} · Port ${server.port}',
                             style: textTheme.bodySmall?.copyWith(
-                              color: isSelected ? colorScheme.onPrimaryContainer : colorScheme.onSurfaceVariant,
+                              color: isSelected ? colorScheme.onSecondaryContainer : colorScheme.onSurfaceVariant,
                             ),
                           ),
                           if (server.version.isNotEmpty)
                             Text(
                               'Version ${server.version}',
                               style: textTheme.bodySmall?.copyWith(
-                                color: isSelected ? colorScheme.onPrimaryContainer : colorScheme.onSurfaceVariant,
+                                color: isSelected ? colorScheme.onSecondaryContainer : colorScheme.onSurfaceVariant,
                               ),
                             ),
                         ],
@@ -690,7 +690,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
       child: Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: colorScheme.tertiaryContainer,
+          color: colorScheme.errorContainer,
           borderRadius: BorderRadius.circular(24),
           border: Border.all(color: colorScheme.tertiary),
         ),
@@ -700,8 +700,8 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
             Container(
               width: 48,
               height: 48,
-              decoration: BoxDecoration(color: colorScheme.onTertiary, borderRadius: BorderRadius.circular(14)),
-              child: Icon(Icons.shield_rounded, color: colorScheme.tertiaryContainer, size: 28),
+              decoration: BoxDecoration(color: colorScheme.onErrorContainer, borderRadius: BorderRadius.circular(14)),
+              child: Icon(Icons.shield_rounded, color: colorScheme.errorContainer, size: 28),
             ),
             const SizedBox(width: 16),
             Expanded(
@@ -712,13 +712,13 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
                     'Security Notice',
                     style: textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.bold,
-                      color: colorScheme.onTertiaryContainer,
+                      color: colorScheme.onErrorContainer,
                     ),
                   ),
                   const SizedBox(height: 6),
                   Text(
                     'Only connect to servers you trust. Updates and data will be pulled from the selected server.',
-                    style: textTheme.bodyMedium?.copyWith(color: colorScheme.onTertiaryContainer, height: 1.4),
+                    style: textTheme.bodyMedium?.copyWith(color: colorScheme.onErrorContainer, height: 1.4),
                   ),
                 ],
               ),

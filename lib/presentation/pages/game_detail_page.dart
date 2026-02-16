@@ -860,12 +860,12 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                   ? colorScheme.error
                                   : _shouldShowPlayButton()
                                   ? null
-                                  : colorScheme.secondary,
+                                  : colorScheme.primary,
                               foregroundColor: _isGameRunning
                                   ? colorScheme.onError
                                   : _shouldShowPlayButton()
                                   ? null
-                                  : colorScheme.onSecondary,
+                                  : colorScheme.onPrimary,
                             ),
                           ),
                         ),

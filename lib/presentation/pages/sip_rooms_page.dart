@@ -38,12 +38,14 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
   int _lastChatMessageCount = 0;
   String? _lastChatRoomForScroll;
   final Set<String> _expandedMessageTimestamps = <String>{};
+  bool _isChatScrolledUnderHeader = false;
   static const bool _reverseChatList = true;
   static final RegExp _chatUrlPattern = RegExp(r'((https?:\/\/|www\.)[^\s]+)', caseSensitive: false);
 
   @override
   void initState() {
     super.initState();
+    _chatScrollController.addListener(_handleChatScrollStateChanged);
     _selectedRoomId = widget.initialRoomId?.trim().isNotEmpty == true ? widget.initialRoomId!.trim() : null;
     _sipBackend.addListener(_onDataChanged);
     _bridgesService.addListener(_onDataChanged);
@@ -73,12 +75,29 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
       _bridgesService.unsubscribeChat(_subscribedChatRoomId!);
     }
     _chatMessageController.dispose();
+    _chatScrollController.removeListener(_handleChatScrollStateChanged);
     _chatScrollController.dispose();
     _chatInputFocusNode.dispose();
     _sipBackend.removeListener(_onDataChanged);
     _bridgesService.removeListener(_onDataChanged);
     _authService.dispose();
     super.dispose();
+  }
+
+  void _handleChatScrollStateChanged() {
+    if (!_chatScrollController.hasClients || !mounted) {
+      return;
+    }
+
+    final isScrolledUnder =
+        _chatScrollController.position.pixels > _chatScrollController.position.minScrollExtent + 0.5;
+    if (isScrolledUnder == _isChatScrolledUnderHeader) {
+      return;
+    }
+
+    setState(() {
+      _isChatScrolledUnderHeader = isScrolledUnder;
+    });
   }
 
   Future<void> _loadLocalIdentity() async {
@@ -155,6 +174,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
     _lastChatMessageCount = 0;
     _lastChatRoomForScroll = normalized;
     _expandedMessageTimestamps.clear();
+    _isChatScrolledUnderHeader = false;
     await _bridgesService.subscribeChat(normalized);
   }
 
@@ -241,42 +261,33 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
     final hasSelectedRoom = _selectedRoomId?.trim().isNotEmpty == true;
 
     return Container(
-      decoration: BoxDecoration(
-        color: colorScheme.surface,
-        border: Border(top: BorderSide(color: colorScheme.outlineVariant)),
-      ),
+      decoration: BoxDecoration(color: colorScheme.surfaceContainer),
       child: SafeArea(
         top: false,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           child: Row(
             children: [
               _buildActionBarUserAvatar(context),
-              const SizedBox(width: 10),
               Expanded(
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
                     if (isInCall)
                       SizedBox(
-                        height: 50,
-                        width: 50,
+                        height: 44,
+                        width: 44,
                         child: IconButton.filledTonal(
                           tooltip: _sipBackend.isMuted ? 'Unmute' : 'Mute',
                           onPressed: _sipBackend.toggleMute,
-                          style: IconButton.styleFrom(
-                            backgroundColor: colorScheme.surfaceContainerLow,
-                            foregroundColor: colorScheme.onSurface,
-                            visualDensity: VisualDensity.compact,
-                          ),
+                          style: IconButton.styleFrom(visualDensity: VisualDensity.compact),
                           icon: Icon(_sipBackend.isMuted ? Icons.mic_off : Icons.mic),
                         ),
                       ),
                     if (isInCall) const SizedBox(width: 8),
                     SizedBox(
-                      height: 50,
-                      width: 50,
+                      height: 44,
+                      width: 44,
                       child: IconButton.filled(
                         tooltip: isInCall ? 'Disconnect' : 'Join call',
                         onPressed: isInCall || hasSelectedRoom ? _handleCallAction : null,
@@ -304,33 +315,39 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
 
     final participants = room.participants;
     if (participants.isEmpty) {
-      return Center(child: Text('No users in this room', style: textTheme.titleMedium));
+      return Container(
+        color: colorScheme.surfaceContainer,
+        child: Center(child: Text('No users in this room', style: textTheme.titleMedium)),
+      );
     }
 
-    return GridView.builder(
-      padding: const EdgeInsets.all(20),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: (MediaQuery.of(context).size.width ~/ 250).clamp(2, 10),
-        crossAxisSpacing: 0,
-        mainAxisSpacing: 0,
-        childAspectRatio: 1.5,
+    return Container(
+      color: colorScheme.surfaceContainer,
+      child: GridView.builder(
+        padding: const EdgeInsets.all(20),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: (MediaQuery.of(context).size.width ~/ 250).clamp(5, 10),
+          crossAxisSpacing: 0,
+          mainAxisSpacing: 0,
+          childAspectRatio: 1.5,
+        ),
+        itemCount: participants.length,
+        itemBuilder: (context, index) {
+          final participant = participants[index];
+          final isTalking = participant.talking;
+
+          return LayoutBuilder(
+            builder: (context, itemConstraints) {
+              final targetRadius = (itemConstraints.maxWidth / 3).clamp(32.0, 64.0);
+
+              return Tooltip(
+                message: participant.user,
+                child: _buildParticipantGlowingAvatar(context, participant, radius: targetRadius, isTalking: isTalking),
+              );
+            },
+          );
+        },
       ),
-      itemCount: participants.length,
-      itemBuilder: (context, index) {
-        final participant = participants[index];
-        final isTalking = participant.talking;
-
-        return LayoutBuilder(
-          builder: (context, itemConstraints) {
-            final targetRadius = (itemConstraints.maxWidth / 3).clamp(32.0, 64.0);
-
-            return Tooltip(
-              message: participant.user,
-              child: _buildParticipantGlowingAvatar(context, participant, radius: targetRadius, isTalking: isTalking),
-            );
-          },
-        );
-      },
     );
   }
 
@@ -735,7 +752,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
     }
 
     return Container(
-      color: colorScheme.surfaceContainerLow,
+      color: colorScheme.surfaceContainerHigh,
       child: Column(
         children: [
           Expanded(
@@ -826,10 +843,10 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
                                       behavior: HitTestBehavior.opaque,
                                       onTap: () => _toggleMessageTimestamp(message),
                                       child: Container(
-                                        constraints: const BoxConstraints(maxWidth: 400, minWidth: 200),
+                                        constraints: const BoxConstraints(maxWidth: double.infinity, minWidth: 200),
                                         padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
                                         decoration: BoxDecoration(
-                                          color: isOwnMessage ? colorScheme.primary : colorScheme.surface,
+                                          color: isOwnMessage ? colorScheme.primaryContainer : colorScheme.surface,
                                           borderRadius: BorderRadius.only(
                                             topLeft: Radius.circular(linkedWithPrevious ? (isOwnMessage ? 18 : 4) : 18),
                                             topRight: Radius.circular(
@@ -842,16 +859,9 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
                                           ),
                                           border: Border.all(
                                             color: isOwnMessage
-                                                ? colorScheme.primary
+                                                ? colorScheme.primaryContainer
                                                 : colorScheme.outlineVariant.withValues(alpha: 0.85),
                                           ),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: colorScheme.shadow.withValues(alpha: isOwnMessage ? 0.16 : 0.08),
-                                              blurRadius: isOwnMessage ? 10 : 7,
-                                              offset: const Offset(0, 2),
-                                            ),
-                                          ],
                                         ),
                                         child: Column(
                                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -865,7 +875,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
                                                 style: textTheme.labelMedium?.copyWith(
                                                   fontWeight: FontWeight.w700,
                                                   color: isOwnMessage
-                                                      ? colorScheme.onPrimary
+                                                      ? colorScheme.onPrimaryContainer
                                                       : colorScheme.onSurfaceVariant,
                                                 ),
                                               ),
@@ -876,11 +886,15 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
                                                   context,
                                                   message.message,
                                                   textTheme.bodyMedium?.copyWith(
-                                                    color: isOwnMessage ? colorScheme.onPrimary : colorScheme.onSurface,
+                                                    color: isOwnMessage
+                                                        ? colorScheme.onPrimaryContainer
+                                                        : colorScheme.onSurface,
                                                     height: 1.35,
                                                   ),
                                                   textTheme.bodyMedium?.copyWith(
-                                                    color: isOwnMessage ? colorScheme.onPrimary : colorScheme.primary,
+                                                    color: isOwnMessage
+                                                        ? colorScheme.onPrimaryContainer
+                                                        : colorScheme.primaryContainer,
                                                     decoration: TextDecoration.underline,
                                                     height: 1.35,
                                                   ),
@@ -910,11 +924,8 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
                   ),
           ),
           Container(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-            decoration: BoxDecoration(
-              color: colorScheme.surface,
-              border: Border(top: BorderSide(color: colorScheme.outlineVariant)),
-            ),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: colorScheme.surfaceContainer),
             child: Row(
               children: [
                 Expanded(
@@ -979,10 +990,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
       children: [
         Container(
           width: 280,
-          decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerLow,
-            border: Border(right: BorderSide(color: colorScheme.outlineVariant)),
-          ),
+          decoration: BoxDecoration(color: colorScheme.surfaceContainerLowest),
           child: Column(
             children: [
               Padding(
@@ -1011,41 +1019,44 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
                   child: Text(_bridgesService.error!, style: textTheme.bodySmall?.copyWith(color: colorScheme.error)),
                 ),
               Expanded(
-                child: ListView.builder(
-                  itemCount: _bridgesService.bridges.length,
-                  itemBuilder: (context, index) {
-                    final room = _bridgesService.bridges[index];
-                    final isSelected = room.bridge == _selectedRoomId;
-                    final isActiveRoom = room.bridge == _sipBackend.activeGroupRoomId;
+                child: Container(
+                  color: colorScheme.surfaceContainerLow,
+                  child: ListView.builder(
+                    itemCount: _bridgesService.bridges.length,
+                    itemBuilder: (context, index) {
+                      final room = _bridgesService.bridges[index];
+                      final isSelected = room.bridge == _selectedRoomId;
+                      final isActiveRoom = room.bridge == _sipBackend.activeGroupRoomId;
 
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Material(
-                            color: isSelected ? colorScheme.secondaryContainer : Colors.transparent,
-                            borderRadius: BorderRadius.circular(8),
-                            child: ListTile(
-                              dense: true,
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                              leading: Icon(
-                                color: colorScheme.onSecondaryContainer,
-                                isActiveRoom ? Icons.record_voice_over : Icons.volume_up_outlined,
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Material(
+                              color: isSelected ? colorScheme.secondaryContainer : Colors.transparent,
+                              borderRadius: BorderRadius.circular(8),
+                              child: ListTile(
+                                dense: true,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                                leading: Icon(
+                                  color: colorScheme.onSecondaryContainer,
+                                  isActiveRoom ? Icons.record_voice_over : Icons.volume_up_outlined,
+                                ),
+                                title: Text(_roomLabel(room), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                subtitle: Text('${room.participants.length} connected'),
+                                onTap: () => _joinRoom(room.bridge),
                               ),
-                              title: Text(_roomLabel(room), maxLines: 1, overflow: TextOverflow.ellipsis),
-                              subtitle: Text('${room.participants.length} connected'),
-                              onTap: () => _joinRoom(room.bridge),
                             ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 6, 8, 10),
-                            child: _buildRoomSubtitle(context, room),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 6, 8, 10),
+                              child: _buildRoomSubtitle(context, room),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ),
               _buildRoomActionBar(context),
@@ -1063,62 +1074,73 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              _roomLabel(selectedRoom),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          if (canJoinSelectedRoom)
-                            SizedBox(
-                              height: headerActionHeight,
-                              child: FilledButton.icon(
-                                onPressed: () => _joinRoomCall(selectedRoom.bridge),
-                                style: FilledButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      decoration: BoxDecoration(
+                        color: colorScheme.surface,
+                        boxShadow: _isChatScrolledUnderHeader
+                            ? [
+                                BoxShadow(
+                                  color: colorScheme.shadow.withValues(alpha: 0.16),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 3),
                                 ),
-                                icon: const Icon(Icons.call),
-                                label: const Text('Join'),
+                              ]
+                            : const [],
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                _roomLabel(selectedRoom),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
                               ),
                             ),
-                          const SizedBox(width: 12),
-                          if (_sipBackend.activeGroupRoomId == selectedRoom.bridge)
-                            SizedBox(
-                              height: headerActionHeight,
-                              child: FilledButton(
-                                onPressed: null,
-                                style: FilledButton.styleFrom(
-                                  disabledBackgroundColor: colorScheme.primaryContainer,
-                                  disabledForegroundColor: colorScheme.onPrimaryContainer,
-                                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            const SizedBox(width: 12),
+                            if (canJoinSelectedRoom)
+                              SizedBox(
+                                height: headerActionHeight,
+                                child: FilledButton.icon(
+                                  onPressed: () => _joinRoomCall(selectedRoom.bridge),
+                                  style: FilledButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  icon: const Icon(Icons.call),
+                                  label: const Text('Join'),
                                 ),
-                                child: const Text('Connected'),
                               ),
-                            ),
-                        ],
+                            const SizedBox(width: 12),
+                            if (_sipBackend.activeGroupRoomId == selectedRoom.bridge)
+                              SizedBox(
+                                height: headerActionHeight,
+                                child: FilledButton(
+                                  onPressed: null,
+                                  style: FilledButton.styleFrom(
+                                    disabledBackgroundColor: colorScheme.primaryContainer,
+                                    disabledForegroundColor: colorScheme.onPrimaryContainer,
+                                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: const Text('Connected'),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
-                    const Divider(height: 1),
                     Expanded(
                       child: showChatOnly
                           ? _buildRoomChatPanel(context, selectedRoom)
                           : Column(
                               children: [
-                                Expanded(child: SizedBox(child: _buildParticipantsContent(context, selectedRoom))),
+                                Expanded(child: _buildParticipantsContent(context, selectedRoom)),
                                 const Divider(height: 1),
-                                SizedBox(
-                                  height: (screenHeight / 2).clamp(100, 600),
-                                  child: _buildRoomChatPanel(context, selectedRoom),
-                                ),
+                                Expanded(flex: 2, child: _buildRoomChatPanel(context, selectedRoom)),
                               ],
                             ),
                     ),
