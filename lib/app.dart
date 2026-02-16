@@ -34,6 +34,7 @@ import 'presentation/pages/game_detail_page.dart';
 import 'presentation/pages/game_schedules_page.dart';
 import 'presentation/pages/avatar_editor_page.dart';
 import 'presentation/pages/sip_call_page.dart';
+import 'presentation/pages/sip_rooms_page.dart';
 import 'presentation/pages/sip_test_page.dart';
 import 'data/datasources/game_schedule_datasource.dart';
 import 'data/repositories/game_schedule_repository_impl.dart';
@@ -569,6 +570,10 @@ final GoRouter router = GoRouter(
         GoRoute(path: '/settings', builder: (context, state) => const SettingsPage()),
         GoRoute(path: '/avatar-editor', builder: (context, state) => const AvatarEditorPage()),
         GoRoute(path: '/sip-call', builder: (context, state) => const SipCallPage()),
+        GoRoute(
+          path: '/sip-rooms',
+          builder: (context, state) => SipRoomsPage(initialRoomId: state.uri.queryParameters['room']),
+        ),
         GoRoute(path: '/sip-test', builder: (context, state) => const SipTestPage()),
         GoRoute(
           path: '/game/:id',

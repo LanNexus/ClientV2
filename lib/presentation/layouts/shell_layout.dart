@@ -53,12 +53,13 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
       });
     });
     _animationController = AnimationController(vsync: this, duration: const Duration(milliseconds: 300));
-    _previousLocation = widget.state.uri.toString();
+    _previousLocation = widget.state.uri.path;
 
     // Set initial state without animation
     if (_previousLocation == '/settings' ||
         _previousLocation == '/sip-test' ||
         _previousLocation == '/sip-call' ||
+        _previousLocation == '/sip-rooms' ||
         _previousLocation.startsWith('/game/')) {
       _animationController.value = 1.0;
     }
@@ -67,8 +68,8 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
   @override
   void didUpdateWidget(ShellLayout oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final newLocation = widget.state.uri.toString();
-    final oldLocation = oldWidget.state.uri.toString();
+    final newLocation = widget.state.uri.path;
+    final oldLocation = oldWidget.state.uri.path;
 
     if (oldLocation != newLocation) {
       _previousLocation = newLocation;
@@ -80,12 +81,14 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
           oldLocation == '/avatar-editor' ||
           oldLocation == '/sip-test' ||
           oldLocation == '/sip-call' ||
+          oldLocation == '/sip-rooms' ||
           oldLocation.startsWith('/game/');
       final newIsBack =
           newLocation == '/settings' ||
           newLocation == '/avatar-editor' ||
           newLocation == '/sip-test' ||
           newLocation == '/sip-call' ||
+          newLocation == '/sip-rooms' ||
           newLocation.startsWith('/game/');
 
       // Animate forward when going from menu page to back page
@@ -117,6 +120,15 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
   void _onSipBackendChanged() {
     if (!mounted) return;
 
+    final currentPath = widget.state.uri.path;
+    final isSipRegistered = _sipBackend.registrationState.state == RegistrationStateEnum.REGISTERED;
+    if (currentPath == '/sip-rooms' && !isSipRegistered) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        context.go('/dashboard');
+      });
+    }
+
     final activeIncomingId = _sipBackend.incomingCall?.id;
     if (_incomingSnackCallId != null && activeIncomingId != _incomingSnackCallId) {
       _dismissIncomingSnackIfVisible();
@@ -144,6 +156,11 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
   }
 
   void _expandCallWindow() {
+    if (_sipBackend.isInGroupRoom && _sipBackend.activeGroupRoomId != null) {
+      final roomId = Uri.encodeQueryComponent(_sipBackend.activeGroupRoomId!);
+      context.go('/sip-rooms?room=$roomId');
+      return;
+    }
     _sipBackend.expandCallUi();
   }
 
@@ -248,7 +265,11 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final call = _sipBackend.activeCall ?? _sipBackend.incomingCall;
-    final callerName = _sipBackend.resolveCallerName(call);
+    final activeRoomId = _sipBackend.activeGroupRoomId;
+    final callerName = activeRoomId == null ? _sipBackend.resolveCallerName(call) : 'Room $activeRoomId';
+    final compactStatus = activeRoomId == null
+        ? (_sipBackend.isMuted ? 'In call • Muted' : 'In call')
+        : (_sipBackend.isMuted ? 'In room • Muted' : 'In room');
 
     return Material(
       color: Colors.transparent,
@@ -279,16 +300,13 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
                 IconButton(
                   visualDensity: VisualDensity.compact,
                   onPressed: _expandCallWindow,
-                  tooltip: 'Open call screen',
+                  tooltip: activeRoomId == null ? 'Open call screen' : 'Open room screen',
                   icon: const Icon(Icons.open_in_full),
                 ),
               ],
             ),
             const SizedBox(height: 8),
-            Text(
-              _sipBackend.isMuted ? 'In call • Muted' : 'In call',
-              style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
-            ),
+            Text(compactStatus, style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant)),
             const SizedBox(height: 12),
             Row(
               children: [
@@ -395,6 +413,8 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
       return 'LAN Nexus - SIP UA Test';
     } else if (location == '/sip-call') {
       return 'LAN Nexus - Active Call';
+    } else if (location == '/sip-rooms') {
+      return 'LAN Nexus - Voice Rooms';
     } else if (location == '/avatar-editor') {
       return 'LAN Nexus - Avatar Editor';
     } else if (location.startsWith('/game/')) {
@@ -425,6 +445,7 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
         location == '/avatar-editor' ||
         location == '/sip-test' ||
         location == '/sip-call' ||
+        location == '/sip-rooms' ||
         location.startsWith('/game/')) {
       return IconButton(
         padding: const EdgeInsets.all(0),
@@ -435,7 +456,7 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
             return;
           }
 
-          if (location == '/sip-call') {
+          if (location == '/sip-call' || location == '/sip-rooms') {
             context.go('/dashboard');
             return;
           }
@@ -463,7 +484,10 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
       final isOnDiscovery = location == '/';
       final isOnDashboard = location == '/dashboard';
       final isOnSchedules = location == '/schedules';
+      final isOnSipRooms = location == '/sip-rooms';
       final hasSelectedServer = SelectedServer.server != null;
+      final isSipRegistered = _sipBackend.registrationState.state == RegistrationStateEnum.REGISTERED;
+      final canShowVoiceRooms = hasSelectedServer && isSipRegistered;
       final avatarProvider = AvatarConfigProvider();
       bool isAvatarHovered = false;
 
@@ -546,6 +570,18 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
                       ],
                     ),
                   ),
+                  if (canShowVoiceRooms)
+                    ListTile(
+                      leading: const Icon(Icons.meeting_room),
+                      title: const Text('Voice Rooms'),
+                      selected: isOnSipRooms,
+                      onTap: () {
+                        Navigator.pop(context);
+                        if (!isOnSipRooms) {
+                          context.push('/sip-rooms');
+                        }
+                      },
+                    ),
                   if (hasSelectedServer)
                     ListTile(
                       leading: const Icon(Icons.dashboard),
@@ -625,11 +661,13 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
 
   @override
   Widget build(BuildContext context) {
-    final location = widget.state.uri.toString();
+    final location = widget.state.uri.path;
     final colorScheme = Theme.of(context).colorScheme;
     final hasActiveCall = _sipBackend.activeCall != null;
-    final showCallHoverWindow = hasActiveCall && _sipBackend.isCallUiMinimized;
-    final showFullCallOverlay = hasActiveCall && !_sipBackend.isCallUiMinimized;
+    final isOnSipRooms = location == '/sip-rooms';
+    final showCallHoverWindow =
+        !isOnSipRooms && hasActiveCall && (_sipBackend.isCallUiMinimized || _sipBackend.isInGroupRoom);
+    final showFullCallOverlay = hasActiveCall && !_sipBackend.isCallUiMinimized && !_sipBackend.isInGroupRoom;
     const overlayAnimationDuration = Duration(milliseconds: 240);
 
     return Scaffold(

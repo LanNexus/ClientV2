@@ -32,6 +32,12 @@ class _SipCallPageState extends State<SipCallPage> {
   void _onSipBackendChanged() {
     if (!mounted) return;
 
+    if (_sipBackend.isInGroupRoom && _sipBackend.activeGroupRoomId != null) {
+      final roomId = Uri.encodeQueryComponent(_sipBackend.activeGroupRoomId!);
+      context.go('/sip-rooms?room=$roomId');
+      return;
+    }
+
     final activeCall = _sipBackend.activeCall;
     final incomingCall = _sipBackend.incomingCall;
     final hasCall = activeCall != null || incomingCall != null;

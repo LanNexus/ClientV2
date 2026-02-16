@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:sip_ua/sip_ua.dart';
 
+import '../../core/utils/sip_client_data_codec.dart';
 import 'sip_shared_helper_service.dart';
 
 class SipRegisterConfig {
@@ -48,9 +48,11 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
   String? _statusMessage;
   final Map<String, Call> _callsById = <String, Call>{};
   final List<String> _callStack = <String>[];
+  final Map<String, String> _groupRoomByCallId = <String, String>{};
   String? _activeCallId;
   String? _incomingCallId;
   String? _pendingHoldCallId;
+  String? _pendingOutgoingGroupRoomId;
   bool _isCalling = false;
   bool _isMuted = false;
   bool _isCallUiMinimized = false;
@@ -75,6 +77,8 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
   Map<String, dynamic>? get currentClientDataMap => activeClientDataMap ?? incomingClientDataMap;
   String? get activeCallId => _activeCallId;
   String? get incomingCallId => _incomingCallId;
+  String? get activeGroupRoomId => _activeCallId == null ? null : _groupRoomByCallId[_activeCallId!];
+  bool get isInGroupRoom => activeGroupRoomId != null;
   Call? get activeCall => _activeCallId == null ? null : _callsById[_activeCallId!];
   Call? get incomingCall => _incomingCallId == null ? null : _callsById[_incomingCallId!];
   int get trackedCallsCount => _callsById.length;
@@ -200,11 +204,9 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
         if (request != null && request.hasHeader(headerName)) {
           final headerValue = request.getHeader(headerName)?.toString().trim();
           if (headerValue != null && headerValue.isNotEmpty) {
-            try {
-              final decoded = utf8.decode(base64.decode(_normalizeBase64(headerValue)));
+            final decoded = SipClientDataCodec.decodeBase64Utf8(headerValue);
+            if (decoded != null && decoded.isNotEmpty) {
               return decoded;
-            } catch (_) {
-              // Invalid base64 or UTF-8, continue to next header
             }
           }
         }
@@ -217,35 +219,57 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
   }
 
   Map<String, dynamic>? resolveClientDataMap(Call? call) {
-    final clientData = resolveClientData(call);
-    if (clientData == null || clientData.isEmpty) {
-      return null;
-    }
-
-    try {
-      final decoded = jsonDecode(clientData);
-      if (decoded is Map<String, dynamic>) {
-        return decoded;
-      }
-      if (decoded is Map) {
-        return decoded.map((key, value) => MapEntry(key.toString(), value));
-      }
-      return null;
-    } catch (_) {
-      return null;
-    }
+    return SipClientDataCodec.decodeJsonMap(resolveClientData(call));
   }
 
-  String _normalizeBase64(String value) {
-    final unquoted = value.replaceAll('"', '').replaceAll("'", '').trim();
-    final compact = unquoted.replaceAll(RegExp(r'\s+'), '');
-    final standardAlphabet = compact.replaceAll('-', '+').replaceAll('_', '/');
-    final remainder = standardAlphabet.length % 4;
-    if (remainder == 0) {
-      return standardAlphabet;
+  Future<void> joinGroupRoom({required String roomId, String? destination}) async {
+    final normalizedRoomId = roomId.trim();
+    final target = (destination ?? roomId).trim();
+
+    if (normalizedRoomId.isEmpty || target.isEmpty) {
+      _statusMessage = 'Error: Room ID is required';
+      notifyListeners();
+      return;
     }
-    final paddingNeeded = 4 - remainder;
-    return '$standardAlphabet${'=' * paddingNeeded}';
+
+    if (activeGroupRoomId == normalizedRoomId && activeCall != null) {
+      _statusMessage = 'Already connected to room $normalizedRoomId';
+      _isCallUiMinimized = true;
+      notifyListeners();
+      return;
+    }
+
+    final currentRoomId = activeGroupRoomId;
+    final switchingRooms = currentRoomId != null && currentRoomId != normalizedRoomId && activeCall != null;
+    if (switchingRooms) {
+      await hangUp();
+    }
+
+    _pendingOutgoingGroupRoomId = normalizedRoomId;
+    _isCallUiMinimized = true;
+    await makeCall(target, groupRoomId: normalizedRoomId);
+  }
+
+  void clearGroupRoomContext() {
+    _pendingOutgoingGroupRoomId = null;
+    if (_activeCallId == null) {
+      _groupRoomByCallId.clear();
+    }
+    notifyListeners();
+  }
+
+  void _bindPendingGroupRoomToCall(String callId, {required bool isIncoming}) {
+    if (isIncoming) {
+      return;
+    }
+
+    final pendingGroupRoomId = _pendingOutgoingGroupRoomId;
+    if (pendingGroupRoomId == null || pendingGroupRoomId.isEmpty) {
+      return;
+    }
+
+    _groupRoomByCallId[callId] = pendingGroupRoomId;
+    _pendingOutgoingGroupRoomId = null;
   }
 
   String _incomingCallBody(Call call) {
@@ -499,6 +523,8 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
     try {
       _helper.stop();
       await _clearIncomingNotification();
+      _groupRoomByCallId.clear();
+      _pendingOutgoingGroupRoomId = null;
       _statusMessage = 'Unregistering...';
     } catch (e) {
       _statusMessage = 'Unregister error: $e';
@@ -506,12 +532,18 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
     notifyListeners();
   }
 
-  Future<void> makeCall(String destination) async {
+  Future<void> makeCall(String destination, {String? groupRoomId}) async {
     final target = destination.trim();
     if (target.isEmpty) {
       _statusMessage = 'Error: Please enter a destination';
       notifyListeners();
       return;
+    }
+
+    if (groupRoomId == null || groupRoomId.trim().isEmpty) {
+      _pendingOutgoingGroupRoomId = null;
+    } else {
+      _pendingOutgoingGroupRoomId = groupRoomId.trim();
     }
 
     _isCalling = true;
@@ -523,6 +555,7 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
     } catch (e, stackTrace) {
       _statusMessage = 'Call error: $e';
       _isCalling = false;
+      _pendingOutgoingGroupRoomId = null;
       debugPrint('Call error: $e\nStack trace: $stackTrace');
       notifyListeners();
     }
@@ -533,6 +566,10 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
     if (callToEnd == null) return;
     callToEnd.hangup();
     await _clearIncomingNotification();
+    if (callToEnd.id != null) {
+      _groupRoomByCallId.remove(callToEnd.id);
+    }
+    _pendingOutgoingGroupRoomId = null;
     _statusMessage = 'Ending call...';
     _isMuted = false;
     _isCallUiMinimized = false;
@@ -665,6 +702,7 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
       case CallStateEnum.CALL_INITIATION:
         if (callId != null) {
           _closedIncomingAlertCallIds.remove(callId);
+          _bindPendingGroupRoomToCall(callId, isIncoming: isIncomingCall);
           if (isIncomingCall) {
             _incomingCallId = callId;
             _statusMessage = 'Incoming call';
@@ -681,6 +719,7 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
       case CallStateEnum.PROGRESS:
       case CallStateEnum.CONNECTING:
         if (callId != null) {
+          _bindPendingGroupRoomToCall(callId, isIncoming: isIncomingCall);
           if (isIncomingCall) {
             if (_closedIncomingAlertCallIds.contains(callId)) {
               break;
@@ -729,6 +768,7 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
         _isCallUiMinimized = false;
         shouldClearIncomingAlerts = true;
         if (callId != null) {
+          _groupRoomByCallId.remove(callId);
           _closedIncomingAlertCallIds.add(callId);
           final wasAlertedCall = callId == _lastIncomingAlertCallId || _suppressedIncomingAlertCallIds.contains(callId);
           _activeIncomingAlertCallIds.remove(callId);
