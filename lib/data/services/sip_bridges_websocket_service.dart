@@ -21,8 +21,17 @@ class SipBridgeParticipant {
   final Map<String, dynamic>? extra;
   final String? extraB64;
 
-  String? get machineId => extra?['machineID']?.toString();
-  String? get avatar => extra?['avatar']?.toString();
+  String? get machineId =>
+      extra?['machineID']?.toString() ??
+      extra?['machineId']?.toString() ??
+      extra?['userID']?.toString() ??
+      extra?['userId']?.toString();
+  String? get avatar =>
+      extra?['avatar']?.toString() ??
+      extra?['imageURL']?.toString() ??
+      extra?['imageUrl']?.toString() ??
+      extra?['jpgImageURL']?.toString() ??
+      extra?['svgImageURL']?.toString();
 
   factory SipBridgeParticipant.fromJson(Map<String, dynamic> json) {
     final extraB64 = json['extraB64']?.toString();
@@ -42,17 +51,23 @@ class SipBridgeParticipant {
 }
 
 class SipBridgeRoom {
-  SipBridgeRoom({required this.bridge, required this.talking, required this.participants});
+  SipBridgeRoom({required this.bridge, required this.talking, required this.participants, this.displayName});
 
   final String bridge;
   final String? talking;
   final List<SipBridgeParticipant> participants;
+  final String? displayName;
 
   factory SipBridgeRoom.fromJson(Map<String, dynamic> json) {
     final participantsJson = json['participants'] as List<dynamic>? ?? const <dynamic>[];
+    final parsedDisplayName =
+        json['displayName']?.toString() ?? json['display_name']?.toString() ?? json['name']?.toString();
+    final parsedBridge = (json['bridge']?.toString() ?? json['roomId']?.toString() ?? '').trim();
+
     return SipBridgeRoom(
-      bridge: json['bridge']?.toString() ?? '',
+      bridge: parsedBridge,
       talking: json['talking']?.toString(),
+      displayName: parsedDisplayName?.trim().isEmpty == true ? null : parsedDisplayName?.trim(),
       participants: participantsJson
           .whereType<Map>()
           .map(
@@ -60,6 +75,28 @@ class SipBridgeRoom {
                 SipBridgeParticipant.fromJson(participantJson.map((key, value) => MapEntry(key.toString(), value))),
           )
           .toList(),
+    );
+  }
+}
+
+class SipRoomChatMessage {
+  SipRoomChatMessage({required this.roomId, required this.machineId, required this.message, required this.timestamp});
+
+  final String roomId;
+  final String machineId;
+  final String message;
+  final DateTime timestamp;
+
+  factory SipRoomChatMessage.fromJson(Map<String, dynamic> json, {String? fallbackRoomId}) {
+    final resolvedRoomId =
+        json['roomId']?.toString().trim() ?? json['bridge']?.toString().trim() ?? fallbackRoomId?.trim() ?? '';
+    final parsedTimestamp = DateTime.tryParse(json['timestamp']?.toString() ?? '');
+
+    return SipRoomChatMessage(
+      roomId: resolvedRoomId,
+      machineId: json['machineId']?.toString().trim() ?? '',
+      message: json['message']?.toString() ?? '',
+      timestamp: parsedTimestamp ?? DateTime.now().toUtc(),
     );
   }
 }
@@ -73,6 +110,9 @@ class SipBridgesWebSocketService extends ChangeNotifier {
   static const String _defaultBridgeWsUrl = 'ws://localhost:3000/ws/bridges';
 
   final List<SipBridgeRoom> _bridges = <SipBridgeRoom>[];
+  final Map<String, List<SipRoomChatMessage>> _chatMessagesByRoom = <String, List<SipRoomChatMessage>>{};
+  final Set<String> _desiredChatSubscriptions = <String>{};
+  final Set<String> _activeChatSubscriptions = <String>{};
 
   WebSocket? _socket;
   Timer? _reconnectTimer;
@@ -80,11 +120,24 @@ class SipBridgesWebSocketService extends ChangeNotifier {
   bool _isConnected = false;
   bool _manualDisconnect = false;
   String? _error;
+  String? _activeChatRoomId;
 
   List<SipBridgeRoom> get bridges => List<SipBridgeRoom>.unmodifiable(_bridges);
+  String? get activeChatRoomId => _activeChatRoomId;
+  String? get activeChatError => _error;
   bool get isConnecting => _isConnecting;
   bool get isConnected => _isConnected;
   String? get error => _error;
+
+  List<SipRoomChatMessage> chatMessagesForRoom(String roomId) {
+    final normalized = roomId.trim();
+    if (normalized.isEmpty) {
+      return const <SipRoomChatMessage>[];
+    }
+
+    final messages = _chatMessagesByRoom[normalized] ?? const <SipRoomChatMessage>[];
+    return List<SipRoomChatMessage>.unmodifiable(messages);
+  }
 
   Future<void> connect({String? url}) async {
     if (_isConnected) {
@@ -124,6 +177,7 @@ class SipBridgesWebSocketService extends ChangeNotifier {
       );
 
       requestBridges();
+      _sendPendingChatSubscriptions();
     } catch (e) {
       _handleDisconnect('Failed to connect to bridge websocket: $e');
     }
@@ -132,6 +186,79 @@ class SipBridgesWebSocketService extends ChangeNotifier {
   void requestBridges() {
     debugPrint('SIP bridges websocket -> {"type":"get_bridges"}');
     _send(<String, dynamic>{'type': 'get_bridges'});
+  }
+
+  Future<void> subscribeChat(String roomId) async {
+    final normalized = roomId.trim();
+    if (normalized.isEmpty) {
+      return;
+    }
+
+    _activeChatRoomId = normalized;
+    _desiredChatSubscriptions.add(normalized);
+
+    if (_isConnected) {
+      _sendSubscribeChat(normalized);
+      return;
+    }
+
+    await connect();
+  }
+
+  void unsubscribeChat(String roomId, {bool clearHistory = false}) {
+    final normalized = roomId.trim();
+    if (normalized.isEmpty) {
+      return;
+    }
+
+    if (_isConnected) {
+      _sendUnsubscribeChat(normalized);
+    }
+
+    _desiredChatSubscriptions.remove(normalized);
+    _activeChatSubscriptions.remove(normalized);
+    if (_activeChatRoomId == normalized) {
+      _activeChatRoomId = null;
+    }
+
+    if (clearHistory) {
+      _chatMessagesByRoom.remove(normalized);
+    }
+
+    notifyListeners();
+  }
+
+  void sendChatMessage({required String roomId, required String machineId, required String message}) {
+    final normalizedRoomId = roomId.trim();
+    final normalizedMachineId = machineId.trim();
+    final normalizedMessage = message.trim();
+
+    if (normalizedRoomId.isEmpty || normalizedMachineId.isEmpty || normalizedMessage.isEmpty) {
+      return;
+    }
+
+    _send(<String, dynamic>{
+      'type': 'chat_send',
+      'roomId': normalizedRoomId,
+      'machineId': normalizedMachineId,
+      'message': normalizedMessage,
+    });
+  }
+
+  void _sendSubscribeChat(String roomId) {
+    debugPrint('SIP bridges websocket -> {"type":"subscribe_chat","roomId":"$roomId"}');
+    _send(<String, dynamic>{'type': 'subscribe_chat', 'roomId': roomId});
+  }
+
+  void _sendUnsubscribeChat(String roomId) {
+    debugPrint('SIP bridges websocket -> {"type":"unsubscribe_chat","roomId":"$roomId"}');
+    _send(<String, dynamic>{'type': 'unsubscribe_chat', 'roomId': roomId});
+  }
+
+  void _sendPendingChatSubscriptions() {
+    for (final roomId in _desiredChatSubscriptions) {
+      _sendSubscribeChat(roomId);
+    }
   }
 
   void _send(Map<String, dynamic> payload) {
@@ -156,6 +283,16 @@ class SipBridgesWebSocketService extends ChangeNotifier {
       final map = decoded.map((key, value) => MapEntry(key.toString(), value));
       final messageType = map['type']?.toString();
 
+      if (messageType == 'chat_subscribed') {
+        _handleChatSubscribed(map);
+        return;
+      }
+
+      if (messageType == 'chat_message') {
+        _handleChatMessage(map);
+        return;
+      }
+
       if (messageType == 'bridge_removed') {
         final bridgeId = map['bridge']?.toString().trim();
         if (bridgeId != null && bridgeId.isNotEmpty) {
@@ -178,6 +315,18 @@ class SipBridgesWebSocketService extends ChangeNotifier {
           debugPrint('SIP bridges websocket <- bridge_created ($bridgeId, ${_bridges.length} total)');
           notifyListeners();
         }
+        return;
+      }
+
+      if (messageType == 'bridge_talking') {
+        final room = SipBridgeRoom.fromJson(map);
+        if (room.bridge.isEmpty) {
+          return;
+        }
+
+        _applyBridgePatch(<SipBridgeRoom>[room]);
+        debugPrint('SIP bridges websocket <- bridge_talking (${room.bridge})');
+        notifyListeners();
         return;
       }
 
@@ -211,6 +360,55 @@ class SipBridgesWebSocketService extends ChangeNotifier {
     }
   }
 
+  void _handleChatSubscribed(Map<String, dynamic> map) {
+    final roomId = map['roomId']?.toString().trim() ?? map['bridge']?.toString().trim() ?? '';
+    if (roomId.isEmpty) {
+      return;
+    }
+
+    final historyJson = map['history'] as List<dynamic>? ?? const <dynamic>[];
+    final history =
+        historyJson
+            .whereType<Map>()
+            .map(
+              (entry) => SipRoomChatMessage.fromJson(
+                entry.map((key, value) => MapEntry(key.toString(), value)),
+                fallbackRoomId: roomId,
+              ),
+            )
+            .where((message) => message.machineId.isNotEmpty && message.message.trim().isNotEmpty)
+            .toList()
+          ..sort((left, right) => left.timestamp.compareTo(right.timestamp));
+
+    _chatMessagesByRoom[roomId] = history;
+    _activeChatSubscriptions.add(roomId);
+    _activeChatRoomId = roomId;
+
+    debugPrint('SIP bridges websocket <- chat_subscribed ($roomId, ${history.length} history messages)');
+    notifyListeners();
+  }
+
+  void _handleChatMessage(Map<String, dynamic> map) {
+    final roomId = map['roomId']?.toString().trim() ?? map['bridge']?.toString().trim() ?? '';
+    if (roomId.isEmpty) {
+      return;
+    }
+
+    final message = SipRoomChatMessage.fromJson(map, fallbackRoomId: roomId);
+    if (message.machineId.isEmpty || message.message.trim().isEmpty) {
+      return;
+    }
+
+    final roomMessages = _chatMessagesByRoom.putIfAbsent(roomId, () => <SipRoomChatMessage>[]);
+    roomMessages.add(message);
+    roomMessages.sort((left, right) => left.timestamp.compareTo(right.timestamp));
+
+    _activeChatSubscriptions.add(roomId);
+
+    debugPrint('SIP bridges websocket <- chat_message ($roomId)');
+    notifyListeners();
+  }
+
   void _applyFullBridgeState(List<SipBridgeRoom> rooms) {
     _bridges
       ..clear()
@@ -232,7 +430,12 @@ class SipBridgesWebSocketService extends ChangeNotifier {
   void _applyBridgeOccupancyState(List<SipBridgeRoom> activeRooms) {
     for (var index = 0; index < _bridges.length; index++) {
       final existing = _bridges[index];
-      _bridges[index] = SipBridgeRoom(bridge: existing.bridge, talking: null, participants: const []);
+      _bridges[index] = SipBridgeRoom(
+        bridge: existing.bridge,
+        talking: null,
+        participants: const [],
+        displayName: existing.displayName,
+      );
     }
 
     _applyBridgePatch(activeRooms);
@@ -244,7 +447,7 @@ class SipBridgesWebSocketService extends ChangeNotifier {
       return;
     }
 
-    _bridges.add(SipBridgeRoom(bridge: bridgeId, talking: null, participants: const []));
+    _bridges.add(SipBridgeRoom(bridge: bridgeId, talking: null, participants: const [], displayName: null));
   }
 
   bool _applyBridgeRemoved(String bridgeId) {
@@ -279,6 +482,7 @@ class SipBridgesWebSocketService extends ChangeNotifier {
     _socket = null;
     _isConnected = false;
     _isConnecting = false;
+    _activeChatSubscriptions.clear();
     notifyListeners();
   }
 

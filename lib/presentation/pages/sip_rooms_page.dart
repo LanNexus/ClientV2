@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/services/app_settings_service.dart';
 import '../../data/services/auth_service.dart';
@@ -24,11 +26,19 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
   final AvatarConfigProvider _avatarProvider = AvatarConfigProvider();
   final AppSettingsService _settingsService = AppSettingsService();
   final AuthService _authService = AuthService();
+  final TextEditingController _chatMessageController = TextEditingController();
+  final ScrollController _chatScrollController = ScrollController();
+  final FocusNode _chatInputFocusNode = FocusNode();
 
   String? _selectedRoomId;
   String? _localMachineId;
   String? _localSipDisplayName;
   String? _localSipUsername;
+  String? _subscribedChatRoomId;
+  int _lastChatMessageCount = 0;
+  String? _lastChatRoomForScroll;
+  final Set<String> _expandedMessageTimestamps = <String>{};
+  static final RegExp _chatUrlPattern = RegExp(r'((https?:\/\/|www\.)[^\s]+)', caseSensitive: false);
 
   @override
   void initState() {
@@ -51,12 +61,19 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
       final normalized = widget.initialRoomId!.trim();
       if (normalized.isNotEmpty && normalized != _selectedRoomId) {
         _selectedRoomId = normalized;
+        unawaited(_subscribeChatRoom(normalized));
       }
     }
   }
 
   @override
   void dispose() {
+    if (_subscribedChatRoomId != null) {
+      _bridgesService.unsubscribeChat(_subscribedChatRoomId!);
+    }
+    _chatMessageController.dispose();
+    _chatScrollController.dispose();
+    _chatInputFocusNode.dispose();
     _sipBackend.removeListener(_onDataChanged);
     _bridgesService.removeListener(_onDataChanged);
     _authService.dispose();
@@ -72,7 +89,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
       }
 
       setState(() {
-        _localMachineId = machineId.trim().toLowerCase();
+        _localMachineId = machineId.trim();
         _localSipDisplayName = settings.displayName.trim().toLowerCase();
         _localSipUsername = settings.username.trim().toLowerCase();
       });
@@ -89,9 +106,85 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
   }
 
   Future<void> _joinRoom(String roomId) async {
+    await _subscribeChatRoom(roomId);
     _selectedRoomId = roomId;
     setState(() {});
-    await _sipBackend.joinGroupRoom(roomId: roomId, destination: roomId);
+  }
+
+  Future<void> _joinRoomCall(String roomId) async {
+    final normalizedRoomId = roomId.trim();
+    if (normalizedRoomId.isEmpty) {
+      return;
+    }
+
+    await _joinRoom(normalizedRoomId);
+    await _sipBackend.joinGroupRoom(roomId: normalizedRoomId, destination: normalizedRoomId);
+  }
+
+  Future<void> _handleCallAction() async {
+    if (_sipBackend.isInGroupRoom) {
+      await _sipBackend.hangUp();
+      return;
+    }
+
+    final selectedRoomId = _selectedRoomId?.trim();
+    if (selectedRoomId == null || selectedRoomId.isEmpty) {
+      return;
+    }
+
+    await _sipBackend.joinGroupRoom(roomId: selectedRoomId, destination: selectedRoomId);
+  }
+
+  Future<void> _subscribeChatRoom(String roomId) async {
+    final normalized = roomId.trim();
+    if (normalized.isEmpty) {
+      return;
+    }
+
+    final previousRoomId = _subscribedChatRoomId;
+    if (previousRoomId == normalized) {
+      return;
+    }
+
+    if (previousRoomId != null && previousRoomId.isNotEmpty) {
+      _bridgesService.unsubscribeChat(previousRoomId);
+    }
+
+    _subscribedChatRoomId = normalized;
+    _lastChatMessageCount = 0;
+    _lastChatRoomForScroll = normalized;
+    _expandedMessageTimestamps.clear();
+    await _bridgesService.subscribeChat(normalized);
+  }
+
+  Future<void> _sendChatMessage(String roomId) async {
+    final message = _chatMessageController.text.trim();
+    final machineId = _localMachineId?.trim() ?? '';
+
+    if (message.isEmpty || machineId.isEmpty) {
+      return;
+    }
+
+    _bridgesService.sendChatMessage(roomId: roomId, machineId: machineId, message: message);
+    _chatMessageController.clear();
+    _scrollChatToBottom();
+    if (mounted) {
+      _chatInputFocusNode.requestFocus();
+    }
+  }
+
+  void _scrollChatToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_chatScrollController.hasClients) {
+        return;
+      }
+
+      _chatScrollController.animateTo(
+        _chatScrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    });
   }
 
   SipBridgeRoom? _resolveSelectedRoom() {
@@ -114,6 +207,14 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
     return bridges.first;
   }
 
+  String _roomLabel(SipBridgeRoom room) {
+    final displayName = room.displayName?.trim();
+    if (displayName != null && displayName.isNotEmpty) {
+      return displayName;
+    }
+    return 'Room ${room.bridge}';
+  }
+
   Widget _buildParticipantsContent(BuildContext context, SipBridgeRoom room) {
     if (room.participants.length > 6) {
       return _buildParticipantsList(context, room);
@@ -123,13 +224,10 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
 
   Widget _buildRoomActionBar(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-
-    if (!_sipBackend.isInGroupRoom) {
-      return const SizedBox.shrink();
-    }
+    final isInCall = _sipBackend.isInGroupRoom;
+    final hasSelectedRoom = _selectedRoomId?.trim().isNotEmpty == true;
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
       decoration: BoxDecoration(
         color: colorScheme.surface,
         border: Border(top: BorderSide(color: colorScheme.outlineVariant)),
@@ -138,41 +236,44 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
         top: false,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: colorScheme.primaryContainer,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: colorScheme.primary, width: 1.4),
-            boxShadow: [
-              BoxShadow(color: colorScheme.shadow.withValues(alpha: 0.2), blurRadius: 14, offset: const Offset(0, 4)),
-            ],
-          ),
-          child: Stack(
-            alignment: Alignment.center,
+
+          child: Row(
             children: [
-              Align(alignment: Alignment.centerLeft, child: _buildActionBarUserAvatar(context)),
-              Center(
+              _buildActionBarUserAvatar(context),
+              const SizedBox(width: 10),
+              Expanded(
                 child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    FilledButton.tonalIcon(
-                      onPressed: _sipBackend.toggleMute,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: colorScheme.surface,
-                        foregroundColor: colorScheme.onSurface,
+                    if (isInCall)
+                      SizedBox(
+                        height: 50,
+                        width: 50,
+                        child: IconButton.filledTonal(
+                          tooltip: _sipBackend.isMuted ? 'Unmute' : 'Mute',
+                          onPressed: _sipBackend.toggleMute,
+                          style: IconButton.styleFrom(
+                            backgroundColor: colorScheme.surfaceContainerLow,
+                            foregroundColor: colorScheme.onSurface,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: Icon(_sipBackend.isMuted ? Icons.mic_off : Icons.mic),
+                        ),
                       ),
-                      icon: Icon(_sipBackend.isMuted ? Icons.mic_off : Icons.mic),
-                      label: Text(_sipBackend.isMuted ? 'Unmute' : 'Mute'),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton.icon(
-                      onPressed: _sipBackend.hangUp,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: colorScheme.error,
-                        foregroundColor: colorScheme.onError,
+                    if (isInCall) const SizedBox(width: 8),
+                    SizedBox(
+                      height: 50,
+                      width: 50,
+                      child: IconButton.filled(
+                        tooltip: isInCall ? 'Disconnect' : 'Join call',
+                        onPressed: isInCall || hasSelectedRoom ? _handleCallAction : null,
+                        style: IconButton.styleFrom(
+                          backgroundColor: isInCall ? colorScheme.error : colorScheme.primary,
+                          foregroundColor: isInCall ? colorScheme.onError : colorScheme.onPrimary,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        icon: Icon(isInCall ? Icons.call_end : Icons.call),
                       ),
-                      icon: const Icon(Icons.call_end),
-                      label: const Text('Disconnect'),
                     ),
                   ],
                 ),
@@ -195,8 +296,8 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
 
     return GridView.builder(
       padding: const EdgeInsets.all(20),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: (MediaQuery.of(context).size.width ~/ 300).clamp(0, 10),
         crossAxisSpacing: 16,
         mainAxisSpacing: 16,
         childAspectRatio: 0.9,
@@ -206,57 +307,64 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
         final participant = participants[index];
         final isTalking = participant.talking;
 
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-          decoration: BoxDecoration(
-            color: isTalking ? colorScheme.primaryContainer.withValues(alpha: 0.6) : colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isTalking ? colorScheme.primary : colorScheme.outlineVariant,
-              width: isTalking ? 1.6 : 1,
-            ),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(2),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: isTalking ? colorScheme.primary : colorScheme.outlineVariant, width: 2),
-                ),
-                child: CircleAvatar(
-                  radius: 28,
-                  backgroundColor: Colors.transparent,
-                  child: _buildParticipantAvatar(context, participant, radius: 28, isTalking: isTalking),
+        return LayoutBuilder(
+          builder: (context, itemConstraints) {
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+              decoration: BoxDecoration(
+                color: isTalking ? colorScheme.primaryContainer.withAlpha(153) : colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: isTalking ? colorScheme.primary : colorScheme.outlineVariant,
+                  width: isTalking ? 1.6 : 1,
                 ),
               ),
-              const SizedBox(height: 10),
-              Text(
-                participant.user,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: isTalking ? colorScheme.onPrimaryContainer : colorScheme.onSurface,
-                ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final targetRadius = (constraints.maxWidth / 3).clamp(32.0, 64.0);
+
+                  return Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      CircleAvatar(
+                        radius: targetRadius,
+                        backgroundColor: Colors.transparent,
+                        child: _buildParticipantAvatar(
+                          context,
+                          participant,
+                          radius: targetRadius,
+                          isTalking: isTalking,
+                        ),
+                      ),
+
+                      const SizedBox(height: 10),
+                      Text(
+                        participant.user,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: isTalking ? colorScheme.onPrimaryContainer : colorScheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        isTalking ? 'Talking' : 'Connected',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: textTheme.labelSmall?.copyWith(
+                          color: isTalking ? colorScheme.primary : colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
-              const SizedBox(height: 4),
-              Text(
-                isTalking ? 'Talking' : 'Connected',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: textTheme.labelSmall?.copyWith(
-                  color: isTalking ? colorScheme.primary : colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
@@ -272,9 +380,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
         final participant = room.participants[index];
         final isTalking = participant.talking;
 
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut,
+        return Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(
             color: isTalking ? colorScheme.primaryContainer.withValues(alpha: 0.6) : colorScheme.surfaceContainerLow,
@@ -341,7 +447,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
 
   bool _isCurrentUserParticipant(SipBridgeParticipant participant) {
     final participantMachineId = participant.machineId?.trim().toLowerCase();
-    final localMachineId = _localMachineId;
+    final localMachineId = _localMachineId?.trim().toLowerCase();
 
     if (participantMachineId != null && participantMachineId.isNotEmpty && localMachineId != null) {
       if (participantMachineId == localMachineId) {
@@ -377,7 +483,10 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
 
     if (_isCurrentUserParticipant(participant)) {
       return DiceBearAvatarService.toCircularAvatar(
-        _avatarProvider.generateAvatarWithFeatures(size: (radius * 2).round(), backgroundColor: colorScheme.primary),
+        _avatarProvider.generateAvatarWithFeatures(
+          size: (radius * 2).round(),
+          backgroundColor: colorScheme.onSurfaceVariant,
+        ),
         radius: radius,
       );
     }
@@ -401,9 +510,55 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
 
     return Container(
       child: DiceBearAvatarService.toCircularAvatar(
-        _avatarProvider.generateAvatarWithFeatures(size: 32, backgroundColor: colorScheme.primary),
+        _avatarProvider.generateAvatarWithFeatures(size: 32, backgroundColor: colorScheme.onSurfaceVariant),
         radius: 25,
       ),
+    );
+  }
+
+  Widget _buildRoomSubtitle(BuildContext context, SipBridgeRoom room) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final participants = room.participants;
+
+    if (participants.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ...participants.take(3).map((participant) {
+          final isTalking = participant.talking;
+          final isCurrentUser = _isCurrentUserParticipant(participant);
+
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(
+              children: [
+                _buildParticipantAvatar(context, participant, radius: 15, isTalking: isTalking),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    isCurrentUser ? '${participant.user} (You)' : participant.user,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.bodySmall?.copyWith(
+                      fontWeight: isTalking ? FontWeight.w700 : FontWeight.w500,
+                      color: isTalking ? colorScheme.primary : colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }),
+        if (participants.length > 3)
+          Text(
+            'and ${participants.length - 3} more',
+            style: textTheme.labelSmall?.copyWith(color: colorScheme.onSurfaceVariant),
+          ),
+      ],
     );
   }
 
@@ -426,11 +581,417 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
     return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
   }
 
+  String _formatChatTimestamp(DateTime timestamp) {
+    final local = timestamp.toLocal();
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '$hour:$minute';
+  }
+
+  String _chatMessageToggleKey(SipRoomChatMessage message) {
+    return '${message.roomId}|${message.machineId}|${message.timestamp.toUtc().toIso8601String()}|${message.message}';
+  }
+
+  void _toggleMessageTimestamp(SipRoomChatMessage message) {
+    final key = _chatMessageToggleKey(message);
+    setState(() {
+      if (_expandedMessageTimestamps.contains(key)) {
+        _expandedMessageTimestamps.remove(key);
+      } else {
+        _expandedMessageTimestamps.add(key);
+      }
+    });
+  }
+
+  bool _isSameChatDay(DateTime left, DateTime right) {
+    final leftLocal = left.toLocal();
+    final rightLocal = right.toLocal();
+    return leftLocal.year == rightLocal.year && leftLocal.month == rightLocal.month && leftLocal.day == rightLocal.day;
+  }
+
+  String _formatChatDateLabel(DateTime timestamp) {
+    final value = timestamp.toLocal();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final messageDate = DateTime(value.year, value.month, value.day);
+    final daysDiff = today.difference(messageDate).inDays;
+
+    if (daysDiff == 0) {
+      return 'Today';
+    }
+    if (daysDiff == 1) {
+      return 'Yesterday';
+    }
+
+    const months = <String>['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final month = months[value.month - 1];
+    return '$month ${value.day}, ${value.year}';
+  }
+
+  bool _isLinkedChatMessage(SipRoomChatMessage current, SipRoomChatMessage adjacent) {
+    final currentSender = current.machineId.trim().toLowerCase();
+    final adjacentSender = adjacent.machineId.trim().toLowerCase();
+    if (currentSender.isEmpty || adjacentSender.isEmpty || currentSender != adjacentSender) {
+      return false;
+    }
+
+    final delta = current.timestamp.difference(adjacent.timestamp).inMinutes.abs();
+    return delta <= 2;
+  }
+
+  String _trimTrailingPunctuation(String value) {
+    return value.replaceFirst(RegExp(r'[\.,!\?;:]+$'), '');
+  }
+
+  Uri? _normalizeChatLinkUri(String rawValue) {
+    final trimmed = _trimTrailingPunctuation(rawValue.trim());
+    if (trimmed.isEmpty) {
+      return null;
+    }
+
+    final prefixed = trimmed.startsWith('www.') ? 'https://$trimmed' : trimmed;
+    final parsed = Uri.tryParse(prefixed);
+    if (parsed == null) {
+      return null;
+    }
+
+    if (parsed.scheme != 'http' && parsed.scheme != 'https') {
+      return null;
+    }
+
+    return parsed;
+  }
+
+  Future<void> _openChatLink(String rawValue) async {
+    final uri = _normalizeChatLinkUri(rawValue);
+    if (uri == null) {
+      return;
+    }
+
+    final launched = await launchUrl(uri, mode: LaunchMode.platformDefault);
+    if (!launched || !mounted) {
+      return;
+    }
+  }
+
+  List<InlineSpan> _buildChatMessageSpans(
+    BuildContext context,
+    String message,
+    TextStyle? baseStyle,
+    TextStyle? linkStyle,
+  ) {
+    final spans = <InlineSpan>[];
+    var start = 0;
+
+    for (final match in _chatUrlPattern.allMatches(message)) {
+      if (match.start > start) {
+        spans.add(TextSpan(text: message.substring(start, match.start), style: baseStyle));
+      }
+
+      final rawUrl = match.group(0);
+      if (rawUrl != null && rawUrl.isNotEmpty) {
+        final displayUrl = _trimTrailingPunctuation(rawUrl);
+        spans.add(
+          TextSpan(
+            text: displayUrl,
+            style: linkStyle,
+            recognizer: TapGestureRecognizer()..onTap = () => unawaited(_openChatLink(rawUrl)),
+          ),
+        );
+
+        final trailing = rawUrl.substring(displayUrl.length);
+        if (trailing.isNotEmpty) {
+          spans.add(TextSpan(text: trailing, style: baseStyle));
+        }
+      }
+
+      start = match.end;
+    }
+
+    if (start < message.length) {
+      spans.add(TextSpan(text: message.substring(start), style: baseStyle));
+    }
+
+    if (spans.isEmpty) {
+      return <InlineSpan>[TextSpan(text: message, style: baseStyle)];
+    }
+
+    return spans;
+  }
+
+  String _resolveChatSenderLabel(SipBridgeRoom room, String machineId, {required bool isOwnMessage}) {
+    if (isOwnMessage) {
+      return 'You';
+    }
+
+    final normalizedMachineId = machineId.trim().toLowerCase();
+    if (normalizedMachineId.isEmpty) {
+      return 'Unknown';
+    }
+
+    for (final participant in room.participants) {
+      final participantMachineId = participant.machineId?.trim().toLowerCase();
+      if (participantMachineId == null || participantMachineId.isEmpty) {
+        continue;
+      }
+
+      if (participantMachineId == normalizedMachineId) {
+        final userName = participant.user.trim();
+        if (userName.isNotEmpty) {
+          return userName;
+        }
+      }
+    }
+
+    return machineId;
+  }
+
+  Widget _buildRoomChatPanel(BuildContext context, SipBridgeRoom room) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final chatMessages = _bridgesService.chatMessagesForRoom(room.bridge);
+
+    if (_lastChatRoomForScroll != room.bridge || chatMessages.length != _lastChatMessageCount) {
+      _lastChatRoomForScroll = room.bridge;
+      _lastChatMessageCount = chatMessages.length;
+      _scrollChatToBottom();
+    }
+
+    return Container(
+      color: colorScheme.surfaceContainerLow,
+      child: Column(
+        children: [
+          Expanded(
+            child: chatMessages.isEmpty
+                ? Center(
+                    child: Text(
+                      'No chat messages yet',
+                      style: textTheme.bodyLarge?.copyWith(color: colorScheme.onSurfaceVariant),
+                    ),
+                  )
+                : ListView.separated(
+                    controller: _chatScrollController,
+                    padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+                    itemCount: chatMessages.length,
+                    separatorBuilder: (_, index) {
+                      final current = chatMessages[index];
+                      final next = chatMessages[index + 1];
+                      return SizedBox(height: _isLinkedChatMessage(current, next) ? 2 : 10);
+                    },
+                    itemBuilder: (context, index) {
+                      final message = chatMessages[index];
+                      final previous = index > 0 ? chatMessages[index - 1] : null;
+                      final next = index < chatMessages.length - 1 ? chatMessages[index + 1] : null;
+                      final showDateDivider =
+                          previous == null || !_isSameChatDay(message.timestamp, previous.timestamp);
+                      final localMachineId = _localMachineId?.trim().toLowerCase() ?? '';
+                      final isOwnMessage =
+                          localMachineId.isNotEmpty && message.machineId.trim().toLowerCase() == localMachineId;
+                      final linkedWithPrevious = previous != null && _isLinkedChatMessage(message, previous);
+                      final linkedWithNext = next != null && _isLinkedChatMessage(message, next);
+                      final isLastMessage = index == chatMessages.length - 1;
+                      final senderLabel = _resolveChatSenderLabel(room, message.machineId, isOwnMessage: isOwnMessage);
+                      final avatarLabel = senderLabel == 'You' ? 'Y' : _participantInitials(senderLabel);
+                      final showTimestamp = _expandedMessageTimestamps.contains(_chatMessageToggleKey(message));
+
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (showDateDivider)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Align(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: colorScheme.primaryContainer,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(color: colorScheme.primary.withValues(alpha: 0.35)),
+                                  ),
+                                  child: Text(
+                                    _formatChatDateLabel(message.timestamp),
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: colorScheme.onPrimaryContainer,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            mainAxisAlignment: isOwnMessage ? MainAxisAlignment.end : MainAxisAlignment.start,
+                            children: [
+                              if (!isOwnMessage)
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 10),
+                                  child: linkedWithPrevious
+                                      ? const SizedBox(width: 32, height: 32)
+                                      : CircleAvatar(
+                                          radius: 16,
+                                          backgroundColor: colorScheme.secondaryContainer,
+                                          child: Text(
+                                            avatarLabel,
+                                            style: textTheme.labelSmall?.copyWith(
+                                              color: colorScheme.onSecondaryContainer,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                ),
+                              Flexible(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: isOwnMessage ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                                  children: [
+                                    GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () => _toggleMessageTimestamp(message),
+                                      child: Container(
+                                        constraints: const BoxConstraints(maxWidth: 400, minWidth: 200),
+                                        padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
+                                        decoration: BoxDecoration(
+                                          color: isOwnMessage ? colorScheme.primary : colorScheme.surface,
+                                          borderRadius: BorderRadius.only(
+                                            topLeft: Radius.circular(linkedWithPrevious ? 18 : 18),
+                                            topRight: Radius.circular(linkedWithPrevious ? 4 : 18),
+                                            bottomLeft: Radius.circular(linkedWithNext ? 18 : (isOwnMessage ? 18 : 4)),
+                                            bottomRight: Radius.circular(
+                                              linkedWithNext ? 4 : (isOwnMessage ? (isLastMessage ? 18 : 4) : 18),
+                                            ),
+                                          ),
+                                          border: Border.all(
+                                            color: isOwnMessage
+                                                ? colorScheme.primary
+                                                : colorScheme.outlineVariant.withValues(alpha: 0.85),
+                                          ),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: colorScheme.shadow.withValues(alpha: isOwnMessage ? 0.16 : 0.08),
+                                              blurRadius: isOwnMessage ? 10 : 7,
+                                              offset: const Offset(0, 2),
+                                            ),
+                                          ],
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Padding(
+                                              padding: const EdgeInsets.only(bottom: 6),
+                                              child: Text(
+                                                senderLabel,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: textTheme.labelMedium?.copyWith(
+                                                  fontWeight: FontWeight.w700,
+                                                  color: isOwnMessage
+                                                      ? colorScheme.onPrimary
+                                                      : colorScheme.onSurfaceVariant,
+                                                ),
+                                              ),
+                                            ),
+                                            SelectableText.rich(
+                                              TextSpan(
+                                                children: _buildChatMessageSpans(
+                                                  context,
+                                                  message.message,
+                                                  textTheme.bodyMedium?.copyWith(
+                                                    color: isOwnMessage ? colorScheme.onPrimary : colorScheme.onSurface,
+                                                    height: 1.35,
+                                                  ),
+                                                  textTheme.bodyMedium?.copyWith(
+                                                    color: isOwnMessage ? colorScheme.onPrimary : colorScheme.primary,
+                                                    decoration: TextDecoration.underline,
+                                                    height: 1.35,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    if (showTimestamp)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 4, right: 4, left: 4),
+                                        child: Text(
+                                          _formatChatTimestamp(message.timestamp),
+                                          style: textTheme.labelSmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+          ),
+          Container(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+            decoration: BoxDecoration(
+              color: colorScheme.surface,
+              border: Border(top: BorderSide(color: colorScheme.outlineVariant)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: colorScheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: colorScheme.outlineVariant),
+                    ),
+                    child: TextField(
+                      controller: _chatMessageController,
+                      focusNode: _chatInputFocusNode,
+                      textInputAction: TextInputAction.send,
+                      minLines: 1,
+                      maxLines: 4,
+                      decoration: const InputDecoration(
+                        hintText: 'Type a message…',
+                        border: InputBorder.none,
+                        contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        isDense: true,
+                      ),
+                      onSubmitted: (_) => _sendChatMessage(room.bridge),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: IconButton.filled(
+                    tooltip: 'Send message',
+                    onPressed: () => _sendChatMessage(room.bridge),
+                    icon: const Icon(Icons.send_rounded),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final selectedRoom = _resolveSelectedRoom();
+
+    if (selectedRoom != null && selectedRoom.bridge != _subscribedChatRoomId) {
+      unawaited(_subscribeChatRoom(selectedRoom.bridge));
+    }
+
+    final canJoinSelectedRoom =
+        selectedRoom != null &&
+        (_sipBackend.activeGroupRoomId == null || _sipBackend.activeGroupRoomId != selectedRoom.bridge);
+    const headerActionHeight = 40.0;
 
     return Row(
       children: [
@@ -477,29 +1038,35 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
 
                     return Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      child: Material(
-                        color: isSelected ? colorScheme.secondaryContainer : Colors.transparent,
-                        borderRadius: BorderRadius.circular(8),
-                        child: ListTile(
-                          dense: true,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                          leading: Icon(isActiveRoom ? Icons.record_voice_over : Icons.volume_up_outlined),
-                          title: Text('Room ${room.bridge}'),
-                          subtitle: Text('${room.participants.length} connected'),
-                          trailing: FilledButton.tonal(
-                            onPressed: () => _joinRoom(room.bridge),
-                            child: Text(isActiveRoom ? 'Joined' : 'Join'),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Material(
+                            color: isSelected ? colorScheme.secondaryContainer : Colors.transparent,
+                            borderRadius: BorderRadius.circular(8),
+                            child: ListTile(
+                              dense: true,
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                              leading: Icon(
+                                color: colorScheme.onSecondaryContainer,
+                                isActiveRoom ? Icons.record_voice_over : Icons.volume_up_outlined,
+                              ),
+                              title: Text(_roomLabel(room), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              subtitle: Text('${room.participants.length} connected'),
+                              onTap: () => _joinRoom(room.bridge),
+                            ),
                           ),
-                          onTap: () {
-                            _selectedRoomId = room.bridge;
-                            setState(() {});
-                          },
-                        ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 6, 8, 10),
+                            child: _buildRoomSubtitle(context, room),
+                          ),
+                        ],
                       ),
                     );
                   },
                 ),
               ),
+              _buildRoomActionBar(context),
             ],
           ),
         ),
@@ -518,32 +1085,56 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
                       padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
                       child: Row(
                         children: [
-                          Text(
-                            'Room ${selectedRoom.bridge}',
-                            style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
+                          Expanded(
+                            child: Text(
+                              _roomLabel(selectedRoom),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
+                            ),
                           ),
                           const SizedBox(width: 12),
-                          if (_sipBackend.activeGroupRoomId == selectedRoom.bridge)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: colorScheme.primaryContainer,
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              child: Text(
-                                'Connected',
-                                style: textTheme.labelMedium?.copyWith(
-                                  color: colorScheme.onPrimaryContainer,
-                                  fontWeight: FontWeight.w600,
+                          if (canJoinSelectedRoom)
+                            SizedBox(
+                              height: headerActionHeight,
+                              child: FilledButton.icon(
+                                onPressed: () => _joinRoomCall(selectedRoom.bridge),
+                                style: FilledButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                 ),
+                                icon: const Icon(Icons.call),
+                                label: const Text('Join'),
+                              ),
+                            ),
+                          const SizedBox(width: 12),
+                          if (_sipBackend.activeGroupRoomId == selectedRoom.bridge)
+                            SizedBox(
+                              height: headerActionHeight,
+                              child: FilledButton(
+                                onPressed: null,
+                                style: FilledButton.styleFrom(
+                                  disabledBackgroundColor: colorScheme.primaryContainer,
+                                  disabledForegroundColor: colorScheme.onPrimaryContainer,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                child: const Text('Connected'),
                               ),
                             ),
                         ],
                       ),
                     ),
                     const Divider(height: 1),
-                    Expanded(child: _buildParticipantsContent(context, selectedRoom)),
-                    _buildRoomActionBar(context),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          SizedBox(height: 260, child: _buildParticipantsContent(context, selectedRoom)),
+                          const Divider(height: 1),
+                          Expanded(child: _buildRoomChatPanel(context, selectedRoom)),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
         ),
