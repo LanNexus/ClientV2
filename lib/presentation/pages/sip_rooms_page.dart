@@ -38,6 +38,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
   int _lastChatMessageCount = 0;
   String? _lastChatRoomForScroll;
   final Set<String> _expandedMessageTimestamps = <String>{};
+  static const bool _reverseChatList = true;
   static final RegExp _chatUrlPattern = RegExp(r'((https?:\/\/|www\.)[^\s]+)', caseSensitive: false);
 
   @override
@@ -173,17 +174,25 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
     }
   }
 
-  void _scrollChatToBottom() {
+  void _scrollChatToBottom({bool animated = true}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_chatScrollController.hasClients) {
         return;
       }
 
-      _chatScrollController.animateTo(
-        _chatScrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-      );
+      final targetOffset = _reverseChatList
+          ? _chatScrollController.position.minScrollExtent
+          : _chatScrollController.position.maxScrollExtent;
+
+      if (animated) {
+        _chatScrollController.animateTo(
+          targetOffset,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      } else {
+        _chatScrollController.jumpTo(targetOffset);
+      }
     });
   }
 
@@ -716,12 +725,13 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
   Widget _buildRoomChatPanel(BuildContext context, SipBridgeRoom room) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final chatMessages = _bridgesService.chatMessagesForRoom(room.bridge);
+    final chatMessages = [..._bridgesService.chatMessagesForRoom(room.bridge)]
+      ..sort((left, right) => right.timestamp.compareTo(left.timestamp));
 
     if (_lastChatRoomForScroll != room.bridge || chatMessages.length != _lastChatMessageCount) {
       _lastChatRoomForScroll = room.bridge;
       _lastChatMessageCount = chatMessages.length;
-      _scrollChatToBottom();
+      _scrollChatToBottom(animated: false);
     }
 
     return Container(
@@ -738,6 +748,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
                   )
                 : ListView.separated(
                     controller: _chatScrollController,
+                    reverse: _reverseChatList,
                     padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
                     itemCount: chatMessages.length,
                     separatorBuilder: (_, index) {
@@ -747,16 +758,16 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
                     },
                     itemBuilder: (context, index) {
                       final message = chatMessages[index];
-                      final previous = index > 0 ? chatMessages[index - 1] : null;
-                      final next = index < chatMessages.length - 1 ? chatMessages[index + 1] : null;
+                      final newerMessage = index > 0 ? chatMessages[index - 1] : null;
+                      final olderMessage = index < chatMessages.length - 1 ? chatMessages[index + 1] : null;
                       final showDateDivider =
-                          previous == null || !_isSameChatDay(message.timestamp, previous.timestamp);
+                          olderMessage == null || !_isSameChatDay(message.timestamp, olderMessage.timestamp);
                       final localMachineId = _localMachineId?.trim().toLowerCase() ?? '';
                       final isOwnMessage =
                           localMachineId.isNotEmpty && message.machineId.trim().toLowerCase() == localMachineId;
-                      final linkedWithPrevious = previous != null && _isLinkedChatMessage(message, previous);
-                      final linkedWithNext = next != null && _isLinkedChatMessage(message, next);
-                      final isLastMessage = index == chatMessages.length - 1;
+                      final linkedWithPrevious = olderMessage != null && _isLinkedChatMessage(message, olderMessage);
+                      final linkedWithNext = newerMessage != null && _isLinkedChatMessage(message, newerMessage);
+                      final isLastMessage = index == 0;
                       final senderLabel = _resolveChatSenderLabel(room, message.machineId, isOwnMessage: isOwnMessage);
                       final avatarLabel = senderLabel == 'You' ? 'Y' : _participantInitials(senderLabel);
                       final showTimestamp = _expandedMessageTimestamps.contains(_chatMessageToggleKey(message));
