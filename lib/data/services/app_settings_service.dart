@@ -20,17 +20,6 @@ class SipSettings {
     required this.port,
     required this.useSecureWebSocket,
   });
-
-  static const SipSettings defaults = SipSettings(
-    displayName: 'Test User',
-    username: '1000',
-    authUser: '1000',
-    password: '1234',
-    server: 'sip.example.com',
-    sipDomain: 'sip.example.com',
-    port: '8089',
-    useSecureWebSocket: false,
-  );
 }
 
 class AppSettingsService {
@@ -90,14 +79,14 @@ class AppSettingsService {
   Future<SipSettings> getSipSettings() async {
     final prefs = await SharedPreferences.getInstance();
     return SipSettings(
-      displayName: prefs.getString(_sipDisplayNameKey) ?? SipSettings.defaults.displayName,
-      username: prefs.getString(_sipUsernameKey) ?? SipSettings.defaults.username,
-      authUser: prefs.getString(_sipAuthUserKey) ?? SipSettings.defaults.authUser,
-      password: prefs.getString(_sipPasswordKey) ?? SipSettings.defaults.password,
-      server: prefs.getString(_sipServerKey) ?? SipSettings.defaults.server,
-      sipDomain: prefs.getString(_sipDomainKey) ?? SipSettings.defaults.sipDomain,
-      port: prefs.getString(_sipPortKey) ?? SipSettings.defaults.port,
-      useSecureWebSocket: prefs.getBool(_sipUseSecureWebSocketKey) ?? SipSettings.defaults.useSecureWebSocket,
+      displayName: prefs.getString(_sipDisplayNameKey) ?? '',
+      username: prefs.getString(_sipUsernameKey) ?? '',
+      authUser: prefs.getString(_sipAuthUserKey) ?? '',
+      password: prefs.getString(_sipPasswordKey) ?? '',
+      server: prefs.getString(_sipServerKey) ?? '',
+      sipDomain: prefs.getString(_sipDomainKey) ?? '',
+      port: prefs.getString(_sipPortKey) ?? '',
+      useSecureWebSocket: prefs.getBool(_sipUseSecureWebSocketKey) ?? false,
     );
   }
 

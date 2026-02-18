@@ -494,7 +494,7 @@ class _CachedCircularAvatarState extends State<_CachedCircularAvatar> {
   void initState() {
     super.initState();
     _currentUrl = DiceBearAvatarService.generateUrl(widget.avatar);
-    _svgWidget = _buildSvg(_currentUrl);
+    _svgWidget = _buildSvg(_currentUrl, widget.radius * 2, widget.radius * 2);
   }
 
   @override
@@ -504,15 +504,15 @@ class _CachedCircularAvatarState extends State<_CachedCircularAvatar> {
     final newUrl = DiceBearAvatarService.generateUrl(widget.avatar);
     if (newUrl != _currentUrl) {
       _currentUrl = newUrl;
-      _svgWidget = _buildSvg(_currentUrl);
+      _svgWidget = _buildSvg(_currentUrl, widget.radius * 2, widget.radius * 2);
     }
   }
 
-  Widget _buildSvg(String url) {
+  Widget _buildSvg(String url, double width, double height) {
     return SvgPicture.network(
       url,
-      width: 44,
-      height: 44,
+      width: width,
+      height: height,
       fit: BoxFit.cover,
       placeholderBuilder: (context) => Icon(Icons.person, size: 44),
     );

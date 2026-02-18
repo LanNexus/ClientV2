@@ -16,6 +16,13 @@ import '../../data/repositories/game_repository_impl.dart';
 import '../../data/services/game_storage_service.dart';
 import '../../data/services/image_cache_service.dart';
 import '../../data/services/sip_backend_service.dart';
+import '../../data/services/auth_service.dart';
+import '../../data/services/app_settings_service.dart';
+import '../../data/services/user_sip_coordinator_service.dart';
+import '../../data/services/avatar_sync_coordinator_service.dart';
+import '../../data/services/sip_bridges_websocket_service.dart';
+import '../../data/services/voip_config_service.dart';
+import '../../core/utils/dio_client.dart';
 
 import '../../data/services/dicebear_avatar_service.dart';
 
@@ -40,6 +47,8 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
   bool _isAppForeground = true;
   bool _incomingSnackVisible = false;
   String? _incomingSnackCallId;
+  UserSipCoordinatorService? _sipCoordinator;
+  AvatarSyncCoordinatorService? _avatarSyncCoordinator;
 
   @override
   void initState() {
@@ -47,6 +56,19 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
     WidgetsBinding.instance.addObserver(this);
     unawaited(_sipBackend.initialize());
     _sipBackend.addListener(_onSipBackendChanged);
+
+    // Initialize SIP coordinator to auto-register when user data arrives
+    _sipCoordinator = UserSipCoordinatorService(
+      authService: AuthService(),
+      settingsService: AppSettingsService(),
+      sipBackend: _sipBackend,
+    );
+    _sipCoordinator!.startListening();
+
+    // Initialize avatar sync coordinator to check avatar sync when user logs in
+    _avatarSyncCoordinator = AvatarSyncCoordinatorService(authService: AuthService(), router: GoRouter.of(context));
+    _avatarSyncCoordinator!.startListening();
+
     _incomingCallAlertSubscription = _sipBackend.incomingCallAlerts.listen((callId) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _showIncomingCallSnackCard(callId);
@@ -55,12 +77,14 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
     _animationController = AnimationController(vsync: this, duration: const Duration(milliseconds: 300));
     _previousLocation = widget.state.uri.path;
 
-    // Set initial state without animation
-    if (_previousLocation == '/settings' ||
+    // Set initial state without animation for detail pages (back button pages)
+    final isDetailPage =
+        _previousLocation == '/avatar-editor' ||
+        _previousLocation == '/avatar-sync' ||
         _previousLocation == '/sip-test' ||
         _previousLocation == '/sip-call' ||
-        _previousLocation == '/sip-rooms' ||
-        _previousLocation.startsWith('/game/')) {
+        _previousLocation.startsWith('/game/');
+    if (isDetailPage) {
       _animationController.value = 1.0;
     }
   }
@@ -74,21 +98,31 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
     if (oldLocation != newLocation) {
       _previousLocation = newLocation;
 
-      final oldIsMenu = oldLocation == '/' || oldLocation == '/dashboard';
-      final newIsMenu = newLocation == '/' || newLocation == '/dashboard';
-      final oldIsBack =
+      // Top-level pages: Server Discovery, Game Library, Schedules, Settings, Voice Rooms
+      final oldIsMenu =
+          oldLocation == '/' ||
+          oldLocation == '/dashboard' ||
+          oldLocation == '/schedules' ||
           oldLocation == '/settings' ||
+          oldLocation == '/sip-rooms';
+      final newIsMenu =
+          newLocation == '/' ||
+          newLocation == '/dashboard' ||
+          newLocation == '/schedules' ||
+          newLocation == '/settings' ||
+          newLocation == '/sip-rooms';
+      // Detail pages: Everything else
+      final oldIsBack =
           oldLocation == '/avatar-editor' ||
+          oldLocation == '/avatar-sync' ||
           oldLocation == '/sip-test' ||
           oldLocation == '/sip-call' ||
-          oldLocation == '/sip-rooms' ||
           oldLocation.startsWith('/game/');
       final newIsBack =
-          newLocation == '/settings' ||
           newLocation == '/avatar-editor' ||
+          newLocation == '/avatar-sync' ||
           newLocation == '/sip-test' ||
           newLocation == '/sip-call' ||
-          newLocation == '/sip-rooms' ||
           newLocation.startsWith('/game/');
 
       // Animate forward when going from menu page to back page
@@ -110,11 +144,16 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
 
   @override
   void dispose() {
+    print('ShellLayout.dispose: DISPOSING shell layout!');
     WidgetsBinding.instance.removeObserver(this);
     _incomingCallAlertSubscription?.cancel();
     _sipBackend.removeListener(_onSipBackendChanged);
+    print('ShellLayout.dispose: Disposing coordinator...');
+    _sipCoordinator?.dispose();
+    _avatarSyncCoordinator?.dispose();
     _animationController.dispose();
     super.dispose();
+    print('ShellLayout.dispose: Shell layout disposed');
   }
 
   void _onSipBackendChanged() {
@@ -417,6 +456,8 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
       return 'LAN Nexus - Voice Rooms';
     } else if (location == '/avatar-editor') {
       return 'LAN Nexus - Avatar Editor';
+    } else if (location == '/avatar-sync') {
+      return 'LAN Nexus - Avatar Sync';
     } else if (location.startsWith('/game/')) {
       // Try to get game from extra
       final game = widget.state.extra as Game?;
@@ -429,7 +470,15 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
   }
 
   Widget? _getLeadingForRoute(BuildContext context, String location) {
-    if (location == '/' || location == '/dashboard' || location == '/schedules') {
+    // Top-level pages with drawer navigation
+    final isTopLevel =
+        location == '/' ||
+        location == '/dashboard' ||
+        location == '/schedules' ||
+        location == '/settings' ||
+        location == '/sip-rooms';
+
+    if (isTopLevel) {
       return IconButton(
         padding: const EdgeInsets.only(right: 0),
         icon: AnimatedIcon(icon: AnimatedIcons.menu_arrow, progress: _animationController),
@@ -441,11 +490,10 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
           }
         },
       );
-    } else if (location == '/settings' ||
-        location == '/avatar-editor' ||
+    } else if (location == '/avatar-editor' ||
+        location == '/avatar-sync' ||
         location == '/sip-test' ||
         location == '/sip-call' ||
-        location == '/sip-rooms' ||
         location.startsWith('/game/')) {
       return IconButton(
         padding: const EdgeInsets.all(0),
@@ -456,13 +504,19 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
             return;
           }
 
-          if (location == '/sip-call' || location == '/sip-rooms') {
+          // Detail page back button logic
+          if (location == '/sip-call') {
             context.go('/dashboard');
             return;
           }
 
-          if (location == '/sip-test' || location == '/avatar-editor' || location == '/sip-call') {
+          if (location == '/sip-test' || location == '/avatar-editor') {
             context.go('/settings');
+            return;
+          }
+
+          if (location == '/avatar-sync') {
+            context.go('/dashboard');
             return;
           }
 
@@ -479,7 +533,15 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
   }
 
   Widget? _getDrawerForRoute(BuildContext context, String location) {
-    if (location == '/' || location == '/dashboard' || location == '/schedules') {
+    // Show drawer for all top-level pages
+    final isTopLevel =
+        location == '/' ||
+        location == '/dashboard' ||
+        location == '/schedules' ||
+        location == '/settings' ||
+        location == '/sip-rooms';
+
+    if (isTopLevel) {
       final colorScheme = Theme.of(context).colorScheme;
       final isOnDiscovery = location == '/';
       final isOnDashboard = location == '/dashboard';
@@ -526,21 +588,24 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
                                   },
                                   child: Stack(
                                     children: [
-                                      Hero(
-                                        tag: 'avatar-hero',
-                                        child: AnimatedBuilder(
-                                          animation: avatarProvider,
-                                          builder: (context, child) {
-                                            return Container(
-                                              child: DiceBearAvatarService.toCircularAvatar(
-                                                avatarProvider.generateAvatarWithFeatures(
-                                                  size: 200,
-                                                  backgroundColor: colorScheme.primary,
+                                      Padding(
+                                        padding: const EdgeInsets.only(bottom: 6.0),
+                                        child: Hero(
+                                          tag: 'avatar-hero',
+                                          child: AnimatedBuilder(
+                                            animation: avatarProvider,
+                                            builder: (context, child) {
+                                              return Container(
+                                                child: DiceBearAvatarService.toCircularAvatar(
+                                                  avatarProvider.generateAvatarWithFeatures(
+                                                    size: 200,
+                                                    backgroundColor: colorScheme.primary,
+                                                  ),
+                                                  radius: 35,
                                                 ),
-                                                radius: 35,
-                                              ),
-                                            );
-                                          },
+                                              );
+                                            },
+                                          ),
                                         ),
                                       ),
                                       Positioned(
@@ -578,7 +643,7 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
                       onTap: () {
                         Navigator.pop(context);
                         if (!isOnSipRooms) {
-                          context.push('/sip-rooms');
+                          context.go('/sip-rooms');
                         }
                       },
                     ),
@@ -590,7 +655,7 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
                       onTap: () {
                         Navigator.pop(context);
                         if (!isOnDashboard) {
-                          context.push('/dashboard');
+                          context.go('/dashboard');
                         }
                       },
                     ),
@@ -602,7 +667,7 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
                       onTap: () {
                         Navigator.pop(context);
                         if (!isOnSchedules) {
-                          context.push('/schedules');
+                          context.go('/schedules');
                         }
                       },
                     ),
@@ -611,7 +676,7 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
                     title: const Text('Settings'),
                     onTap: () {
                       Navigator.pop(context);
-                      context.push('/settings');
+                      context.go('/settings');
                     },
                   ),
                 ],
@@ -635,6 +700,30 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
 
                   if (gameBloc.launcherService?.sessionTracker != null) {
                     await gameBloc.launcherService!.sessionTracker!.dispose();
+                  }
+
+                  // Unregister SIP and clear user data on disconnect
+                  try {
+                    final authService = AuthService();
+                    await authService.dispose(_sipBackend);
+
+                    // Disconnect bridges websocket
+                    final bridgesService = SipBridgesWebSocketService.instance;
+                    await bridgesService.disconnect();
+
+                    // Clear VoIP config cache
+                    final voipConfigService = VoipConfigService(
+                      dioClient: DioClient(baseUrl: ''),
+                      authService: authService,
+                    );
+                    await voipConfigService.clearCache();
+                  } catch (e) {
+                    debugPrint('Error during SIP/user cleanup: $e');
+                  }
+
+                  // Dispose old repository (disconnects Reverb WebSocket and cleans up API datasource)
+                  if (gameBloc.repository is GameRepositoryImpl) {
+                    (gameBloc.repository as GameRepositoryImpl).dispose();
                   }
 
                   // Reset to offline repository to clear baseUrl usage

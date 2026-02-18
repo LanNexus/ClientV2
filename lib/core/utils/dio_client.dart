@@ -124,6 +124,31 @@ class DioClient {
     }
   }
 
+  /// GET request with custom base URL
+  Future<Response<T>> getWithBaseUrl<T>(
+    String url, {
+    Map<String, dynamic>? queryParameters,
+    Options? options,
+    CancelToken? cancelToken,
+    ProgressCallback? onReceiveProgress,
+  }) {
+    // Temporarily change baseUrl for this request
+    final originalBaseUrl = _dio.options.baseUrl;
+    _dio.options.baseUrl = '';
+
+    try {
+      return _dio.get<T>(
+        url,
+        queryParameters: queryParameters,
+        options: options,
+        cancelToken: cancelToken,
+        onReceiveProgress: onReceiveProgress,
+      );
+    } finally {
+      _dio.options.baseUrl = originalBaseUrl;
+    }
+  }
+
   /// Dispose of the Dio client
   void dispose() {
     // Dio instances are long-lived and don't need explicit closing

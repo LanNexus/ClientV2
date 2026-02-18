@@ -7,6 +7,7 @@ import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:yaru/yaru.dart';
 import '../providers/server_provider.dart';
+import '../providers/avatar_config_provider.dart';
 import '../widgets/network_background.dart';
 import '../../data/datasources/server_discovery_datasource.dart';
 import '../../domain/repositories/server_repository.dart';
@@ -195,32 +196,82 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
     });
 
     // Update GameBloc repository with new server
-    if (mounted) {
-      final dataSource = GameDataSource();
-      final storageService = GameStorageService();
+    if (!mounted) return;
 
-      // Build baseUrl - omit default ports (443 for https, 80 for http)
-      String baseUrl;
-      if ((server.protocol == 'https' && server.port == 443) || (server.protocol == 'http' && server.port == 80)) {
-        baseUrl = '${server.protocol}://${server.ipAddress}';
-      } else {
-        baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
+    final dataSource = GameDataSource();
+    final storageService = GameStorageService();
+
+    // Build baseUrl - omit default ports (443 for https, 80 for http)
+    String baseUrl;
+    if ((server.protocol == 'https' && server.port == 443) || (server.protocol == 'http' && server.port == 80)) {
+      baseUrl = '${server.protocol}://${server.ipAddress}';
+    } else {
+      baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
+    }
+    final apiDataSource = ApiGameDataSource(baseUrl: baseUrl);
+
+    // Step 1: Proactive authentication - login and get token
+    print('Step 1: Authenticating with server...');
+    final authenticated = await apiDataSource.ensureAuthenticated();
+    if (!authenticated) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Authentication failed. Please try again.')));
       }
-      final apiDataSource = ApiGameDataSource(baseUrl: baseUrl);
+      return;
+    }
 
-      // Initialize image cache service
-      final imageCacheService = ImageCacheService();
-      imageCacheService.initialize();
+    // Step 2: Get user details (handled automatically by machineLogin)
+    print('Step 2: User details retrieved');
 
-      final repository = GameRepositoryImpl(
-        dataSource,
-        storageService,
-        imageCacheService,
-        apiDataSource: apiDataSource,
-      );
-      context.read<GameBloc>().updateRepository(repository);
+    // Initialize image cache service
+    final imageCacheService = ImageCacheService();
+    imageCacheService.initialize();
 
+    final repository = GameRepositoryImpl(dataSource, storageService, imageCacheService, apiDataSource: apiDataSource);
+    if (!mounted) return;
+    context.read<GameBloc>().updateRepository(repository);
+
+    // Step 3: Check if local avatar is same/different from server
+    print('Step 3: Checking avatar sync status...');
+    final avatarProvider = AvatarConfigProvider();
+    final syncResult = await avatarProvider.checkAvatarSync();
+
+    if (!mounted) return;
+
+    // Step 4: Handle avatar sync decision
+    if (syncResult == null) {
+      print('Avatar sync check failed, proceeding to dashboard');
       context.go('/dashboard');
+      return;
+    }
+
+    switch (syncResult.status) {
+      case AvatarSyncStatus.synced:
+        print('Step 4: Avatars synced, navigating to dashboard');
+        context.go('/dashboard');
+        break;
+
+      case AvatarSyncStatus.push:
+        print('Step 4: Pushing local avatar to server...');
+        final success = await avatarProvider.pushAvatarToServer();
+        if (success) {
+          print('Avatar pushed successfully');
+        } else {
+          print('Failed to push avatar');
+        }
+        context.go('/dashboard');
+        break;
+
+      case AvatarSyncStatus.conflict:
+        print('Step 4: Avatar conflict detected, showing sync screen');
+        // Navigate to avatar sync page with server and local configs
+        context.go(
+          '/avatar-sync',
+          extra: {'serverConfig': syncResult.serverConfig, 'localConfig': syncResult.localConfig},
+        );
+        break;
     }
   }
 

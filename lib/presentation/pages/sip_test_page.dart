@@ -19,14 +19,14 @@ class _SipTestPageState extends State<SipTestPage> {
   RegistrationState _registrationState = RegistrationState(state: RegistrationStateEnum.NONE);
   String? _statusMessage;
 
-  // SIP configuration controllers
-  final TextEditingController _displayNameController = TextEditingController(text: 'Test User');
-  final TextEditingController _usernameController = TextEditingController(text: '1000');
-  final TextEditingController _authUserController = TextEditingController(text: '1000');
-  final TextEditingController _passwordController = TextEditingController(text: '1234');
-  final TextEditingController _serverController = TextEditingController(text: 'sip.example.com');
-  final TextEditingController _sipDomainController = TextEditingController(text: 'sip.example.com');
-  final TextEditingController _portController = TextEditingController(text: '8089');
+  // SIP configuration controllers - will be populated from saved settings
+  final TextEditingController _displayNameController = TextEditingController();
+  final TextEditingController _usernameController = TextEditingController();
+  final TextEditingController _authUserController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _serverController = TextEditingController();
+  final TextEditingController _sipDomainController = TextEditingController();
+  final TextEditingController _portController = TextEditingController();
   bool _useSecureWebSocket = false;
 
   // Call controllers

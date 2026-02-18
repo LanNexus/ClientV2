@@ -9,7 +9,8 @@ import '../providers/server_provider.dart';
 
 /// Provider to manage avatar configuration across the app
 class AvatarConfigProvider extends ChangeNotifier {
-  static final AvatarConfigProvider _instance = AvatarConfigProvider._internal();
+  static final AvatarConfigProvider _instance =
+      AvatarConfigProvider._internal();
   factory AvatarConfigProvider() => _instance;
 
   final AuthService _authService = AuthService();
@@ -59,7 +60,11 @@ class AvatarConfigProvider extends ChangeNotifier {
   AvataaarsEyes get eyes => _eyes;
 
   // Create Avataaars object from current configuration
-  Avataaars generateAvatarWithFeatures({int? size, int? radius, Color? backgroundColor}) {
+  Avataaars generateAvatarWithFeatures({
+    int? size,
+    int? radius,
+    Color? backgroundColor,
+  }) {
     return Avataaars(
       seed: '',
       size: size ?? 200,
@@ -79,8 +84,18 @@ class AvatarConfigProvider extends ChangeNotifier {
     );
   }
 
-  Avataaars generateAvatar({int? size, int? radius, Color? backgroundColor, seed = ''}) {
-    return Avataaars(seed: seed, size: size ?? 200, radius: radius ?? 0, backgroundColor: backgroundColor);
+  Avataaars generateAvatar({
+    int? size,
+    int? radius,
+    Color? backgroundColor,
+    seed = '',
+  }) {
+    return Avataaars(
+      seed: seed,
+      size: size ?? 200,
+      radius: radius ?? 0,
+      backgroundColor: backgroundColor,
+    );
   }
 
   // Update methods
@@ -184,10 +199,15 @@ class AvatarConfigProvider extends ChangeNotifier {
             ? _hexToColor(accessoriesColorValue)
             : Color(accessoriesColorValue ?? 0xFF4A312C);
 
-        _top = AvataaarsTop.values.firstWhere((e) => e.value == config['top'], orElse: () => AvataaarsTop.shortFlat);
+        _top = AvataaarsTop.values.firstWhere(
+          (e) => e.value == config['top'],
+          orElse: () => AvataaarsTop.shortFlat,
+        );
 
         final skinColorValue = config['skinColor'];
-        _skinColor = skinColorValue is String ? _hexToColor(skinColorValue) : Color(skinColorValue ?? 0xFFFFDBB5);
+        _skinColor = skinColorValue is String
+            ? _hexToColor(skinColorValue)
+            : Color(skinColorValue ?? 0xFFFFDBB5);
 
         _mouth = AvataaarsMouth.values.firstWhere(
           (e) => e.value == config['mouth'],
@@ -203,7 +223,9 @@ class AvatarConfigProvider extends ChangeNotifier {
             : null;
 
         final hairColorValue = config['hairColor'];
-        _hairColor = hairColorValue is String ? _hexToColor(hairColorValue) : Color(hairColorValue ?? 0xFF4A312C);
+        _hairColor = hairColorValue is String
+            ? _hexToColor(hairColorValue)
+            : Color(hairColorValue ?? 0xFF4A312C);
 
         _clothing = AvataaarsClothing.values.firstWhere(
           (e) => e.value == config['clothing'],
@@ -261,7 +283,11 @@ class AvatarConfigProvider extends ChangeNotifier {
       await _syncToServer(config);
     } catch (e, stackTrace) {
       print('Error saving avatar config: $e');
-      await Sentry.captureException(e, stackTrace: stackTrace, hint: Hint.withMap({'context': 'Saving avatar config'}));
+      await Sentry.captureException(
+        e,
+        stackTrace: stackTrace,
+        hint: Hint.withMap({'context': 'Saving avatar config'}),
+      );
     }
   }
 
@@ -273,7 +299,8 @@ class AvatarConfigProvider extends ChangeNotifier {
 
       // Build base URL
       String baseUrl;
-      if ((server.protocol == 'https' && server.port == 443) || (server.protocol == 'http' && server.port == 80)) {
+      if ((server.protocol == 'https' && server.port == 443) ||
+          (server.protocol == 'http' && server.port == 80)) {
         baseUrl = '${server.protocol}://${server.ipAddress}';
       } else {
         baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
@@ -307,6 +334,169 @@ class AvatarConfigProvider extends ChangeNotifier {
     }
   }
 
+  /// Check if server avatar config is null (all fields null or empty)
+  bool _isServerAvatarNull(Map<String, dynamic>? config) {
+    if (config == null) return true;
+
+    // Check if all required fields are null or empty
+    final top = config['top'];
+    final eyes = config['eyes'];
+    final mouth = config['mouth'];
+    final eyebrows = config['eyebrows'];
+    final hairColor = config['hairColor'];
+    final skinColor = config['skinColor'];
+
+    return (top == null || top == '') &&
+        (eyes == null || eyes == '') &&
+        (mouth == null || mouth == '') &&
+        (eyebrows == null || eyebrows == '') &&
+        (hairColor == null || hairColor == '') &&
+        (skinColor == null || skinColor == '');
+  }
+
+  /// Compare current local avatar config with server config
+  /// Returns true if they are the same
+  bool _areAvatarsEqual(Map<String, dynamic> serverConfig) {
+    try {
+      // Compare each field
+      if (serverConfig['top'] != _top.value) return false;
+      if (serverConfig['eyes'] != _eyes.value) return false;
+      if (serverConfig['mouth'] != _mouth.value) return false;
+      if (serverConfig['eyebrows'] != _eyebrows.value) return false;
+      if (serverConfig['clothing'] != _clothing.value) return false;
+
+      // Compare optional accessories
+      if (serverConfig['accessories'] != _accessories?.value) return false;
+      if (serverConfig['facialHair'] != _facialHair?.value) return false;
+
+      // Compare colors (convert both to hex for comparison)
+      final serverHairColor = serverConfig['hairColor'];
+      if (serverHairColor != null) {
+        final localHairColorHex = _colorToHex(_hairColor);
+        final serverHairColorHex = serverHairColor is String
+            ? serverHairColor
+            : serverHairColor.toRadixString(16).padLeft(6, '0');
+        if (localHairColorHex != serverHairColorHex) return false;
+      }
+
+      final serverSkinColor = serverConfig['skinColor'];
+      if (serverSkinColor != null) {
+        final localSkinColorHex = _colorToHex(_skinColor);
+        final serverSkinColorHex = serverSkinColor is String
+            ? serverSkinColor
+            : serverSkinColor.toRadixString(16).padLeft(6, '0');
+        if (localSkinColorHex != serverSkinColorHex) return false;
+      }
+
+      final serverClothesColor = serverConfig['clothesColor'];
+      if (serverClothesColor != null) {
+        final localClothesColorHex = _colorToHex(_clothesColor);
+        final serverClothesColorHex = serverClothesColor is String
+            ? serverClothesColor
+            : serverClothesColor.toRadixString(16).padLeft(6, '0');
+        if (localClothesColorHex != serverClothesColorHex) return false;
+      }
+
+      final serverAccessoriesColor = serverConfig['accessoriesColor'];
+      if (serverAccessoriesColor != null) {
+        final localAccessoriesColorHex = _colorToHex(_accessoriesColor);
+        final serverAccessoriesColorHex = serverAccessoriesColor is String
+            ? serverAccessoriesColor
+            : serverAccessoriesColor.toRadixString(16).padLeft(6, '0');
+        if (localAccessoriesColorHex != serverAccessoriesColorHex) return false;
+      }
+
+      return true;
+    } catch (e) {
+      print('Error comparing avatars: $e');
+      return false;
+    }
+  }
+
+  /// Get current local avatar config as a map
+  Map<String, dynamic> getLocalConfig() {
+    return {
+      'eyebrows': _eyebrows.value,
+      'accessories': _accessories?.value,
+      'accessoriesColor': _colorToHex(_accessoriesColor),
+      'top': _top.value,
+      'skinColor': _colorToHex(_skinColor),
+      'mouth': _mouth.value,
+      'facialHair': _facialHair?.value,
+      'hairColor': _colorToHex(_hairColor),
+      'clothing': _clothing.value,
+      'clothesColor': _colorToHex(_clothesColor),
+      'eyes': _eyes.value,
+    };
+  }
+
+  /// Apply server config to local avatar (used when user chooses server avatar)
+  void applyServerConfig(Map<String, dynamic> config) {
+    _eyebrows = AvataaarsEyebrows.values.firstWhere(
+      (e) => e.value == config['eyebrows'],
+      orElse: () => _eyebrows,
+    );
+
+    final accessoriesValue = config['accessories'];
+    _accessories = accessoriesValue != null
+        ? AvataaarsAccessories.values.firstWhere(
+            (e) => e.value == accessoriesValue,
+            orElse: () => _accessories ?? AvataaarsAccessories.prescription02,
+          )
+        : null;
+
+    if (config['accessoriesColor'] != null) {
+      final value = config['accessoriesColor'];
+      _accessoriesColor = value is String ? _hexToColor(value) : Color(value);
+    }
+
+    _top = AvataaarsTop.values.firstWhere(
+      (e) => e.value == config['top'],
+      orElse: () => _top,
+    );
+
+    if (config['skinColor'] != null) {
+      final value = config['skinColor'];
+      _skinColor = value is String ? _hexToColor(value) : Color(value);
+    }
+
+    _mouth = AvataaarsMouth.values.firstWhere(
+      (e) => e.value == config['mouth'],
+      orElse: () => _mouth,
+    );
+
+    final facialHairValue = config['facialHair'];
+    _facialHair = facialHairValue != null
+        ? AvataarasFacialHair.values.firstWhere(
+            (e) => e.value == facialHairValue,
+            orElse: () => _facialHair ?? AvataarasFacialHair.beardLight,
+          )
+        : null;
+
+    if (config['hairColor'] != null) {
+      final value = config['hairColor'];
+      _hairColor = value is String ? _hexToColor(value) : Color(value);
+    }
+
+    _clothing = AvataaarsClothing.values.firstWhere(
+      (e) => e.value == config['clothing'],
+      orElse: () => _clothing,
+    );
+
+    if (config['clothesColor'] != null) {
+      final value = config['clothesColor'];
+      _clothesColor = value is String ? _hexToColor(value) : Color(value);
+    }
+
+    _eyes = AvataaarsEyes.values.firstWhere(
+      (e) => e.value == config['eyes'],
+      orElse: () => _eyes,
+    );
+
+    notifyListeners();
+    _saveToLocalStorage();
+  }
+
   // Load avatar configuration from server
   Future<void> loadFromServer() async {
     try {
@@ -315,7 +505,8 @@ class AvatarConfigProvider extends ChangeNotifier {
 
       // Build base URL
       String baseUrl;
-      if ((server.protocol == 'https' && server.port == 443) || (server.protocol == 'http' && server.port == 80)) {
+      if ((server.protocol == 'https' && server.port == 443) ||
+          (server.protocol == 'http' && server.port == 80)) {
         baseUrl = '${server.protocol}://${server.ipAddress}';
       } else {
         baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
@@ -325,7 +516,10 @@ class AvatarConfigProvider extends ChangeNotifier {
       final token = await _authService.getToken();
       final response = await http.get(
         Uri.parse('$baseUrl/api/user'),
-        headers: {'Accept': 'application/json', if (token != null) 'Authorization': 'Bearer $token'},
+        headers: {
+          'Accept': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
       );
 
       if (response.statusCode == 200) {
@@ -343,23 +537,32 @@ class AvatarConfigProvider extends ChangeNotifier {
           _accessories = accessoriesValue != null
               ? AvataaarsAccessories.values.firstWhere(
                   (e) => e.value == accessoriesValue,
-                  orElse: () => _accessories ?? AvataaarsAccessories.prescription02,
+                  orElse: () =>
+                      _accessories ?? AvataaarsAccessories.prescription02,
                 )
               : null;
 
           if (config['accessoriesColor'] != null) {
             final value = config['accessoriesColor'];
-            _accessoriesColor = value is String ? _hexToColor(value) : Color(value);
+            _accessoriesColor = value is String
+                ? _hexToColor(value)
+                : Color(value);
           }
 
-          _top = AvataaarsTop.values.firstWhere((e) => e.value == config['top'], orElse: () => _top);
+          _top = AvataaarsTop.values.firstWhere(
+            (e) => e.value == config['top'],
+            orElse: () => _top,
+          );
 
           if (config['skinColor'] != null) {
             final value = config['skinColor'];
             _skinColor = value is String ? _hexToColor(value) : Color(value);
           }
 
-          _mouth = AvataaarsMouth.values.firstWhere((e) => e.value == config['mouth'], orElse: () => _mouth);
+          _mouth = AvataaarsMouth.values.firstWhere(
+            (e) => e.value == config['mouth'],
+            orElse: () => _mouth,
+          );
 
           final facialHairValue = config['facialHair'];
           _facialHair = facialHairValue != null
@@ -388,7 +591,9 @@ class AvatarConfigProvider extends ChangeNotifier {
             final value = config['backgroundColor'];
             if (value is List && value.isNotEmpty) {
               final colorHex = value[0];
-              _backgroundColor = colorHex is String ? _hexToColor(colorHex) : Color(colorHex);
+              _backgroundColor = colorHex is String
+                  ? _hexToColor(colorHex)
+                  : Color(colorHex);
             } else if (value is String) {
               _backgroundColor = _hexToColor(value);
             } else if (value is int) {
@@ -396,7 +601,10 @@ class AvatarConfigProvider extends ChangeNotifier {
             }
           }
 
-          _eyes = AvataaarsEyes.values.firstWhere((e) => e.value == config['eyes'], orElse: () => _eyes);
+          _eyes = AvataaarsEyes.values.firstWhere(
+            (e) => e.value == config['eyes'],
+            orElse: () => _eyes,
+          );
 
           // Save to local storage as cache
           final prefs = await SharedPreferences.getInstance();
@@ -418,4 +626,107 @@ class AvatarConfigProvider extends ChangeNotifier {
       // Fallback to local storage
     }
   }
+
+  /// Check avatar sync status after connecting to server
+  /// Returns:
+  /// - 'synced': Avatars are the same, no action needed
+  /// - 'push': Server has null avatar, push local to server
+  /// - 'conflict': Avatars are different, user needs to choose
+  /// - null: Error or no server
+  Future<AvatarSyncResult?> checkAvatarSync() async {
+    try {
+      final server = SelectedServer.server;
+      if (server == null) return null;
+
+      // Build base URL
+      String baseUrl;
+      if ((server.protocol == 'https' && server.port == 443) ||
+          (server.protocol == 'http' && server.port == 80)) {
+        baseUrl = '${server.protocol}://${server.ipAddress}';
+      } else {
+        baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
+      }
+
+      // Send GET request to fetch user data
+      final token = await _authService.getToken();
+      final response = await http.get(
+        Uri.parse('$baseUrl/api/user'),
+        headers: {
+          'Accept': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
+      );
+
+      if (response.statusCode == 200) {
+        final Map<String, dynamic> userData = jsonDecode(response.body);
+        final Map<String, dynamic>? serverConfig = userData['avatar_config'];
+
+        // Check if server avatar is null
+        if (_isServerAvatarNull(serverConfig)) {
+          print('Server avatar is null, will push local avatar');
+          return AvatarSyncResult(
+            status: AvatarSyncStatus.push,
+            serverConfig: serverConfig,
+          );
+        }
+
+        // Check if avatars are the same
+        if (_areAvatarsEqual(serverConfig!)) {
+          print('Avatars are already synced');
+          return AvatarSyncResult(
+            status: AvatarSyncStatus.synced,
+            serverConfig: serverConfig,
+          );
+        }
+
+        // Avatars are different
+        print('Avatar conflict detected');
+        return AvatarSyncResult(
+          status: AvatarSyncStatus.conflict,
+          serverConfig: serverConfig,
+          localConfig: getLocalConfig(),
+        );
+      } else {
+        print('Failed to check avatar sync: ${response.statusCode}');
+        return null;
+      }
+    } catch (e, stackTrace) {
+      print('Error checking avatar sync: $e');
+      await Sentry.captureException(
+        e,
+        stackTrace: stackTrace,
+        hint: Hint.withMap({'context': 'Checking avatar sync'}),
+      );
+      return null;
+    }
+  }
+
+  /// Push local avatar config to server (without syncing back)
+  Future<bool> pushAvatarToServer() async {
+    try {
+      final config = getLocalConfig();
+      await _syncToServer(config);
+      print('Avatar pushed to server successfully');
+      return true;
+    } catch (e) {
+      print('Error pushing avatar to server: $e');
+      return false;
+    }
+  }
+}
+
+/// Result of avatar sync check
+class AvatarSyncResult {
+  final AvatarSyncStatus status;
+  final Map<String, dynamic>? serverConfig;
+  final Map<String, dynamic>? localConfig;
+
+  AvatarSyncResult({required this.status, this.serverConfig, this.localConfig});
+}
+
+/// Status of avatar sync
+enum AvatarSyncStatus {
+  synced, // Avatars are the same
+  push, // Server has null avatar, push local
+  conflict, // Avatars are different, need user choice
 }

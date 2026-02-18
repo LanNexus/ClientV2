@@ -1,18 +1,36 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/utils/dio_client.dart';
+import '../../domain/entities/user.dart';
+import 'sip_backend_service.dart';
 
 /// Service for handling authentication with the server
 class AuthService {
   static const String _tokenKey = 'auth_token';
   static const String _machineIdKey = 'machine_id';
-  static const String _userKey = 'auth_user';
 
-  final DioClient _dioClient;
+  // Singleton pattern
+  static final AuthService _instance = AuthService._internal();
+  factory AuthService({Dio? dio}) {
+    if (dio != null) {
+      _instance._dioClient = DioClient(baseUrl: '', dio: dio);
+    }
+    return _instance;
+  }
+  AuthService._internal() : _dioClient = DioClient(baseUrl: '');
 
-  AuthService({Dio? dio}) : _dioClient = DioClient(baseUrl: '', dio: dio);
+  DioClient _dioClient;
+  final StreamController<User?> _userController = StreamController<User?>.broadcast();
+  User? _currentUser; // In-memory only, not persisted
+
+  /// Stream that broadcasts when user data changes
+  Stream<User?> get userStream => _userController.stream;
+
+  /// Get current user (in-memory only, not persisted)
+  User? get currentUser => _currentUser;
 
   /// Get the stored auth token
   Future<String?> getToken() async {
@@ -80,9 +98,11 @@ class AuthService {
 
         if (token != null) {
           await setToken(token);
-          // Optionally store user data
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setString(_userKey, json.encode(responseData['user']));
+          // Set user data in memory and broadcast to stream
+          if (responseData['user'] != null) {
+            final user = User.fromJson(responseData['user'] as Map<String, dynamic>);
+            setUser(user);
+          }
           return token;
         }
       }
@@ -95,17 +115,35 @@ class AuthService {
     }
   }
 
-  /// Get the stored user data
-  Future<Map<String, dynamic>?> getUser() async {
-    final prefs = await SharedPreferences.getInstance();
-    final userJson = prefs.getString(_userKey);
-    if (userJson != null) {
-      return json.decode(userJson) as Map<String, dynamic>;
-    }
-    return null;
+  /// Set user data (in-memory only, not persisted)
+  void setUser(User user) {
+    _currentUser = user;
+    // Broadcast the new user data
+    _userController.add(user);
   }
 
-  void dispose() {
-    _dioClient.dispose();
+  /// Clear the user data
+  void clearUser() {
+    _currentUser = null;
+    // Broadcast that user is cleared
+    _userController.add(null);
+  }
+
+  /// Clean up when disconnecting from server (going back to Server Discovery)
+  Future<void> dispose(SipBackendService sipBackend) async {
+    try {
+      // Unregister SIP if user has credentials
+      if (_currentUser != null && _currentUser!.hasSipCredentials) {
+        await sipBackend.unregister();
+      }
+    } catch (e) {
+      print('Error unregistering SIP during disconnect: $e');
+    }
+
+    // Clear user and token
+    clearUser();
+    await clearToken();
+
+    // Note: Do NOT close StreamController - singleton needs to be reusable
   }
 }

@@ -226,12 +226,12 @@ class PaginationLinks {
 
 class PaginationMeta {
   final int currentPage;
-  final int from;
+  final int? from;
   final int lastPage;
   final List<PaginationLink> links;
   final String path;
   final int perPage;
-  final int to;
+  final int? to;
   final int total;
 
   const PaginationMeta({
@@ -248,12 +248,12 @@ class PaginationMeta {
   factory PaginationMeta.fromJson(Map<String, dynamic> json) {
     return PaginationMeta(
       currentPage: json['current_page'] as int,
-      from: json['from'] as int,
+      from: json['from'] as int?,
       lastPage: json['last_page'] as int,
       links: (json['links'] as List).map((e) => PaginationLink.fromJson(e as Map<String, dynamic>)).toList(),
       path: json['path'] as String,
       perPage: json['per_page'] as int,
-      to: json['to'] as int,
+      to: json['to'] as int?,
       total: json['total'] as int,
     );
   }
@@ -262,11 +262,17 @@ class PaginationMeta {
 class PaginationLink {
   final String? url;
   final String label;
+  final int? page;
   final bool active;
 
-  const PaginationLink({this.url, required this.label, required this.active});
+  const PaginationLink({this.url, required this.label, this.page, required this.active});
 
   factory PaginationLink.fromJson(Map<String, dynamic> json) {
-    return PaginationLink(url: json['url'] as String?, label: json['label'] as String, active: json['active'] as bool);
+    return PaginationLink(
+      url: json['url'] as String?,
+      label: json['label'] as String,
+      page: json['page'] as int?,
+      active: json['active'] as bool,
+    );
   }
 }

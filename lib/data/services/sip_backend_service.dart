@@ -18,6 +18,7 @@ class SipRegisterConfig {
     required this.sipDomain,
     required this.port,
     required this.useSecureWebSocket,
+    this.websocketUrl,
   });
 
   final String displayName;
@@ -28,6 +29,7 @@ class SipRegisterConfig {
   final String sipDomain;
   final String port;
   final bool useSecureWebSocket;
+  final String? websocketUrl; // Full websocket URL from server config (optional)
 }
 
 class SipBackendService extends ChangeNotifier with WidgetsBindingObserver implements SipUaHelperListener {
@@ -490,8 +492,13 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
     final uaSettings = UaSettings();
     uaSettings.transportType = TransportType.WS;
 
-    final protocol = config.useSecureWebSocket ? 'wss' : 'ws';
-    uaSettings.webSocketUrl = '$protocol://$server:${config.port}/ws';
+    // Use server-provided websocket URL if available, otherwise construct it
+    if (config.websocketUrl != null && config.websocketUrl!.isNotEmpty) {
+      uaSettings.webSocketUrl = config.websocketUrl!;
+    } else {
+      final protocol = config.useSecureWebSocket ? 'wss' : 'ws';
+      uaSettings.webSocketUrl = '$protocol://$server:${config.port}/ws';
+    }
     uaSettings.webSocketSettings.extraHeaders = {};
     uaSettings.webSocketSettings.allowBadCertificate = true;
     uaSettings.webSocketSettings.userAgent = 'LAN Nexus SIP Client';

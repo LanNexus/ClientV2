@@ -50,11 +50,11 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
     _sipBackend.addListener(_onDataChanged);
     _bridgesService.addListener(_onDataChanged);
     unawaited(_loadLocalIdentity());
-    unawaited(
-      _bridgesService.connect().then((_) {
-        _bridgesService.requestBridges();
-      }),
-    );
+    // Note: Bridges connection is now handled by UserSipCoordinatorService after user login
+    // If already connected, request bridges
+    if (_bridgesService.isConnected) {
+      _bridgesService.requestBridges();
+    }
   }
 
   @override
@@ -80,7 +80,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
     _chatInputFocusNode.dispose();
     _sipBackend.removeListener(_onDataChanged);
     _bridgesService.removeListener(_onDataChanged);
-    _authService.dispose();
+    // Don't dispose AuthService - it's a singleton
     super.dispose();
   }
 
@@ -102,16 +102,17 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
 
   Future<void> _loadLocalIdentity() async {
     try {
-      final settings = await _settingsService.getSipSettings();
       final machineId = await _authService.getMachineId();
+      final user = _authService.currentUser;
+      
       if (!mounted) {
         return;
       }
 
       setState(() {
         _localMachineId = machineId.trim();
-        _localSipDisplayName = settings.displayName.trim().toLowerCase();
-        _localSipUsername = settings.username.trim().toLowerCase();
+        _localSipDisplayName = user?.name.trim().toLowerCase() ?? '';
+        _localSipUsername = user?.sipUsername?.trim().toLowerCase() ?? '';
       });
     } catch (_) {
       // Ignore local identity load errors; fallback rendering still works.

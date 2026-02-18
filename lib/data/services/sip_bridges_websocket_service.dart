@@ -5,6 +5,10 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../../core/utils/sip_client_data_codec.dart';
+import '../../core/utils/dio_client.dart';
+import 'voip_config_service.dart';
+import 'auth_service.dart';
+import '../../presentation/providers/server_provider.dart';
 
 class SipBridgeParticipant {
   SipBridgeParticipant({
@@ -105,8 +109,17 @@ class SipBridgesWebSocketService extends ChangeNotifier {
   SipBridgesWebSocketService._();
 
   static final SipBridgesWebSocketService instance = SipBridgesWebSocketService._();
+  late final VoipConfigService _voipConfigService;
 
-  // TODO(terry): Replace hardcoded bridge websocket URL with server-provided endpoint.
+  SipBridgesWebSocketService() {
+    final authService = AuthService();
+    _voipConfigService = VoipConfigService(
+      dioClient: DioClient(baseUrl: ''),
+      authService: authService,
+    );
+  }
+
+  // Fallback websocket URL if server config is not available
   static const String _defaultBridgeWsUrl = 'ws://localhost:3000/ws/bridges';
 
   final List<SipBridgeRoom> _bridges = <SipBridgeRoom>[];
@@ -156,7 +169,8 @@ class SipBridgesWebSocketService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final socketUrl = url ?? _defaultBridgeWsUrl;
+      String socketUrl = url ?? await _getWebSocketUrl();
+
       debugPrint('Connecting SIP bridges websocket: $socketUrl');
       _socket = await WebSocket.connect(socketUrl);
       _isConnected = true;
@@ -226,6 +240,33 @@ class SipBridgesWebSocketService extends ChangeNotifier {
     }
 
     notifyListeners();
+  }
+
+  /// Get the WebSocket URL from server config or use fallback
+  Future<String> _getWebSocketUrl() async {
+    try {
+      final server = SelectedServer.server;
+      if (server == null) {
+        debugPrint('SIP bridges: No server selected, using default URL');
+        return _defaultBridgeWsUrl;
+      }
+
+      final baseUrl = server.port == '80' || server.port == '443'
+          ? '${server.protocol}://${server.ipAddress}'
+          : '${server.protocol}://${server.ipAddress}:${server.port}';
+
+      final voipConfig = await _voipConfigService.getConfig(baseUrl);
+      if (voipConfig == null || voipConfig.websocketUrl == null) {
+        debugPrint('SIP bridges: No VoIP config available, using default URL');
+        return _defaultBridgeWsUrl;
+      }
+
+      debugPrint('SIP bridges: Using server-provided websocket URL: ${voipConfig.websocketUrl}');
+      return voipConfig.websocketUrl!;
+    } catch (e) {
+      debugPrint('SIP bridges: Error getting websocket URL: $e, using default');
+      return _defaultBridgeWsUrl;
+    }
   }
 
   void sendChatMessage({required String roomId, required String machineId, required String message}) {

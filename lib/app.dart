@@ -33,6 +33,7 @@ import 'presentation/pages/settings_page.dart';
 import 'presentation/pages/game_detail_page.dart';
 import 'presentation/pages/game_schedules_page.dart';
 import 'presentation/pages/avatar_editor_page.dart';
+import 'presentation/pages/avatar_sync_page.dart';
 import 'presentation/pages/sip_call_page.dart';
 import 'presentation/pages/sip_rooms_page.dart';
 import 'presentation/pages/sip_test_page.dart';
@@ -569,6 +570,19 @@ final GoRouter router = GoRouter(
         GoRoute(path: '/schedules', builder: (context, state) => const GameSchedulesPage()),
         GoRoute(path: '/settings', builder: (context, state) => const SettingsPage()),
         GoRoute(path: '/avatar-editor', builder: (context, state) => const AvatarEditorPage()),
+        GoRoute(
+          path: '/avatar-sync',
+          builder: (context, state) {
+            final extra = state.extra as Map<String, dynamic>?;
+            if (extra != null && extra['serverConfig'] != null && extra['localConfig'] != null) {
+              return AvatarSyncPage(
+                serverConfig: extra['serverConfig'] as Map<String, dynamic>,
+                localConfig: extra['localConfig'] as Map<String, dynamic>,
+              );
+            }
+            return const Scaffold(body: Center(child: Text('Invalid avatar sync data')));
+          },
+        ),
         GoRoute(path: '/sip-call', builder: (context, state) => const SipCallPage()),
         GoRoute(
           path: '/sip-rooms',

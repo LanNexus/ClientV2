@@ -341,4 +341,9 @@ class GameRepositoryImpl implements GameRepository {
   Future<void> removeGameInstallPath(String gameId) async {
     await _storageService.removeGameInstallPath(gameId);
   }
+
+  /// Dispose of resources (clean up API datasource and WebSocket)
+  void dispose() {
+    _apiDataSource?.dispose();
+  }
 }

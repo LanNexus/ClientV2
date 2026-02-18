@@ -26,7 +26,7 @@ class _GameSchedulesPageState extends State<GameSchedulesPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Game Schedules'),
+        automaticallyImplyLeading: false,
         actions: [
           IconButton(
             icon: Icon(_viewMode == ScheduleViewMode.list ? Icons.calendar_month : Icons.list),

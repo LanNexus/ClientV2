@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -162,7 +163,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final nextTapCount = _aboutVersionTapCount + 1;
     final tapsRemaining = _developerToolsUnlockTapCount - nextTapCount;
 
-    if (tapsRemaining <= 0) {
+    if (tapsRemaining <= 0 || kDebugMode) {
       setState(() {
         _developerToolsUnlocked = true;
         _aboutVersionTapCount = 0;
@@ -479,7 +480,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                 ),
         ),
-        if (_developerToolsUnlocked) ...[
+        if (_developerToolsUnlocked || kDebugMode) ...[
           const SizedBox(height: 32),
 
           // Developer Tools Section

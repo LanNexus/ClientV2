@@ -15,10 +15,7 @@ class ApiGameDataSource {
   ApiGameDataSource({required this.baseUrl, Dio? dio})
     : _dioClient = DioClient(baseUrl: baseUrl, dio: dio),
       _authService = AuthService(dio: dio),
-      _webSocketService = ReverbWebSocketService(baseUrl: baseUrl, dio: dio) {
-    // Connect to WebSocket when datasource is created
-    _initializeWebSocket();
-  }
+      _webSocketService = ReverbWebSocketService(baseUrl: baseUrl, dio: dio);
 
   /// Initialize WebSocket connection
   Future<void> _initializeWebSocket() async {
@@ -27,6 +24,38 @@ class ApiGameDataSource {
       print('WebSocket initialized for real-time game updates');
     } catch (e) {
       print('Failed to initialize WebSocket: $e');
+    }
+  }
+
+  /// Ensure user is authenticated - call this proactively after server connection
+  /// Returns true if authentication successful, false otherwise
+  Future<bool> ensureAuthenticated() async {
+    try {
+      // Check if token already exists
+      final existingToken = await _authService.getToken();
+      if (existingToken != null) {
+        print('Auth token already exists');
+        // Initialize WebSocket after confirming auth
+        await _initializeWebSocket();
+        return true;
+      }
+
+      // No token exists, perform machine login
+      print('No auth token found, performing machine login...');
+      final newToken = await _authService.machineLogin(baseUrl);
+
+      if (newToken != null) {
+        print('Machine login successful, token acquired');
+        // Initialize WebSocket after successful authentication
+        await _initializeWebSocket();
+        return true;
+      } else {
+        print('Machine login failed');
+        return false;
+      }
+    } catch (e) {
+      print('Error during authentication: $e');
+      return false;
     }
   }
 
@@ -309,7 +338,7 @@ class ApiGameDataSource {
   }
 
   void dispose() {
-    _authService.dispose();
+    // Don't dispose AuthService - it's a singleton
     _webSocketService.dispose();
     _dioClient.dispose();
   }
