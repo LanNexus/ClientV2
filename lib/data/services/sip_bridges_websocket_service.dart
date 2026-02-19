@@ -119,9 +119,6 @@ class SipBridgesWebSocketService extends ChangeNotifier {
     );
   }
 
-  // Fallback websocket URL if server config is not available
-  static const String _defaultBridgeWsUrl = 'ws://localhost:3000/ws/bridges';
-
   final List<SipBridgeRoom> _bridges = <SipBridgeRoom>[];
   final Map<String, List<SipRoomChatMessage>> _chatMessagesByRoom = <String, List<SipRoomChatMessage>>{};
   final Set<String> _desiredChatSubscriptions = <String>{};
@@ -244,42 +241,30 @@ class SipBridgesWebSocketService extends ChangeNotifier {
 
   /// Get the WebSocket URL from server config or use fallback
   Future<String> _getWebSocketUrl() async {
-    try {
-      final server = SelectedServer.server;
-      if (server == null) {
-        debugPrint('SIP bridges: No server selected, using default URL');
-        return _defaultBridgeWsUrl;
-      }
-
-      final baseUrl = server.port == '80' || server.port == '443'
-          ? '${server.protocol}://${server.ipAddress}'
-          : '${server.protocol}://${server.ipAddress}:${server.port}';
-
-      final voipConfig = await _voipConfigService.getConfig(baseUrl);
-      if (voipConfig == null || voipConfig.websocketUrl == null) {
-        // Fallback: construct WebSocket URL from server address
-        final wsProtocol = server.protocol == 'https' ? 'wss' : 'ws';
-        final wsPort = server.port == '80' || server.port == '443' ? '' : ':${server.port}';
-        final fallbackUrl = '$wsProtocol://${server.ipAddress}$wsPort/ws/bridges';
-        debugPrint('SIP bridges: No VoIP config available, using server-based fallback: $fallbackUrl');
-        return fallbackUrl;
-      }
-
-      debugPrint('SIP bridges: Using server-provided websocket URL: ${voipConfig.websocketUrl}');
-      return voipConfig.websocketUrl!;
-    } catch (e) {
-      // Last resort: try to construct from server if available
-      final server = SelectedServer.server;
-      if (server != null) {
-        final wsProtocol = server.protocol == 'https' ? 'wss' : 'ws';
-        final wsPort = server.port == '80' || server.port == '443' ? '' : ':${server.port}';
-        final fallbackUrl = '$wsProtocol://${server.ipAddress}$wsPort/ws/bridges';
-        debugPrint('SIP bridges: Error getting websocket URL: $e, using server-based fallback: $fallbackUrl');
-        return fallbackUrl;
-      }
-      debugPrint('SIP bridges: Error getting websocket URL: $e, using default');
-      return _defaultBridgeWsUrl;
+    final server = SelectedServer.server;
+    if (server == null) {
+      throw Exception('Cannot connect to SIP bridges: No server selected');
     }
+
+    final baseUrl = server.port == '80' || server.port == '443'
+        ? '${server.protocol}://${server.ipAddress}'
+        : '${server.protocol}://${server.ipAddress}:${server.port}';
+
+    try {
+      final voipConfig = await _voipConfigService.getConfig(baseUrl);
+      if (voipConfig != null && voipConfig.websocketUrl != null) {
+        debugPrint('SIP bridges: Using server-provided websocket URL: ${voipConfig.websocketUrl}');
+        return voipConfig.websocketUrl!;
+      }
+    } catch (e) {
+      debugPrint('SIP bridges: Error getting VoIP config: $e, constructing URL from server');
+    }
+
+    // Fallback: construct WebSocket URL from server address with port 3000
+    final wsProtocol = server.protocol == 'https' ? 'wss' : 'ws';
+    final fallbackUrl = '$wsProtocol://${server.ipAddress}:3000/ws/bridges';
+    debugPrint('SIP bridges: Using server-based WebSocket URL: $fallbackUrl');
+    return fallbackUrl;
   }
 
   void sendChatMessage({required String roomId, required String machineId, required String message}) {
