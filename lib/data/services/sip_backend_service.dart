@@ -45,6 +45,7 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
   final SIPUAHelper _helper = SipSharedHelperService.instance.helper;
   final FlutterLocalNotificationsPlugin _notifications = FlutterLocalNotificationsPlugin();
   final StreamController<String> _incomingCallAlertController = StreamController<String>.broadcast();
+  final StreamController<String> _microphoneErrorController = StreamController<String>.broadcast();
 
   RegistrationState _registrationState = RegistrationState(state: RegistrationStateEnum.NONE);
   String? _statusMessage;
@@ -89,6 +90,7 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
   List<String> get callStack => List<String>.unmodifiable(_callStack);
   SIPUAHelper get helper => _helper;
   Stream<String> get incomingCallAlerts => _incomingCallAlertController.stream;
+  Stream<String> get microphoneErrors => _microphoneErrorController.stream;
 
   Future<void> initialize() async {
     if (_initialized) return;
@@ -774,6 +776,18 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
         _isMuted = false;
         _isCallUiMinimized = false;
         shouldClearIncomingAlerts = true;
+
+        // Check if call failed due to microphone/media access issues
+        if (state.state == CallStateEnum.FAILED) {
+          final cause = state.cause?.toString().toLowerCase() ?? '';
+          if (cause.contains('media access') || cause.contains('user denied')) {
+            _statusMessage = 'Call failed: No microphone detected';
+            _microphoneErrorController.add('No microphone detected or microphone access was denied');
+          } else {
+            _statusMessage = 'Call failed: ${state.cause ?? "Unknown error"}';
+          }
+        }
+
         if (callId != null) {
           _groupRoomByCallId.remove(callId);
           _closedIncomingAlertCallIds.add(callId);
@@ -800,7 +814,10 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
             }
           }
         }
-        _statusMessage = _activeCallId != null ? 'Switched to active call' : 'Call ended';
+
+        if (state.state == CallStateEnum.ENDED && _statusMessage?.contains('failed') != true) {
+          _statusMessage = _activeCallId != null ? 'Switched to active call' : 'Call ended';
+        }
         break;
       default:
         break;
