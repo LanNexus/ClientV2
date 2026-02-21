@@ -17,6 +17,7 @@ import '../../data/datasources/local_storage_datasource.dart';
 import '../../data/repositories/game_repository_impl.dart';
 import '../../data/services/game_storage_service.dart';
 import '../../data/services/image_cache_service.dart';
+import '../../data/services/user_sync_service.dart';
 import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
 
@@ -355,14 +356,23 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
     if (!mounted) return;
     context.read<GameBloc>().updateRepository(repository);
 
-    // Step 3: Check if local avatar is same/different from server
-    print('Step 3: Checking avatar sync status...');
+    // Step 3: Sync username if different from server
+    print('Step 3: Checking username sync status...');
+    final userSyncService = UserSyncService();
+    final usernameNeedsSync = await userSyncService.checkUsernameNeedsSync();
+    if (usernameNeedsSync) {
+      print('Username differs from server, pushing local username...');
+      await userSyncService.pushUsernameToServer();
+    }
+
+    // Step 4: Check if local avatar is same/different from server
+    print('Step 4: Checking avatar sync status...');
     final avatarProvider = AvatarConfigProvider();
     final syncResult = await avatarProvider.checkAvatarSync();
 
     if (!mounted) return;
 
-    // Step 4: Handle avatar sync decision
+    // Step 5: Handle avatar sync decision
     if (syncResult == null) {
       print('Avatar sync check failed, proceeding to dashboard');
       context.go('/dashboard');
@@ -371,12 +381,12 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
 
     switch (syncResult.status) {
       case AvatarSyncStatus.synced:
-        print('Step 4: Avatars synced, navigating to dashboard');
+        print('Step 5: Avatars synced, navigating to dashboard');
         context.go('/dashboard');
         break;
 
       case AvatarSyncStatus.push:
-        print('Step 4: Pushing local avatar to server...');
+        print('Step 5: Pushing local avatar to server...');
         final success = await avatarProvider.pushAvatarToServer();
         if (success) {
           print('Avatar pushed successfully');
@@ -387,7 +397,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
         break;
 
       case AvatarSyncStatus.conflict:
-        print('Step 4: Avatar conflict detected, showing sync screen');
+        print('Step 5: Avatar conflict detected, showing sync screen');
         // Navigate to avatar sync page with server and local configs
         context.go(
           '/avatar-sync',

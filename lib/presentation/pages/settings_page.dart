@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/install_directories_provider.dart';
 import '../../data/services/app_settings_service.dart';
+import '../../data/services/user_sync_service.dart';
 import '../../core/utils/app_restart.dart';
 import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
@@ -89,10 +90,15 @@ class _SettingsPageState extends State<SettingsPage> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('user_name', trimmedValue);
 
+    // Sync username to server if connected
+    final userSyncService = UserSyncService();
+    final synced = await userSyncService.pushUsernameToServer();
+
     if (mounted) {
+      final message = synced ? 'Username updated and synced to server' : 'Username updated locally';
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('Username updated successfully'), duration: Duration(seconds: 2)));
+      ).showSnackBar(SnackBar(content: Text(message), duration: const Duration(seconds: 2)));
     }
   }
 
