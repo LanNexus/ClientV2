@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/utils/dio_client.dart';
+import '../../core/utils/registry_utils.dart';
 import '../../domain/entities/user.dart';
 import 'sip_backend_service.dart';
 
@@ -51,16 +52,54 @@ class AuthService {
   }
 
   /// Get or generate a unique machine ID
+  /// Uses platform-specific hardware identifiers:
+  /// - Windows: MachineGuid from registry
+  /// - macOS: Hardware UUID
+  /// - Linux: machine-id
+  /// Falls back to hostname-timestamp if platform ID unavailable
   Future<String> getMachineId() async {
     final prefs = await SharedPreferences.getInstance();
-    String? machineId = prefs.getString(_machineIdKey);
 
-    if (machineId == null || machineId.isEmpty) {
-      // Generate a unique machine ID based on computer name and timestamp
-      final computerName = Platform.localHostname;
-      final timestamp = DateTime.now().millisecondsSinceEpoch;
-      machineId = '$computerName-$timestamp';
+    // Debug: Show all stored keys
+    print('DEBUG: All SharedPreferences keys: ${prefs.getKeys()}');
+
+    String? machineId = prefs.getString(_machineIdKey);
+    print('DEBUG: Current stored machine ID: $machineId');
+
+    // Check if we need to migrate from old format (hostname-timestamp) to hardware ID
+    bool needsUpgrade = false;
+    if (machineId != null && machineId.isNotEmpty) {
+      // Old format contains a dash and looks like "hostname-1234567890"
+      // New hardware IDs are UUIDs or machine-ids (different format)
+      final parts = machineId.split('-');
+      if (parts.length == 2 && int.tryParse(parts[1]) != null) {
+        // This is an old-style ID (hostname-timestamp), upgrade it
+        needsUpgrade = true;
+        print('DEBUG: Old format detected (${parts[0]}-${parts[1]}), upgrading...');
+      }
+    }
+
+    if (machineId == null || machineId.isEmpty || needsUpgrade) {
+      // Try to get platform-specific unique identifier
+      final platformId = await getPlatformMachineId();
+      print('DEBUG: Platform ID retrieved: $platformId');
+
+      if (platformId != null && platformId.isNotEmpty) {
+        machineId = platformId;
+        print('DEBUG: Using platform ID (hardware-based)');
+      } else {
+        // Fallback: Generate a unique machine ID based on computer name and timestamp
+        final computerName = Platform.localHostname;
+        final timestamp = DateTime.now().millisecondsSinceEpoch;
+        machineId = '$computerName-$timestamp';
+        print('DEBUG: Using fallback hostname-timestamp');
+      }
+
       await prefs.setString(_machineIdKey, machineId);
+      print('DEBUG: Saved new machine ID: $machineId');
+      print(
+        'DEBUG: Machine ID is stored in Windows Registry at: HKCU\\Software\\lan_nexus (with prefix: ln.$_machineIdKey)',
+      );
     }
 
     return machineId;
@@ -71,9 +110,11 @@ class AuthService {
     return Platform.localHostname;
   }
 
-  /// Get the user's name (defaults to computer name)
-  String getUserName() {
-    return Platform.localHostname;
+  /// Get the user's name from SharedPreferences (defaults to computer name if not set)
+  Future<String> getUserName() async {
+    final prefs = await SharedPreferences.getInstance();
+    final username = prefs.getString('user_name');
+    return username ?? Platform.localHostname;
   }
 
   /// Perform machine login and return the token
@@ -81,7 +122,7 @@ class AuthService {
     try {
       final machineId = await getMachineId();
       final deviceName = getDeviceName();
-      final userName = getUserName();
+      final userName = await getUserName();
 
       final uri = '$baseUrl/api/auth/machine-login';
       final data = json.encode({'machine_id': machineId, 'device_name': deviceName, 'name': userName});

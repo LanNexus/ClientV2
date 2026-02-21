@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:udp/udp.dart';
 import 'package:dio/dio.dart';
 
@@ -11,6 +12,7 @@ class DiscoveredServer {
   final DateTime lastSeen;
   final String ipAddress;
   final bool isLan;
+  final String? resolvedIp; // The actual IP if ipAddress is a hostname
 
   DiscoveredServer({
     required this.protocol,
@@ -20,12 +22,10 @@ class DiscoveredServer {
     required this.lastSeen,
     required this.ipAddress,
     this.isLan = true,
+    this.resolvedIp,
   });
 
-  factory DiscoveredServer.fromJson(
-    Map<String, dynamic> json,
-    String ipAddress,
-  ) {
+  factory DiscoveredServer.fromJson(Map<String, dynamic> json, String ipAddress) {
     return DiscoveredServer(
       protocol: json['protocol'] as String,
       port: json['port'] as int,
@@ -34,6 +34,7 @@ class DiscoveredServer {
       lastSeen: DateTime.now(),
       ipAddress: ipAddress,
       isLan: true,
+      resolvedIp: ipAddress, // For UDP discovery, ipAddress is already the resolved IP
     );
   }
 
@@ -46,6 +47,7 @@ class DiscoveredServer {
       lastSeen: lastSeen ?? this.lastSeen,
       ipAddress: ipAddress,
       isLan: isLan,
+      resolvedIp: resolvedIp,
     );
   }
 }
@@ -53,18 +55,14 @@ class DiscoveredServer {
 class ServerDiscoveryDataSource {
   final int listenPort;
   final int broadcastPort;
-  final StreamController<DiscoveredServer> _controller =
-      StreamController.broadcast();
+  final StreamController<DiscoveredServer> _controller = StreamController.broadcast();
   UDP? _udp;
   Timer? _pingTimer;
   Timer? _mdnsCheckTimer;
   bool _running = false;
   final Dio _dio = Dio();
 
-  ServerDiscoveryDataSource({
-    this.listenPort = 50001,
-    this.broadcastPort = 50000,
-  });
+  ServerDiscoveryDataSource({this.listenPort = 50001, this.broadcastPort = 50000});
 
   Stream<DiscoveredServer> get discoveredServers => _controller.stream;
 
@@ -85,17 +83,14 @@ class ServerDiscoveryDataSource {
       } catch (_) {}
     });
     _pingTimer = Timer.periodic(const Duration(seconds: 2), (_) => _sendPing());
-    
+
     // Check for lannexus.local mDNS address
     _checkMdnsServer();
     _mdnsCheckTimer = Timer.periodic(const Duration(seconds: 5), (_) => _checkMdnsServer());
   }
 
   void _sendPing() {
-    _udp?.send(
-      'lanlauncher://get_ip'.codeUnits,
-      Endpoint.broadcast(port: Port(broadcastPort)),
-    );
+    _udp?.send('lanlauncher://get_ip'.codeUnits, Endpoint.broadcast(port: Port(broadcastPort)));
   }
 
   Future<void> stopDiscovery() async {
@@ -115,21 +110,30 @@ class ServerDiscoveryDataSource {
 
   /// Check for lannexus.local mDNS server
   Future<void> _checkMdnsServer() async {
+    String? resolvedIp;
+
+    // Try to resolve lannexus.local to an IP address
+    try {
+      final addresses = await InternetAddress.lookup('lannexus.local');
+      if (addresses.isNotEmpty) {
+        resolvedIp = addresses.first.address;
+      }
+    } catch (_) {
+      // DNS resolution failed, will use hostname as-is
+    }
+
     try {
       // Try HTTP first (port 80)
-      final httpResponse = await _dio.get(
-        'http://lannexus.local/api/server-info',
-        options: Options(
-          receiveTimeout: const Duration(seconds: 3),
-          sendTimeout: const Duration(seconds: 3),
-        ),
-      ).timeout(const Duration(seconds: 3));
+      final httpResponse = await _dio
+          .get(
+            'http://lannexus.local/api/server-info',
+            options: Options(receiveTimeout: const Duration(seconds: 3), sendTimeout: const Duration(seconds: 3)),
+          )
+          .timeout(const Duration(seconds: 3));
 
       if (httpResponse.statusCode == 200 && httpResponse.data != null) {
-        final data = httpResponse.data is String 
-            ? json.decode(httpResponse.data) 
-            : httpResponse.data;
-        
+        final data = httpResponse.data is String ? json.decode(httpResponse.data) : httpResponse.data;
+
         if (data is Map<String, dynamic>) {
           final server = DiscoveredServer(
             protocol: 'http',
@@ -139,6 +143,7 @@ class ServerDiscoveryDataSource {
             lastSeen: DateTime.now(),
             ipAddress: 'lannexus.local',
             isLan: true,
+            resolvedIp: resolvedIp,
           );
           _controller.add(server);
           return;
@@ -147,19 +152,16 @@ class ServerDiscoveryDataSource {
     } catch (_) {
       // HTTP failed, try HTTPS
       try {
-        final httpsResponse = await _dio.get(
-          'https://lannexus.local/api/server-info',
-          options: Options(
-            receiveTimeout: const Duration(seconds: 3),
-            sendTimeout: const Duration(seconds: 3),
-          ),
-        ).timeout(const Duration(seconds: 3));
+        final httpsResponse = await _dio
+            .get(
+              'https://lannexus.local/api/server-info',
+              options: Options(receiveTimeout: const Duration(seconds: 3), sendTimeout: const Duration(seconds: 3)),
+            )
+            .timeout(const Duration(seconds: 3));
 
         if (httpsResponse.statusCode == 200 && httpsResponse.data != null) {
-          final data = httpsResponse.data is String 
-              ? json.decode(httpsResponse.data) 
-              : httpsResponse.data;
-          
+          final data = httpsResponse.data is String ? json.decode(httpsResponse.data) : httpsResponse.data;
+
           if (data is Map<String, dynamic>) {
             final server = DiscoveredServer(
               protocol: 'https',
@@ -169,6 +171,7 @@ class ServerDiscoveryDataSource {
               lastSeen: DateTime.now(),
               ipAddress: 'lannexus.local',
               isLan: true,
+              resolvedIp: resolvedIp,
             );
             _controller.add(server);
           }

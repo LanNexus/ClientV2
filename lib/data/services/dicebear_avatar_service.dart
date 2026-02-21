@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'dart:convert';
 
 /// Available rotation angles for DiceBear avatars
 enum Rotate {
@@ -443,29 +444,137 @@ class Bottts extends DiceBearAvatar {
 /// Service for generating DiceBear avatars
 class DiceBearAvatarService {
   static const String _baseUrl = 'https://api.dicebear.com/9.x';
+  static const String _localAvatarUrl = 'http://avatar-lannexus.local';
 
-  /// Generate a DiceBear avatar URL from an avatar configuration
-  static String generateUrl(DiceBearAvatar avatar) {
+  /// Generate a base64url-encoded JSON string for local avatar service
+  static String _generateLocalAvatarParams(DiceBearAvatar avatar) {
+    final json = <String, dynamic>{};
+
+    // Add seed
+    if (avatar.seed.isNotEmpty) {
+      json['seed'] = avatar.seed;
+    }
+
+    // Add background color
+    if (avatar.backgroundColor != null) {
+      json['backgroundColor'] = [_toHex(avatar.backgroundColor!)];
+    }
+
+    // Add Avataaars-specific params
+    if (avatar is Avataaars) {
+      if (avatar.eyebrows != null) json['eyebrows'] = [avatar.eyebrows!.value];
+      if (avatar.eyes != null) json['eyes'] = [avatar.eyes!.value];
+      if (avatar.accessories != null) {
+        json['accessories'] = [avatar.accessories!.value];
+        json['accessoriesProbability'] = 100;
+      }
+      if (avatar.facialHair != null) {
+        json['facialHair'] = [avatar.facialHair!.value];
+        json['facialHairProbability'] = 100;
+      }
+      if (avatar.mouth != null) json['mouth'] = [avatar.mouth!.value];
+      if (avatar.clothing != null) json['clothing'] = [avatar.clothing!.value];
+      if (avatar.top != null) {
+        json['top'] = [avatar.top!.value];
+        json['topProbability'] = 100;
+      }
+      if (avatar.skinColor != null) json['skinColor'] = [_toHex(avatar.skinColor!)];
+      if (avatar.hairColor != null) json['hairColor'] = [_toHex(avatar.hairColor!)];
+      if (avatar.hatColor != null) json['hatColor'] = [_toHex(avatar.hatColor!)];
+      if (avatar.clothesColor != null) json['clothesColor'] = [_toHex(avatar.clothesColor!)];
+      if (avatar.accessoriesColor != null) json['accessoriesColor'] = [_toHex(avatar.accessoriesColor!)];
+    }
+
+    json['style'] = 'circle';
+
+    // Convert to base64url
+    final jsonStr = jsonEncode(json);
+    final bytes = utf8.encode(jsonStr);
+    final base64 = base64Encode(bytes);
+    // Convert to base64url: replace +/= with -_
+    final base64url = base64.replaceAll('+', '-').replaceAll('/', '_').replaceAll(RegExp(r'=+$'), '');
+
+    return base64url;
+  }
+
+  /// Generate avatar URL from local avatar service
+  static String _generateLocalUrl(DiceBearAvatar avatar) {
+    final params = _generateLocalAvatarParams(avatar);
+    return '$_localAvatarUrl/avataaars.png?q=$params';
+  }
+
+  /// Generate fallback URL from public DiceBear API
+  static String _generatePublicUrl(DiceBearAvatar avatar) {
     final params = avatar.buildParams();
     final queryString = params.entries.map((e) => '${e.key}=${Uri.encodeComponent(e.value)}').join('&');
     return '$_baseUrl/${avatar.styleName}/svg?$queryString';
+  }
+
+  /// Generate a DiceBear avatar URL from an avatar configuration
+  /// For Avataaars, always tries local service first
+  static String generateUrl(DiceBearAvatar avatar) {
+    // For Avataaars, use local service (will fallback in widget if unavailable)
+    if (avatar is Avataaars) {
+      return _generateLocalUrl(avatar);
+    }
+
+    // For other avatar types, use public DiceBear API
+    return _generatePublicUrl(avatar);
+  }
+
+  /// Generate fallback URL for when local service fails
+  static String generateFallbackUrl(DiceBearAvatar avatar) {
+    return _generatePublicUrl(avatar);
   }
 
   /// Create an Image widget from an avatar configuration
   static Widget toImage(DiceBearAvatar avatar, {BoxFit fit = BoxFit.cover}) {
     final url = generateUrl(avatar);
 
-    return SvgPicture.network(
-      url,
-      width: avatar.size.toDouble(),
-      height: avatar.size.toDouble(),
-      fit: fit,
-      placeholderBuilder: (context) => SizedBox(
+    // Check if URL is for PNG (local service) or SVG (public API)
+    if (url.contains('.png')) {
+      return Image.network(
+        url,
         width: avatar.size.toDouble(),
         height: avatar.size.toDouble(),
-        child: const Center(child: CircularProgressIndicator()),
-      ),
-    );
+        fit: fit,
+        errorBuilder: (context, error, stackTrace) {
+          // If local service fails, fall back to public API
+          final fallbackUrl = generateFallbackUrl(avatar);
+          return SvgPicture.network(
+            fallbackUrl,
+            width: avatar.size.toDouble(),
+            height: avatar.size.toDouble(),
+            fit: fit,
+            placeholderBuilder: (context) => SizedBox(
+              width: avatar.size.toDouble(),
+              height: avatar.size.toDouble(),
+              child: const Center(child: CircularProgressIndicator()),
+            ),
+          );
+        },
+        loadingBuilder: (context, child, loadingProgress) {
+          if (loadingProgress == null) return child;
+          return SizedBox(
+            width: avatar.size.toDouble(),
+            height: avatar.size.toDouble(),
+            child: const Center(child: CircularProgressIndicator()),
+          );
+        },
+      );
+    } else {
+      return SvgPicture.network(
+        url,
+        width: avatar.size.toDouble(),
+        height: avatar.size.toDouble(),
+        fit: fit,
+        placeholderBuilder: (context) => SizedBox(
+          width: avatar.size.toDouble(),
+          height: avatar.size.toDouble(),
+          child: const Center(child: CircularProgressIndicator()),
+        ),
+      );
+    }
   }
 
   // Create a circular avatar widget from an avatar configuration
@@ -488,13 +597,13 @@ class _CachedCircularAvatar extends StatefulWidget {
 
 class _CachedCircularAvatarState extends State<_CachedCircularAvatar> {
   late String _currentUrl;
-  late Widget _svgWidget;
+  late Widget _avatarWidget;
 
   @override
   void initState() {
     super.initState();
     _currentUrl = DiceBearAvatarService.generateUrl(widget.avatar);
-    _svgWidget = _buildSvg(_currentUrl, widget.radius * 2, widget.radius * 2);
+    _avatarWidget = _buildAvatar(_currentUrl, widget.radius * 2, widget.radius * 2);
   }
 
   @override
@@ -503,23 +612,60 @@ class _CachedCircularAvatarState extends State<_CachedCircularAvatar> {
     // Check if parameters changed by comparing URLs
     final newUrl = DiceBearAvatarService.generateUrl(widget.avatar);
     if (newUrl != _currentUrl) {
-      _currentUrl = newUrl;
-      _svgWidget = _buildSvg(_currentUrl, widget.radius * 2, widget.radius * 2);
+      setState(() {
+        _currentUrl = newUrl;
+        _avatarWidget = _buildAvatar(_currentUrl, widget.radius * 2, widget.radius * 2);
+      });
     }
   }
 
-  Widget _buildSvg(String url, double width, double height) {
-    return SvgPicture.network(
-      url,
-      width: width,
-      height: height,
-      fit: BoxFit.cover,
-      placeholderBuilder: (context) => Icon(Icons.person, size: 44),
-    );
+  Widget _buildAvatar(String url, double width, double height) {
+    // Check if URL is for PNG (local service) or SVG (public API)
+    if (url.contains('.png')) {
+      return Image.network(
+        url,
+        width: width,
+        height: height,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) {
+          // If local service fails, fall back to public DiceBear API
+          final fallbackUrl = DiceBearAvatarService.generateFallbackUrl(widget.avatar);
+          return SvgPicture.network(
+            fallbackUrl,
+            width: width,
+            height: height,
+            fit: BoxFit.cover,
+            placeholderBuilder: (context) => Container(
+              width: width,
+              height: height,
+              decoration: BoxDecoration(color: Colors.grey.withValues(alpha: 0.2), shape: BoxShape.circle),
+              child: Icon(Icons.person, size: width * 0.5, color: Colors.grey),
+            ),
+          );
+        },
+        loadingBuilder: (context, child, loadingProgress) {
+          if (loadingProgress == null) return child;
+          return Container(
+            width: width,
+            height: height,
+            decoration: BoxDecoration(color: Colors.grey.withValues(alpha: 0.1), shape: BoxShape.circle),
+            child: Icon(Icons.person, size: width * 0.5, color: Colors.grey.withValues(alpha: 0.5)),
+          );
+        },
+      );
+    } else {
+      return SvgPicture.network(
+        url,
+        width: width,
+        height: height,
+        fit: BoxFit.cover,
+        placeholderBuilder: (context) => Icon(Icons.person, size: 44),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return _svgWidget;
+    return _avatarWidget;
   }
 }

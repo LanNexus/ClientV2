@@ -49,13 +49,44 @@ class ServerProvider {
   void _onServerDiscovered(DiscoveredServer server) {
     final key = _serverKey(server);
     _servers[key] = server.copyWith(lastSeen: DateTime.now());
-    _serversController.add([cloudServer, ..._servers.values]);
+
+    // Remove duplicates based on resolved IP
+    final deduplicated = _deduplicateByIp(_servers.values.toList());
+
+    _serversController.add([cloudServer, ...deduplicated]);
+  }
+
+  /// Remove duplicate servers that have the same resolved IP
+  /// If UDP and mDNS discover the same server, only show one
+  List<DiscoveredServer> _deduplicateByIp(List<DiscoveredServer> servers) {
+    final Map<String, DiscoveredServer> ipMap = {};
+
+    for (final server in servers) {
+      final ip = server.resolvedIp ?? server.ipAddress;
+
+      // If we haven't seen this IP, add it
+      if (!ipMap.containsKey(ip)) {
+        ipMap[ip] = server;
+      } else {
+        // If we've seen this IP, keep the one with the most recent lastSeen
+        final existing = ipMap[ip]!;
+        if (server.lastSeen.isAfter(existing.lastSeen)) {
+          ipMap[ip] = server;
+        }
+      }
+    }
+
+    return ipMap.values.toList();
   }
 
   void _cleanupServers() {
     final now = DateTime.now();
     _servers.removeWhere((_, server) => now.difference(server.lastSeen) > serverTimeout);
-    _serversController.add([cloudServer, ..._servers.values]);
+
+    // Remove duplicates based on resolved IP
+    final deduplicated = _deduplicateByIp(_servers.values.toList());
+
+    _serversController.add([cloudServer, ...deduplicated]);
   }
 
   Future<void> stop() async {

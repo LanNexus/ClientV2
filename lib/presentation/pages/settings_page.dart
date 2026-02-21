@@ -1,9 +1,9 @@
-import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/install_directories_provider.dart';
 import '../../data/services/app_settings_service.dart';
 import '../../core/utils/app_restart.dart';
@@ -25,6 +25,7 @@ class _SettingsPageState extends State<SettingsPage> {
   static const int _developerToolsUnlockTapCount = 7;
   late InstallDirectoriesProvider _provider;
   final AppSettingsService _settingsService = AppSettingsService();
+  final TextEditingController _usernameController = TextEditingController();
   bool _closeToTray = true;
   bool _statsTracking = true;
   bool _showInstalledOnly = false;
@@ -47,11 +48,17 @@ class _SettingsPageState extends State<SettingsPage> {
     final statsTracking = await _settingsService.getStatsTracking();
     final showInstalledOnly = await _settingsService.getShowInstalledOnly();
     final sentryErrorReporting = await _settingsService.getSentryErrorReporting();
+
+    // Load username
+    final prefs = await SharedPreferences.getInstance();
+    final username = prefs.getString('user_name') ?? '';
+
     setState(() {
       _closeToTray = closeToTray;
       _statsTracking = statsTracking;
       _showInstalledOnly = showInstalledOnly;
       _sentryErrorReporting = sentryErrorReporting;
+      _usernameController.text = username;
       _isLoadingSettings = false;
     });
   }
@@ -68,6 +75,25 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() {
       _statsTracking = value;
     });
+  }
+
+  Future<void> _updateUsername(String value) async {
+    final trimmedValue = value.trim();
+    if (trimmedValue.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Username cannot be empty')));
+      }
+      return;
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('user_name', trimmedValue);
+
+    if (mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Username updated successfully'), duration: Duration(seconds: 2)));
+    }
   }
 
   Future<void> _updateShowInstalledOnly(bool value) async {
@@ -120,6 +146,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   void dispose() {
+    _usernameController.dispose();
     _provider.dispose();
     super.dispose();
   }
@@ -393,7 +420,52 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
         ),
         const SizedBox(height: 32),
-
+        // Username Setting
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.person, color: colorScheme.primary),
+                  const SizedBox(width: 16),
+                  Text('Username', style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _usernameController,
+                      decoration: InputDecoration(
+                        hintText: 'Enter your username',
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        filled: true,
+                        fillColor: colorScheme.surfaceContainerHighest,
+                      ),
+                      onSubmitted: _updateUsername,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    icon: const Icon(Icons.save),
+                    onPressed: () => _updateUsername(_usernameController.text),
+                    tooltip: 'Save username',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'This name will be displayed to other players on your network',
+                style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
         // Close to Tray Setting
         Container(
           padding: const EdgeInsets.all(16),

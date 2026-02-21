@@ -91,6 +91,108 @@ Future<void> deleteWindowsRegistryValue(String hive, String key, String nameVar)
   }
 }
 
+/// Read a Windows Registry value using win32_registry
+Future<String?> readWindowsRegistryValue(String hive, String key, String nameVar) async {
+  if (!Platform.isWindows) {
+    return null;
+  }
+
+  try {
+    // Map hive string to RegistryHive enum
+    final registryHive = _mapHiveStringToRegistryHive(hive);
+
+    // Open the registry key with read access
+    final regKey = Registry.openPath(registryHive, path: key, desiredAccessRights: AccessRights.readOnly);
+
+    // Read the value
+    final value = regKey.getValueAsString(nameVar);
+
+    // Close the key
+    regKey.close();
+
+    return value;
+  } catch (e) {
+    // Return null if the key/value doesn't exist or can't be read
+    return null;
+  }
+}
+
+/// Get the Windows Machine GUID (unique identifier for this Windows installation)
+Future<String?> getWindowsMachineGuid() async {
+  return readWindowsRegistryValue(
+    'HKEY_LOCAL_MACHINE',
+    r'SOFTWARE\Microsoft\Cryptography',
+    'MachineGuid',
+  );
+}
+
+/// Get the macOS Hardware UUID
+Future<String?> getMacOSHardwareUUID() async {
+  if (!Platform.isMacOS) {
+    return null;
+  }
+
+  try {
+    final result = await Process.run(
+      'ioreg',
+      ['-rd1', '-c', 'IOPlatformExpertDevice'],
+    );
+
+    if (result.exitCode == 0) {
+      final output = result.stdout.toString();
+      // Parse the IOPlatformUUID from the output
+      final regex = RegExp(r'"IOPlatformUUID"\s*=\s*"([^"]+)"');
+      final match = regex.firstMatch(output);
+      if (match != null) {
+        return match.group(1);
+      }
+    }
+  } catch (e) {
+    // If command fails, return null
+  }
+
+  return null;
+}
+
+/// Get the Linux machine ID
+Future<String?> getLinuxMachineId() async {
+  if (!Platform.isLinux) {
+    return null;
+  }
+
+  // Try /etc/machine-id first (most common)
+  final paths = ['/etc/machine-id', '/var/lib/dbus/machine-id'];
+
+  for (final path in paths) {
+    try {
+      final file = File(path);
+      if (await file.exists()) {
+        final content = await file.readAsString();
+        return content.trim();
+      }
+    } catch (e) {
+      continue;
+    }
+  }
+
+  return null;
+}
+
+/// Get a unique platform-specific machine identifier
+/// - Windows: MachineGuid from registry
+/// - macOS: Hardware UUID from IOPlatformExpertDevice
+/// - Linux: machine-id from /etc/machine-id or /var/lib/dbus/machine-id
+Future<String?> getPlatformMachineId() async {
+  if (Platform.isWindows) {
+    return getWindowsMachineGuid();
+  } else if (Platform.isMacOS) {
+    return getMacOSHardwareUUID();
+  } else if (Platform.isLinux) {
+    return getLinuxMachineId();
+  }
+  return null;
+}
+
 /// Determine whether a registry hive requires admin privileges
 bool requiresAdminForHive(String hive) {
   switch (hive.toUpperCase()) {

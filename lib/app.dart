@@ -34,6 +34,7 @@ import 'presentation/pages/game_detail_page.dart';
 import 'presentation/pages/game_schedules_page.dart';
 import 'presentation/pages/avatar_editor_page.dart';
 import 'presentation/pages/avatar_sync_page.dart';
+import 'presentation/pages/welcome_setup_page.dart';
 import 'presentation/pages/sip_call_page.dart';
 import 'presentation/pages/sip_rooms_page.dart';
 import 'presentation/pages/sip_test_page.dart';
@@ -544,6 +545,23 @@ final GoRouter router = GoRouter(
   observers: [
     SentryNavigatorObserver(), // Track navigation events in Sentry
   ],
+  redirect: (context, state) async {
+    final settingsService = AppSettingsService();
+    final setupCompleted = await settingsService.getSetupCompleted();
+    final isOnSetupPage = state.matchedLocation == '/welcome-setup';
+
+    // If setup not completed and not on setup page, redirect to setup
+    if (!setupCompleted && !isOnSetupPage) {
+      return '/welcome-setup';
+    }
+
+    // If setup completed and on setup page, redirect to home
+    if (setupCompleted && isOnSetupPage) {
+      return '/';
+    }
+
+    return null; // No redirect needed
+  },
   errorBuilder: (context, state) {
     // Report navigation errors to Sentry
     Sentry.captureMessage('Navigation error: ${state.error}', level: SentryLevel.warning);
@@ -672,5 +690,7 @@ final GoRouter router = GoRouter(
         ),
       ],
     ),
+    // Welcome setup route (outside ShellRoute so it doesn't show navigation)
+    GoRoute(path: '/welcome-setup', builder: (context, state) => const WelcomeSetupPage()),
   ],
 );

@@ -23,6 +23,7 @@ class SipSettings {
 }
 
 class AppSettingsService {
+  static const String _setupCompletedKey = 'setup_completed';
   static const String _closeToTrayKey = 'close_to_tray';
   static const String _statsTrackingKey = 'stats_tracking';
   static const String _showInstalledOnlyKey = 'show_installed_only';
@@ -35,6 +36,16 @@ class AppSettingsService {
   static const String _sipDomainKey = 'sip_domain';
   static const String _sipPortKey = 'sip_port';
   static const String _sipUseSecureWebSocketKey = 'sip_use_secure_websocket';
+
+  Future<bool> getSetupCompleted() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_setupCompletedKey) ?? false; // Default to false (not completed)
+  }
+
+  Future<void> setSetupCompleted(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_setupCompletedKey, value);
+  }
 
   Future<bool> getCloseToTray() async {
     final prefs = await SharedPreferences.getInstance();

@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'dart:async';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:yaru/yaru.dart';
 import '../providers/server_provider.dart';
 import '../providers/avatar_config_provider.dart';
 import '../widgets/network_background.dart';
@@ -17,7 +17,6 @@ import '../../data/datasources/local_storage_datasource.dart';
 import '../../data/repositories/game_repository_impl.dart';
 import '../../data/services/game_storage_service.dart';
 import '../../data/services/image_cache_service.dart';
-import '../../data/services/app_settings_service.dart';
 import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
 
@@ -48,6 +47,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
   Timer? _offlineTimer;
   String? _clientVersion;
   int? _clientMajorVersion;
+  final FocusNode _focusNode = FocusNode();
 
   @override
   void initState() {
@@ -179,12 +179,134 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
     }
   }
 
+  void _showManualServerEntryDialog() {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    final ipController = TextEditingController();
+    final portController = TextEditingController(text: '80');
+    final protocolController = TextEditingController(text: 'http');
+
+    showDialog(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return AlertDialog(
+          title: Row(
+            children: [
+              Icon(Icons.edit_location_outlined, color: colorScheme.primary),
+              const SizedBox(width: 12),
+              Text('Manual Server Entry', style: textTheme.titleLarge),
+            ],
+          ),
+          content: SizedBox(
+            width: 400,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Enter server details manually',
+                  style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: 20),
+                TextField(
+                  controller: ipController,
+                  decoration: InputDecoration(
+                    labelText: 'IP Address or Hostname',
+                    hintText: '192.168.1.100 or server.local',
+                    prefixIcon: const Icon(Icons.dns),
+                    border: const OutlineInputBorder(),
+                  ),
+                  autofocus: true,
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 1,
+                      child: TextField(
+                        controller: protocolController,
+                        decoration: const InputDecoration(
+                          labelText: 'Protocol',
+                          hintText: 'http or https',
+                          prefixIcon: Icon(Icons.security),
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 1,
+                      child: TextField(
+                        controller: portController,
+                        decoration: const InputDecoration(
+                          labelText: 'Port',
+                          hintText: '80',
+                          prefixIcon: Icon(Icons.numbers),
+                          border: OutlineInputBorder(),
+                        ),
+                        keyboardType: TextInputType.number,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Cancel')),
+            FilledButton.icon(
+              onPressed: () {
+                final ip = ipController.text.trim();
+                final port = int.tryParse(portController.text.trim()) ?? 80;
+                final protocol = protocolController.text.trim().toLowerCase();
+
+                if (ip.isEmpty) {
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(const SnackBar(content: Text('Please enter an IP address or hostname')));
+                  return;
+                }
+
+                if (protocol != 'http' && protocol != 'https') {
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(const SnackBar(content: Text('Protocol must be http or https')));
+                  return;
+                }
+
+                // Create a manual server entry
+                final manualServer = DiscoveredServer(
+                  protocol: protocol,
+                  port: port,
+                  serverName: 'Manual Entry',
+                  version: '0.0',
+                  lastSeen: DateTime.now(),
+                  ipAddress: ip,
+                  isLan: true,
+                  resolvedIp: ip,
+                );
+
+                // Try to connect to this server
+                Navigator.of(dialogContext).pop();
+                _onServerTap(manualServer);
+              },
+              icon: const Icon(Icons.check),
+              label: const Text('Connect'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   void dispose() {
     _pulseController.dispose();
     _subscription.cancel();
     _provider.dispose();
     _offlineTimer?.cancel();
+    _focusNode.dispose();
     super.dispose();
   }
 
@@ -280,172 +402,186 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
-    return NetworkBackground(
-      child: CustomScrollView(
-        slivers: [
-          // Expressive App Bar with large title
-          SliverAppBar.large(
-            expandedHeight: 140,
-            pinned: true,
-            automaticallyImplyLeading: false,
-            backgroundColor: colorScheme.surface.withValues(alpha: 0.85),
-            flexibleSpace: FlexibleSpaceBar(
-              title: Text(
-                'Discover',
-                style: textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold, color: colorScheme.onSurface),
+    return Focus(
+      focusNode: _focusNode,
+      autofocus: true,
+      onKeyEvent: (node, event) {
+        // Check for Shift+ESC
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.escape &&
+            HardwareKeyboard.instance.isShiftPressed) {
+          _showManualServerEntryDialog();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: NetworkBackground(
+        child: CustomScrollView(
+          slivers: [
+            // Expressive App Bar with large title
+            SliverAppBar.large(
+              expandedHeight: 140,
+              pinned: true,
+              automaticallyImplyLeading: false,
+              backgroundColor: colorScheme.surface.withValues(alpha: 0.85),
+              flexibleSpace: FlexibleSpaceBar(
+                title: Text(
+                  'Discover',
+                  style: textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold, color: colorScheme.onSurface),
+                ),
+                titlePadding: const EdgeInsets.only(left: 24, bottom: 16),
               ),
-              titlePadding: const EdgeInsets.only(left: 24, bottom: 16),
-            ),
-            actions: [
-              // Show offline games button after 10 seconds when no servers found but cached games exist
-              if (_isLocalStorageInitialized && _localStorage != null && _showOfflineOption)
-                FutureBuilder<List<Map<String, dynamic>>>(
-                  future: _localStorage!.getCachedGames(),
-                  builder: (context, snapshot) {
-                    final hasCachedGames = (snapshot.data ?? []).isNotEmpty;
-                    if (hasCachedGames) {
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: FilledButton.icon(
-                          onPressed: _goToOfflineMode,
-                          icon: const Icon(Icons.offline_bolt),
-                          label: const Text('Offline Mode'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: colorScheme.primaryContainer,
-                            foregroundColor: colorScheme.onPrimaryContainer,
+              actions: [
+                // Show offline games button after 10 seconds when no servers found but cached games exist
+                if (_isLocalStorageInitialized && _localStorage != null && _showOfflineOption)
+                  FutureBuilder<List<Map<String, dynamic>>>(
+                    future: _localStorage!.getCachedGames(),
+                    builder: (context, snapshot) {
+                      final hasCachedGames = (snapshot.data ?? []).isNotEmpty;
+                      if (hasCachedGames) {
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: FilledButton.icon(
+                            onPressed: _goToOfflineMode,
+                            icon: const Icon(Icons.offline_bolt),
+                            label: const Text('Offline Mode'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: colorScheme.primaryContainer,
+                              foregroundColor: colorScheme.onPrimaryContainer,
+                            ),
                           ),
-                        ),
-                      );
-                    }
-                    return const SizedBox.shrink();
-                  },
-                ),
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: IconButton(
-                  icon: Icon(
-                    _hideOnlineServers ? Icons.cloud_off : Icons.cloud_queue,
-                    color: _hideOnlineServers ? colorScheme.primary : colorScheme.onSurfaceVariant,
+                        );
+                      }
+                      return const SizedBox.shrink();
+                    },
                   ),
-                  tooltip: _hideOnlineServers ? 'Show online servers' : 'Hide online servers',
-                  onPressed: () {
-                    setState(() {
-                      _hideOnlineServers = !_hideOnlineServers;
-                      _applyFilter();
-                    });
-                  },
-                ),
-              ),
-              if (_scanning)
                 Padding(
-                  padding: const EdgeInsets.only(right: 16),
-                  child: AnimatedBuilder(
-                    animation: _pulseController,
-                    builder: (context, child) {
-                      return Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: colorScheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: colorScheme.primary),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Scanning',
-                              style: textTheme.labelMedium?.copyWith(
-                                color: colorScheme.onPrimaryContainer,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
+                  padding: const EdgeInsets.only(right: 8),
+                  child: IconButton(
+                    icon: Icon(
+                      _hideOnlineServers ? Icons.cloud_off : Icons.cloud_queue,
+                      color: _hideOnlineServers ? colorScheme.primary : colorScheme.onSurfaceVariant,
+                    ),
+                    tooltip: _hideOnlineServers ? 'Show online servers' : 'Hide online servers',
+                    onPressed: () {
+                      setState(() {
+                        _hideOnlineServers = !_hideOnlineServers;
+                        _applyFilter();
+                      });
                     },
                   ),
                 ),
-            ],
-          ),
-
-          // Content
-          if (_loading)
-            SliverFillRemaining(child: _buildLoadingState(context, colorScheme, textTheme))
-          else if (_filteredServers.isEmpty)
-            // Show loading/empty state or offline option
-            SliverFillRemaining(
-              child: _isLocalStorageInitialized && _localStorage != null
-                  ? FutureBuilder<List<Map<String, dynamic>>>(
-                      future: _localStorage!.getCachedGames(),
-                      builder: (context, snapshot) {
-                        final hasCachedGames = (snapshot.data ?? []).isNotEmpty;
-
-                        // Show offline option if timer expired and cached games exist
-                        if (_showOfflineOption && hasCachedGames) {
-                          return _buildOfflineOptionState(context, colorScheme, textTheme);
-                        }
-
-                        // Show loading state if timer hasn't expired yet
-                        if (!_showOfflineOption) {
-                          return _buildLoadingState(context, colorScheme, textTheme);
-                        }
-
-                        // Show empty state only if no cached games and timer expired
-                        return _buildEmptyState(context, colorScheme, textTheme);
+                if (_scanning)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 16),
+                    child: AnimatedBuilder(
+                      animation: _pulseController,
+                      builder: (context, child) {
+                        return Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: colorScheme.primaryContainer,
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: colorScheme.primary),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Scanning',
+                                style: textTheme.labelMedium?.copyWith(
+                                  color: colorScheme.onPrimaryContainer,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
                       },
-                    )
-                  : _buildLoadingState(context, colorScheme, textTheme),
-            )
-          else ...[
-            // Server count header
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: colorScheme.secondaryContainer,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        '${_filteredServers.length} server${_filteredServers.length != 1 ? 's' : ''} found',
-                        style: textTheme.labelLarge?.copyWith(
-                          color: colorScheme.onSecondaryContainer,
-                          fontWeight: FontWeight.w600,
+                    ),
+                  ),
+              ],
+            ),
+
+            // Content
+            if (_loading)
+              SliverFillRemaining(child: _buildLoadingState(context, colorScheme, textTheme))
+            else if (_filteredServers.isEmpty)
+              // Show loading/empty state or offline option
+              SliverFillRemaining(
+                child: _isLocalStorageInitialized && _localStorage != null
+                    ? FutureBuilder<List<Map<String, dynamic>>>(
+                        future: _localStorage!.getCachedGames(),
+                        builder: (context, snapshot) {
+                          final hasCachedGames = (snapshot.data ?? []).isNotEmpty;
+
+                          // Show offline option if timer expired and cached games exist
+                          if (_showOfflineOption && hasCachedGames) {
+                            return _buildOfflineOptionState(context, colorScheme, textTheme);
+                          }
+
+                          // Show loading state if timer hasn't expired yet
+                          if (!_showOfflineOption) {
+                            return _buildLoadingState(context, colorScheme, textTheme);
+                          }
+
+                          // Show empty state only if no cached games and timer expired
+                          return _buildEmptyState(context, colorScheme, textTheme);
+                        },
+                      )
+                    : _buildLoadingState(context, colorScheme, textTheme),
+              )
+            else ...[
+              // Server count header
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: colorScheme.secondaryContainer,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          '${_filteredServers.length} server${_filteredServers.length != 1 ? 's' : ''} found',
+                          style: textTheme.labelLarge?.copyWith(
+                            color: colorScheme.onSecondaryContainer,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
 
-            // Server list
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              sliver: SliverList(
-                delegate: SliverChildBuilderDelegate((context, index) {
-                  final server = _filteredServers[index];
-                  final isSelected = SelectedServer.server == server;
-                  return _buildServerCard(context, server, isSelected, colorScheme, textTheme);
-                }, childCount: _filteredServers.length),
+              // Server list
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: SliverList(
+                  delegate: SliverChildBuilderDelegate((context, index) {
+                    final server = _filteredServers[index];
+                    final isSelected = SelectedServer.server == server;
+                    return _buildServerCard(context, server, isSelected, colorScheme, textTheme);
+                  }, childCount: _filteredServers.length),
+                ),
               ),
-            ),
 
-            // Security notice
-            // SliverToBoxAdapter(child: _buildSecurityNotice(context, colorScheme, textTheme)),
+              // Security notice
+              // SliverToBoxAdapter(child: _buildSecurityNotice(context, colorScheme, textTheme)),
 
-            // Bottom spacing
-            const SliverToBoxAdapter(child: SizedBox(height: 24)),
+              // Bottom spacing
+              const SliverToBoxAdapter(child: SizedBox(height: 24)),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
