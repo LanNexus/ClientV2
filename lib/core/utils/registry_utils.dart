@@ -119,11 +119,7 @@ Future<String?> readWindowsRegistryValue(String hive, String key, String nameVar
 
 /// Get the Windows Machine GUID (unique identifier for this Windows installation)
 Future<String?> getWindowsMachineGuid() async {
-  return readWindowsRegistryValue(
-    'HKEY_LOCAL_MACHINE',
-    r'SOFTWARE\Microsoft\Cryptography',
-    'MachineGuid',
-  );
+  return readWindowsRegistryValue('HKEY_LOCAL_MACHINE', r'SOFTWARE\Microsoft\Cryptography', 'MachineGuid');
 }
 
 /// Get the macOS Hardware UUID
@@ -133,10 +129,7 @@ Future<String?> getMacOSHardwareUUID() async {
   }
 
   try {
-    final result = await Process.run(
-      'ioreg',
-      ['-rd1', '-c', 'IOPlatformExpertDevice'],
-    );
+    final result = await Process.run('ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice']);
 
     if (result.exitCode == 0) {
       final output = result.stdout.toString();
