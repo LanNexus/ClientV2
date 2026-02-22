@@ -24,6 +24,28 @@ import '../../data/services/dicebear_avatar_service.dart';
 import '../../core/utils/developer_tools_state.dart';
 import 'title_bar_shell.dart';
 
+/// Animated wrapper for sidebar items that fade and slide in/out
+class _AnimatedSidebarItem extends StatelessWidget {
+  final bool show;
+  final Widget child;
+
+  const _AnimatedSidebarItem({required this.show, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeInOut,
+      child: AnimatedOpacity(
+        opacity: show ? 1.0 : 0.0,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeInOut,
+        child: show ? child : SizedBox(height: 0, child: IgnorePointer(child: child)),
+      ),
+    );
+  }
+}
+
 /// Persistent navigation sidebar widget that maintains state across route changes
 class _PersistentNavSidebar extends StatefulWidget {
   final String location;
@@ -168,22 +190,10 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
                   ],
                 ),
               ),
-              if (canShowVoiceRooms)
-                ListTile(
-                  leading: const Icon(Icons.meeting_room),
-                  title: const Text('Voice Rooms'),
-                  selected: isOnSipRooms,
-                  onTap: () {
-                    if (!widget.isPermanent) {
-                      Navigator.pop(context);
-                    }
-                    if (!isOnSipRooms) {
-                      context.go('/sip-rooms');
-                    }
-                  },
-                ),
-              if (hasSelectedServer)
-                ListTile(
+
+              _AnimatedSidebarItem(
+                show: hasSelectedServer,
+                child: ListTile(
                   leading: const Icon(Icons.dashboard),
                   title: const Text('Game Library'),
                   selected: isOnDashboard,
@@ -196,8 +206,26 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
                     }
                   },
                 ),
-              if (hasSelectedServer)
-                ListTile(
+              ),
+              _AnimatedSidebarItem(
+                show: canShowVoiceRooms,
+                child: ListTile(
+                  leading: const Icon(Icons.call),
+                  title: const Text('Voice Rooms'),
+                  selected: isOnSipRooms,
+                  onTap: () {
+                    if (!widget.isPermanent) {
+                      Navigator.pop(context);
+                    }
+                    if (!isOnSipRooms) {
+                      context.go('/sip-rooms');
+                    }
+                  },
+                ),
+              ),
+              _AnimatedSidebarItem(
+                show: hasSelectedServer,
+                child: ListTile(
                   leading: const Icon(Icons.calendar_month),
                   title: const Text('Game Schedules'),
                   selected: isOnSchedules,
@@ -210,6 +238,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
                     }
                   },
                 ),
+              ),
               ExpansionTile(
                 leading: const Icon(Icons.settings),
                 title: const Text('Settings'),
