@@ -40,6 +40,13 @@ class User {
     return sipUsername != null && sipUsername!.isNotEmpty && sipPassword != null && sipPassword!.isNotEmpty;
   }
 
+  /// Create a partial SipConfiguration with user credentials
+  /// This only fills in the user-specific fields (username, password, displayName)
+  /// Server configuration must be added separately
+  Map<String, String> toSipCredentials() {
+    return {'username': sipUsername ?? '', 'password': sipPassword ?? '', 'displayName': name};
+  }
+
   factory User.fromJson(Map<String, dynamic> json) {
     return User(
       id: json['id'] as int,

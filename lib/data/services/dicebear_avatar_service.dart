@@ -626,7 +626,6 @@ class _CachedCircularAvatarState extends State<_CachedCircularAvatar> {
         url,
         width: width,
         height: height,
-        fit: BoxFit.cover,
         errorBuilder: (context, error, stackTrace) {
           // If local service fails, fall back to public DiceBear API
           final fallbackUrl = DiceBearAvatarService.generateFallbackUrl(widget.avatar);
@@ -634,7 +633,6 @@ class _CachedCircularAvatarState extends State<_CachedCircularAvatar> {
             fallbackUrl,
             width: width,
             height: height,
-            fit: BoxFit.cover,
             placeholderBuilder: (context) => Container(
               width: width,
               height: height,

@@ -13,10 +13,12 @@ import '../bloc/game/game_event.dart';
 import 'licenses_page.dart';
 import '../widgets/update_checker_widget.dart';
 
-enum SettingsSection { directories, general, appearance, about }
+enum SettingsSection { directories, general, appearance, about, developer }
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key});
+  final String section;
+
+  const SettingsPage({super.key, this.section = 'general'});
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -34,7 +36,6 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _isLoadingSettings = true;
   int _aboutVersionTapCount = 0;
   bool _developerToolsUnlocked = false;
-  SettingsSection _selectedSection = SettingsSection.general;
 
   @override
   void initState() {
@@ -50,9 +51,10 @@ class _SettingsPageState extends State<SettingsPage> {
     final showInstalledOnly = await _settingsService.getShowInstalledOnly();
     final sentryErrorReporting = await _settingsService.getSentryErrorReporting();
 
-    // Load username
+    // Load username and developer unlock state
     final prefs = await SharedPreferences.getInstance();
     final username = prefs.getString('user_name') ?? '';
+    final developerUnlocked = prefs.getBool('developer_tools_unlocked') ?? false;
 
     setState(() {
       _closeToTray = closeToTray;
@@ -60,6 +62,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _showInstalledOnly = showInstalledOnly;
       _sentryErrorReporting = sentryErrorReporting;
       _usernameController.text = username;
+      _developerToolsUnlocked = developerUnlocked;
       _isLoadingSettings = false;
     });
   }
@@ -202,6 +205,11 @@ class _SettingsPageState extends State<SettingsPage> {
         _aboutVersionTapCount = 0;
       });
 
+      // Persist unlock state
+      SharedPreferences.getInstance().then((prefs) {
+        prefs.setBool('developer_tools_unlocked', true);
+      });
+
       messenger
         ..removeCurrentSnackBar()
         ..showSnackBar(const SnackBar(content: Text('Developer tools unlocked')));
@@ -227,89 +235,24 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return Row(
-      children: [
-        // Sidebar
-        Container(
-          width: 240,
-          decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerLow,
-            border: Border(right: BorderSide(color: colorScheme.outlineVariant)),
-          ),
-          child: ListView(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            children: [
-              _buildSidebarItem(icon: Icons.tune_rounded, label: 'General', section: SettingsSection.general),
-              _buildSidebarItem(
-                icon: Icons.folder_rounded,
-                label: 'Install Directories',
-                section: SettingsSection.directories,
-              ),
-
-              // _buildSidebarItem(
-              //   icon: Icons.palette_rounded,
-              //   label: 'Appearance',
-              //   section: SettingsSection.appearance,
-              // ),
-              _buildSidebarItem(icon: Icons.info_rounded, label: 'About', section: SettingsSection.about),
-            ],
-          ),
-        ),
-
-        // Content Area
-        Expanded(
-          child: Container(color: colorScheme.surface, child: _buildContent()),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSidebarItem({required IconData icon, required String label, required SettingsSection section}) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    final isSelected = _selectedSection == section;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      child: Material(
-        color: isSelected ? colorScheme.secondaryContainer : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          onTap: () => setState(() => _selectedSection = section),
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: Row(
-              children: [
-                Icon(
-                  icon,
-                  size: 20,
-                  color: isSelected ? colorScheme.onSecondaryContainer : colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 16),
-                Text(
-                  label,
-                  style: textTheme.bodyMedium?.copyWith(
-                    color: isSelected ? colorScheme.onSecondaryContainer : colorScheme.onSurface,
-                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+    return Container(color: Theme.of(context).colorScheme.surface, child: _buildContent());
   }
 
   Widget _buildContent() {
-    return switch (_selectedSection) {
+    final section = switch (widget.section) {
+      'directories' => SettingsSection.directories,
+      'appearance' => SettingsSection.appearance,
+      'about' => SettingsSection.about,
+      'developer' => SettingsSection.developer,
+      _ => SettingsSection.general,
+    };
+
+    return switch (section) {
       SettingsSection.directories => _buildDirectoriesSection(),
       SettingsSection.general => _buildGeneralSection(),
       SettingsSection.appearance => _buildAppearanceSection(),
       SettingsSection.about => _buildAboutSection(),
+      SettingsSection.developer => _buildDeveloperSection(),
     };
   }
 
@@ -558,41 +501,52 @@ class _SettingsPageState extends State<SettingsPage> {
                   contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                 ),
         ),
-        if (_developerToolsUnlocked || kDebugMode) ...[
-          const SizedBox(height: 32),
+      ],
+    );
+  }
 
-          // Developer Tools Section
-          Row(
-            children: [
-              Icon(Icons.developer_mode, size: 28, color: colorScheme.secondary),
-              const SizedBox(width: 16),
-              Text('Developer Tools', style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
-            ],
-          ),
-          const SizedBox(height: 16),
+  Widget _buildDeveloperSection() {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
 
-          // SIP UA Test Page
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
-            child: ListTile(
-              leading: Icon(Icons.phone_in_talk, color: colorScheme.primary),
-              title: const Text('SIP UA Test'),
-              subtitle: Text(
-                'Test SIP (Session Initiation Protocol) User Agent functionality',
-                style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
-              ),
-              trailing: FilledButton.icon(
-                onPressed: () {
-                  context.go('/sip-test');
-                },
-                icon: const Icon(Icons.arrow_forward),
-                label: const Text('Open'),
-              ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+    return ListView(
+      padding: const EdgeInsets.all(32),
+      children: [
+        Row(
+          children: [
+            Icon(Icons.developer_board, size: 32, color: colorScheme.primary),
+            const SizedBox(width: 16),
+            Text('Developer Tools', style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Advanced tools for developers and debugging.',
+          style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 32),
+
+        // SIP UA Test Page
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+          child: ListTile(
+            leading: Icon(Icons.phone_in_talk, color: colorScheme.primary),
+            title: const Text('SIP UA Test'),
+            subtitle: Text(
+              'Test SIP (Session Initiation Protocol) User Agent functionality',
+              style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
             ),
+            trailing: FilledButton.icon(
+              onPressed: () {
+                context.go('/sip-test');
+              },
+              icon: const Icon(Icons.arrow_forward),
+              label: const Text('Open'),
+            ),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
           ),
-        ],
+        ),
       ],
     );
   }

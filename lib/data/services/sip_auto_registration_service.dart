@@ -1,4 +1,7 @@
 import '../../core/utils/dio_client.dart';
+import '../../domain/entities/sip_configuration.dart';
+import '../../domain/entities/user.dart';
+import '../../domain/entities/voip_server_config.dart';
 import '../services/auth_service.dart';
 import '../services/app_settings_service.dart';
 import '../services/sip_backend_service.dart';
@@ -52,7 +55,7 @@ class SipAutoRegistrationService {
           : '${server.protocol}://${server.ipAddress}:${server.port}';
 
       // Fetch VoIP server config from API
-      final voipConfig = await _voipConfigService.getConfig(baseUrl);
+      final voipConfig = await _voipConfigService.fetchConfig(baseUrl);
       if (voipConfig == null) {
         print('SIP auto-registration: Failed to fetch VoIP server config, using defaults');
         // Fall back to stored settings if API call fails
@@ -62,21 +65,12 @@ class SipAutoRegistrationService {
 
       print('SIP auto-registration: Using server-provided config - ${voipConfig.host}');
 
-      // Create registration config with server-provided settings and user credentials
-      final config = SipRegisterConfig(
-        displayName: user.name,
-        username: user.sipUsername!,
-        authUser: user.sipUsername!,
-        password: user.sipPassword!,
-        server: voipConfig.host,
-        sipDomain: voipConfig.sipDomain,
-        port: voipConfig.websocket?.port ?? '8089', // Port from websocket config or default
-        useSecureWebSocket: voipConfig.wssEnabled,
-        websocketUrl: voipConfig.websocketUrl, // Use full websocket URL from server
-      );
+      // Update singleton SIP configuration from user + voip config
+      final sipConfig = SipConfiguration();
+      sipConfig.updateFromUserAndVoipConfig(user: user, voipConfig: voipConfig);
 
-      // Register with SIP
-      await _sipBackend.register(config);
+      // Convert to registration config and register
+      await _sipBackend.register(sipConfig.toRegisterConfig());
 
       // Server-provided config is used directly, no need to cache
       return true;

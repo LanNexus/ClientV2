@@ -1,0 +1,569 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:sip_ua/sip_ua.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../domain/entities/game.dart';
+import '../providers/server_provider.dart';
+import '../providers/avatar_config_provider.dart';
+import '../bloc/game/game_bloc.dart';
+import '../bloc/game/game_event.dart';
+
+import '../../data/datasources/game_datasource.dart';
+import '../../data/repositories/game_repository_impl.dart';
+import '../../data/services/game_storage_service.dart';
+import '../../data/services/image_cache_service.dart';
+import '../../data/services/sip_backend_service.dart';
+import '../../data/services/auth_service.dart';
+import '../../data/services/sip_bridges_websocket_service.dart';
+
+import '../../data/services/dicebear_avatar_service.dart';
+import 'title_bar_shell.dart';
+
+/// Persistent navigation sidebar widget that maintains state across route changes
+class _PersistentNavSidebar extends StatefulWidget {
+  final String location;
+  final bool isPermanent;
+
+  const _PersistentNavSidebar({required this.location, required this.isPermanent});
+
+  @override
+  State<_PersistentNavSidebar> createState() => _PersistentNavSidebarState();
+}
+
+class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  bool _developerToolsUnlocked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDeveloperUnlockState();
+  }
+
+  Future<void> _loadDeveloperUnlockState() async {
+    final prefs = await SharedPreferences.getInstance();
+    final unlocked = prefs.getBool('developer_tools_unlocked') ?? false;
+    if (mounted) {
+      setState(() {
+        _developerToolsUnlocked = unlocked;
+      });
+    }
+  }
+
+  bool _shouldUseWhiteLogo(Color backgroundColor) {
+    final HSLColor hsl = HSLColor.fromColor(backgroundColor);
+    final isHotPink = hsl.hue >= 250 && hsl.hue <= 360 || hsl.hue <= 40 && hsl.saturation >= 0.5;
+    return isHotPink;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context); // Required for AutomaticKeepAliveClientMixin
+
+    final colorScheme = Theme.of(context).colorScheme;
+    final isOnDiscovery = widget.location == '/';
+    final isOnDashboard = widget.location == '/dashboard';
+    final isOnSchedules = widget.location == '/schedules';
+    final isOnSipRooms = widget.location == '/sip-rooms';
+    final isOnSettings = widget.location.startsWith('/settings');
+    final isOnSettingsGeneral = widget.location == '/settings/general';
+    final isOnSettingsDirectories = widget.location == '/settings/directories';
+    final isOnSettingsAbout = widget.location == '/settings/about';
+    final isOnSettingsDeveloper = widget.location == '/settings/developer';
+
+    // Access SIP backend
+    final sipBackend = SipBackendService.instance;
+
+    final hasSelectedServer = SelectedServer.server != null;
+    final isSipRegistered = sipBackend.registrationState.state == RegistrationStateEnum.REGISTERED;
+    final canShowVoiceRooms = hasSelectedServer && isSipRegistered;
+    final avatarProvider = AvatarConfigProvider();
+    bool isAvatarHovered = false;
+
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: EdgeInsets.zero,
+            children: [
+              DrawerHeader(
+                decoration: BoxDecoration(color: colorScheme.primaryContainer),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Image.asset(
+                      _shouldUseWhiteLogo(colorScheme.primaryContainer) ? 'assets/logo-white.png' : 'assets/logo.png',
+                      width: 150,
+                      fit: BoxFit.contain,
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8.0),
+                      child: StatefulBuilder(
+                        builder: (context, setState) {
+                          return MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            onEnter: (_) => setState(() => isAvatarHovered = true),
+                            onExit: (_) => setState(() => isAvatarHovered = false),
+                            child: GestureDetector(
+                              onTap: () {
+                                if (!widget.isPermanent) {
+                                  Navigator.pop(context);
+                                }
+                                context.push('/avatar-editor');
+                              },
+                              child: Stack(
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 6.0),
+                                    child: Hero(
+                                      tag: 'avatar-hero',
+                                      child: DiceBearAvatarService.toCircularAvatar(
+                                        avatarProvider.generateAvatarWithFeatures(backgroundColor: colorScheme.primary),
+                                        radius: 35,
+                                      ),
+                                    ),
+                                  ),
+                                  Positioned(
+                                    bottom: 0,
+                                    right: 0,
+                                    child: AnimatedOpacity(
+                                      opacity: isAvatarHovered ? 1.0 : 0.0,
+                                      duration: const Duration(milliseconds: 200),
+                                      child: Container(
+                                        padding: const EdgeInsets.all(4),
+                                        decoration: BoxDecoration(
+                                          color: colorScheme.primaryContainer,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(color: colorScheme.primary, width: 2),
+                                        ),
+                                        child: Icon(Icons.edit, size: 16, color: colorScheme.onPrimaryContainer),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (canShowVoiceRooms)
+                ListTile(
+                  leading: const Icon(Icons.meeting_room),
+                  title: const Text('Voice Rooms'),
+                  selected: isOnSipRooms,
+                  onTap: () {
+                    if (!widget.isPermanent) {
+                      Navigator.pop(context);
+                    }
+                    if (!isOnSipRooms) {
+                      context.go('/sip-rooms');
+                    }
+                  },
+                ),
+              if (hasSelectedServer)
+                ListTile(
+                  leading: const Icon(Icons.dashboard),
+                  title: const Text('Game Library'),
+                  selected: isOnDashboard,
+                  onTap: () {
+                    if (!widget.isPermanent) {
+                      Navigator.pop(context);
+                    }
+                    if (!isOnDashboard) {
+                      context.go('/dashboard');
+                    }
+                  },
+                ),
+              if (hasSelectedServer)
+                ListTile(
+                  leading: const Icon(Icons.calendar_month),
+                  title: const Text('Game Schedules'),
+                  selected: isOnSchedules,
+                  onTap: () {
+                    if (!widget.isPermanent) {
+                      Navigator.pop(context);
+                    }
+                    if (!isOnSchedules) {
+                      context.go('/schedules');
+                    }
+                  },
+                ),
+              ExpansionTile(
+                leading: const Icon(Icons.settings),
+                title: const Text('Settings'),
+                initiallyExpanded: isOnSettings,
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.tune_rounded),
+                    title: const Text('General'),
+                    selected: isOnSettingsGeneral,
+                    contentPadding: const EdgeInsets.only(left: 52, right: 16),
+                    onTap: () {
+                      if (!widget.isPermanent) {
+                        Navigator.pop(context);
+                      }
+                      context.go('/settings/general');
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.folder),
+                    title: const Text('Install Directories'),
+                    selected: isOnSettingsDirectories,
+                    contentPadding: const EdgeInsets.only(left: 52, right: 16),
+                    onTap: () {
+                      if (!widget.isPermanent) {
+                        Navigator.pop(context);
+                      }
+                      context.go('/settings/directories');
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.info),
+                    title: const Text('About'),
+                    selected: isOnSettingsAbout,
+                    contentPadding: const EdgeInsets.only(left: 52, right: 16),
+                    onTap: () {
+                      if (!widget.isPermanent) {
+                        Navigator.pop(context);
+                      }
+                      context.go('/settings/about');
+                    },
+                  ),
+                  if (_developerToolsUnlocked || kDebugMode)
+                    ListTile(
+                      leading: const Icon(Icons.developer_board),
+                      title: const Text('Developer'),
+                      selected: isOnSettingsDeveloper,
+                      contentPadding: const EdgeInsets.only(left: 52, right: 16),
+                      onTap: () {
+                        if (!widget.isPermanent) {
+                          Navigator.pop(context);
+                        }
+                        context.go('/settings/developer');
+                      },
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        ListTile(
+          leading: const Icon(Icons.router),
+          title: const Text('Server Discovery'),
+          selected: isOnDiscovery,
+          onTap: () async {
+            if (!widget.isPermanent) {
+              Navigator.pop(context);
+            }
+            if (!isOnDiscovery) {
+              // Access gameBloc from context
+              final gameBloc = context.read<GameBloc>();
+
+              if (gameBloc.repository is GameRepositoryImpl) {
+                final repository = gameBloc.repository as GameRepositoryImpl;
+                repository.apiDataSource?.dispose();
+              }
+
+              if (gameBloc.launcherService?.sessionTracker != null) {
+                await gameBloc.launcherService!.sessionTracker!.dispose();
+              }
+
+              try {
+                final authService = AuthService();
+                await authService.dispose(sipBackend);
+
+                final bridgesService = SipBridgesWebSocketService.instance;
+                await bridgesService.disconnect();
+              } catch (e) {
+                debugPrint('Error during SIP/user cleanup: $e');
+              }
+
+              if (gameBloc.repository is GameRepositoryImpl) {
+                (gameBloc.repository as GameRepositoryImpl).dispose();
+              }
+
+              final dataSource = GameDataSource();
+              final storageService = GameStorageService();
+              final imageCacheService = ImageCacheService();
+              imageCacheService.initialize();
+
+              final offlineRepository = GameRepositoryImpl(dataSource, storageService, imageCacheService);
+              gameBloc.updateRepository(offlineRepository);
+
+              SelectedServer.server = null;
+              gameBloc.add(const ClearGames());
+              context.go('/');
+            }
+          },
+        ),
+      ],
+    );
+  }
+}
+
+/// Sidebar shell that wraps pages with navigation sidebar
+class SidebarShell extends StatefulWidget {
+  final Widget child;
+  final GoRouterState state;
+
+  const SidebarShell({super.key, required this.child, required this.state});
+
+  @override
+  State<SidebarShell> createState() => SidebarShellState();
+}
+
+class SidebarShellState extends State<SidebarShell> with SingleTickerProviderStateMixin {
+  bool drawerOpen = false;
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  late AnimationController _animationController;
+  String _previousLocation = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _animationController = AnimationController(vsync: this, duration: const Duration(milliseconds: 300));
+    _previousLocation = widget.state.uri.path;
+
+    // Set initial state without animation for detail pages (back button pages)
+    final isDetailPage =
+        _previousLocation == '/avatar-editor' ||
+        _previousLocation == '/avatar-sync' ||
+        _previousLocation == '/sip-test' ||
+        _previousLocation == '/sip-call' ||
+        _previousLocation.startsWith('/game/');
+    if (isDetailPage) {
+      _animationController.value = 1.0;
+    }
+  }
+
+  @override
+  void didUpdateWidget(SidebarShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final newLocation = widget.state.uri.path;
+    final oldLocation = oldWidget.state.uri.path;
+
+    if (oldLocation != newLocation) {
+      _previousLocation = newLocation;
+
+      // Top-level pages: Server Discovery, Game Library, Schedules, Settings, Voice Rooms
+      final oldIsMenu =
+          oldLocation == '/' ||
+          oldLocation == '/dashboard' ||
+          oldLocation == '/schedules' ||
+          oldLocation.startsWith('/settings') ||
+          oldLocation == '/sip-rooms';
+      final newIsMenu =
+          newLocation == '/' ||
+          newLocation == '/dashboard' ||
+          newLocation == '/schedules' ||
+          newLocation.startsWith('/settings') ||
+          newLocation == '/sip-rooms';
+      // Detail pages: Everything else
+      final oldIsBack =
+          oldLocation == '/avatar-editor' ||
+          oldLocation == '/avatar-sync' ||
+          oldLocation == '/sip-test' ||
+          oldLocation == '/sip-call' ||
+          oldLocation.startsWith('/game/');
+      final newIsBack =
+          newLocation == '/avatar-editor' ||
+          newLocation == '/avatar-sync' ||
+          newLocation == '/sip-test' ||
+          newLocation == '/sip-call' ||
+          newLocation.startsWith('/game/');
+
+      // Animate forward when going from menu page to back page
+      if (oldIsMenu && newIsBack) {
+        _animationController.forward();
+      }
+      // Animate reverse when going from back page to menu page
+      else if (oldIsBack && newIsMenu) {
+        _animationController.reverse();
+      }
+      // Set state without animation for other cases
+      else if (newIsMenu && _animationController.value > 0) {
+        _animationController.value = 0;
+      } else if (newIsBack && _animationController.value < 1.0) {
+        _animationController.value = 1.0;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    print('SidebarShell.dispose: DISPOSING sidebar shell!');
+    _animationController.dispose();
+    super.dispose();
+    print('SidebarShell.dispose: Sidebar shell disposed');
+  }
+
+  Widget? _getLeadingForRoute(BuildContext context, String location, bool isLargeScreen) {
+    // Top-level pages with drawer navigation
+    final isTopLevel =
+        location == '/' ||
+        location == '/dashboard' ||
+        location == '/schedules' ||
+        location.startsWith('/settings') ||
+        location == '/sip-rooms';
+
+    if (isTopLevel) {
+      // Don't show hamburger menu on large screens (permanent sidebar is shown)
+      if (isLargeScreen) {
+        return null;
+      }
+
+      return IconButton(
+        padding: const EdgeInsets.only(right: 0),
+        icon: AnimatedIcon(icon: AnimatedIcons.menu_arrow, progress: _animationController),
+        onPressed: () {
+          if (drawerOpen) {
+            Navigator.pop(context);
+          } else {
+            _scaffoldKey.currentState?.openDrawer();
+          }
+        },
+      );
+    } else if (location == '/avatar-editor' ||
+        location == '/avatar-sync' ||
+        location == '/sip-test' ||
+        location == '/sip-call' ||
+        location.startsWith('/game/')) {
+      return IconButton(
+        padding: const EdgeInsets.all(0),
+        icon: AnimatedIcon(icon: AnimatedIcons.menu_arrow, progress: _animationController),
+        onPressed: () {
+          if (context.canPop()) {
+            context.pop();
+            return;
+          }
+
+          // Detail page back button logic
+          if (location == '/sip-call') {
+            context.go('/dashboard');
+            return;
+          }
+
+          if (location == '/sip-test' || location == '/avatar-editor') {
+            context.go('/settings');
+            return;
+          }
+
+          if (location == '/avatar-sync') {
+            context.go('/dashboard');
+            return;
+          }
+
+          if (location.startsWith('/game/')) {
+            context.go('/dashboard');
+            return;
+          }
+
+          context.go('/dashboard');
+        },
+      );
+    }
+    return null;
+  }
+
+  Widget? _getDrawerForRoute(BuildContext context, String location) {
+    // Show drawer for all top-level pages
+    final isTopLevel =
+        location == '/' ||
+        location == '/dashboard' ||
+        location == '/schedules' ||
+        location.startsWith('/settings') ||
+        location == '/sip-rooms';
+
+    if (isTopLevel) {
+      return Drawer(child: _PersistentNavSidebar(location: location, isPermanent: false));
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final location = widget.state.uri.path;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    // Determine if current route should show sidebar
+    final isTopLevel =
+        location == '/' ||
+        location == '/dashboard' ||
+        location == '/schedules' ||
+        location.startsWith('/settings') ||
+        location == '/sip-rooms';
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Check if screen is large enough for permanent sidebar
+        final isLargeScreen = constraints.maxWidth >= 768;
+
+        // Update title bar with the leading widget
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          final titleBarState = context.findAncestorStateOfType<TitleBarShellState>();
+          if (titleBarState != null) {
+            final leading = _getLeadingForRoute(context, location, isLargeScreen);
+            titleBarState.updateLeading(leading);
+          }
+        });
+
+        // Always show permanent sidebar on large screens
+        final showPermanentSidebar = isLargeScreen;
+
+        return showPermanentSidebar
+            ? Row(
+                children: [
+                  // Permanent sidebar on large screens
+                  RepaintBoundary(
+                    key: const ValueKey('permanent_sidebar'),
+                    child: Container(
+                      width: 280,
+                      decoration: BoxDecoration(
+                        color: colorScheme.surfaceContainerLow,
+                        border: Border(right: BorderSide(color: colorScheme.outlineVariant, width: 1)),
+                      ),
+                      child: _PersistentNavSidebar(location: location, isPermanent: true),
+                    ),
+                  ),
+                  // Main content area
+                  Expanded(child: widget.child),
+                ],
+              )
+            : Scaffold(
+                key: _scaffoldKey,
+                backgroundColor: colorScheme.surface,
+                drawer: _getDrawerForRoute(context, location),
+                onDrawerChanged: (isOpen) {
+                  setState(() {
+                    drawerOpen = isOpen;
+                    if (isOpen) {
+                      _animationController.forward();
+                    } else {
+                      _animationController.reverse();
+                    }
+                  });
+                },
+                body: widget.child,
+              );
+      },
+    );
+  }
+}
+
+// Extension to access sidebar shell state
+extension SidebarShellContext on BuildContext {
+  SidebarShellState? get sidebarShellState => findAncestorStateOfType<SidebarShellState>();
+}

@@ -328,17 +328,9 @@ class _AvatarEditorPageState extends State<AvatarEditorPage> {
             child: Center(
               child: Hero(
                 tag: 'avatar-hero',
-                child: AnimatedBuilder(
-                  animation: _avatarProvider,
-                  builder: (context, child) {
-                    return DiceBearAvatarService.toCircularAvatar(
-                      _avatarProvider.generateAvatarWithFeatures(
-                        size: 300,
-                        backgroundColor: colorScheme.surfaceContainerHighest,
-                      ),
-                      radius: 150,
-                    );
-                  },
+                child: DiceBearAvatarService.toCircularAvatar(
+                  _avatarProvider.generateAvatarWithFeatures(size: 300, backgroundColor: colorScheme.primary),
+                  radius: 150,
                 ),
               ),
             ),

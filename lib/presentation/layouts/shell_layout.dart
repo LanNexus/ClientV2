@@ -21,10 +21,285 @@ import '../../data/services/app_settings_service.dart';
 import '../../data/services/user_sip_coordinator_service.dart';
 import '../../data/services/avatar_sync_coordinator_service.dart';
 import '../../data/services/sip_bridges_websocket_service.dart';
-import '../../data/services/voip_config_service.dart';
-import '../../core/utils/dio_client.dart';
 
 import '../../data/services/dicebear_avatar_service.dart';
+
+/// Persistent navigation sidebar widget that maintains state across route changes
+class _PersistentNavSidebar extends StatefulWidget {
+  final String location;
+  final bool isPermanent;
+
+  const _PersistentNavSidebar({required this.location, required this.isPermanent});
+
+  @override
+  State<_PersistentNavSidebar> createState() => _PersistentNavSidebarState();
+}
+
+class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context); // Required for AutomaticKeepAliveClientMixin
+
+    final colorScheme = Theme.of(context).colorScheme;
+    final isOnDiscovery = widget.location == '/';
+    final isOnDashboard = widget.location == '/dashboard';
+    final isOnSchedules = widget.location == '/schedules';
+    final isOnSipRooms = widget.location == '/sip-rooms';
+    final isOnSettings = widget.location.startsWith('/settings');
+    final isOnSettingsGeneral = widget.location == '/settings/general';
+    final isOnSettingsDirectories = widget.location == '/settings/directories';
+    final isOnSettingsAbout = widget.location == '/settings/about';
+
+    // Access SIP backend from the parent state
+    final shellState = context.findAncestorStateOfType<_ShellLayoutState>();
+    final sipBackend = shellState?._sipBackend ?? SipBackendService.instance;
+
+    final hasSelectedServer = SelectedServer.server != null;
+    final isSipRegistered = sipBackend.registrationState.state == RegistrationStateEnum.REGISTERED;
+    final canShowVoiceRooms = hasSelectedServer && isSipRegistered;
+    final avatarProvider = AvatarConfigProvider();
+    bool isAvatarHovered = false;
+
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: EdgeInsets.zero,
+            children: [
+              DrawerHeader(
+                decoration: BoxDecoration(color: colorScheme.primaryContainer),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Image.asset(
+                      shellState?._shouldUseWhiteLogo(colorScheme.primaryContainer) ?? false
+                          ? 'assets/logo-white.png'
+                          : 'assets/logo.png',
+                      width: 150,
+                      fit: BoxFit.contain,
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8.0),
+                      child: StatefulBuilder(
+                        builder: (context, setState) {
+                          return MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            onEnter: (_) => setState(() => isAvatarHovered = true),
+                            onExit: (_) => setState(() => isAvatarHovered = false),
+                            child: GestureDetector(
+                              onTap: () {
+                                if (!widget.isPermanent) {
+                                  Navigator.pop(context);
+                                }
+                                context.push('/avatar-editor');
+                              },
+                              child: Stack(
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 6.0),
+                                    child: Hero(
+                                      tag: 'avatar-hero',
+                                      flightShuttleBuilder:
+                                          (flightContext, animation, direction, fromContext, toContext) {
+                                            // Use the destination widget during flight for smooth transition
+                                            return AnimatedBuilder(
+                                              animation: animation,
+                                              builder: (context, child) {
+                                                final toHero = toContext.widget as Hero;
+                                                return toHero.child;
+                                              },
+                                            );
+                                          },
+                                      child: Material(
+                                        color: Colors.transparent,
+                                        child: AnimatedBuilder(
+                                          animation: avatarProvider,
+                                          builder: (context, child) {
+                                            return DiceBearAvatarService.toCircularAvatar(
+                                              avatarProvider.generateAvatarWithFeatures(
+                                                size: 200,
+                                                backgroundColor: colorScheme.primary,
+                                              ),
+                                              radius: 35,
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Positioned(
+                                    bottom: 0,
+                                    right: 0,
+                                    child: AnimatedOpacity(
+                                      opacity: isAvatarHovered ? 1.0 : 0.0,
+                                      duration: const Duration(milliseconds: 200),
+                                      child: Container(
+                                        padding: const EdgeInsets.all(4),
+                                        decoration: BoxDecoration(
+                                          color: colorScheme.primaryContainer,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(color: colorScheme.primary, width: 2),
+                                        ),
+                                        child: Icon(Icons.edit, size: 16, color: colorScheme.onPrimaryContainer),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (canShowVoiceRooms)
+                ListTile(
+                  leading: const Icon(Icons.meeting_room),
+                  title: const Text('Voice Rooms'),
+                  selected: isOnSipRooms,
+                  onTap: () {
+                    if (!widget.isPermanent) {
+                      Navigator.pop(context);
+                    }
+                    if (!isOnSipRooms) {
+                      context.go('/sip-rooms');
+                    }
+                  },
+                ),
+              if (hasSelectedServer)
+                ListTile(
+                  leading: const Icon(Icons.dashboard),
+                  title: const Text('Game Library'),
+                  selected: isOnDashboard,
+                  onTap: () {
+                    if (!widget.isPermanent) {
+                      Navigator.pop(context);
+                    }
+                    if (!isOnDashboard) {
+                      context.go('/dashboard');
+                    }
+                  },
+                ),
+              if (hasSelectedServer)
+                ListTile(
+                  leading: const Icon(Icons.calendar_month),
+                  title: const Text('Game Schedules'),
+                  selected: isOnSchedules,
+                  onTap: () {
+                    if (!widget.isPermanent) {
+                      Navigator.pop(context);
+                    }
+                    if (!isOnSchedules) {
+                      context.go('/schedules');
+                    }
+                  },
+                ),
+              ExpansionTile(
+                leading: const Icon(Icons.settings),
+                title: const Text('Settings'),
+                initiallyExpanded: isOnSettings,
+                children: [
+                  ListTile(
+                    leading: const SizedBox(width: 16),
+                    title: const Text('General'),
+                    selected: isOnSettingsGeneral,
+                    contentPadding: const EdgeInsets.only(left: 72, right: 16),
+                    onTap: () {
+                      if (!widget.isPermanent) {
+                        Navigator.pop(context);
+                      }
+                      context.go('/settings/general');
+                    },
+                  ),
+                  ListTile(
+                    leading: const SizedBox(width: 16),
+                    title: const Text('Install Directories'),
+                    selected: isOnSettingsDirectories,
+                    contentPadding: const EdgeInsets.only(left: 72, right: 16),
+                    onTap: () {
+                      if (!widget.isPermanent) {
+                        Navigator.pop(context);
+                      }
+                      context.go('/settings/directories');
+                    },
+                  ),
+                  ListTile(
+                    leading: const SizedBox(width: 16),
+                    title: const Text('About'),
+                    selected: isOnSettingsAbout,
+                    contentPadding: const EdgeInsets.only(left: 72, right: 16),
+                    onTap: () {
+                      if (!widget.isPermanent) {
+                        Navigator.pop(context);
+                      }
+                      context.go('/settings/about');
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        ListTile(
+          leading: const Icon(Icons.router),
+          title: const Text('Server Discovery'),
+          selected: isOnDiscovery,
+          onTap: () async {
+            if (!widget.isPermanent) {
+              Navigator.pop(context);
+            }
+            if (!isOnDiscovery) {
+              // Access gameBloc from context
+              final gameBloc = context.read<GameBloc>();
+
+              if (gameBloc.repository is GameRepositoryImpl) {
+                final repository = gameBloc.repository as GameRepositoryImpl;
+                repository.apiDataSource?.dispose();
+              }
+
+              if (gameBloc.launcherService?.sessionTracker != null) {
+                await gameBloc.launcherService!.sessionTracker!.dispose();
+              }
+
+              try {
+                final authService = AuthService();
+                await authService.dispose(sipBackend);
+
+                final bridgesService = SipBridgesWebSocketService.instance;
+                await bridgesService.disconnect();
+              } catch (e) {
+                debugPrint('Error during SIP/user cleanup: $e');
+              }
+
+              if (gameBloc.repository is GameRepositoryImpl) {
+                (gameBloc.repository as GameRepositoryImpl).dispose();
+              }
+
+              final dataSource = GameDataSource();
+              final storageService = GameStorageService();
+              final imageCacheService = ImageCacheService();
+              imageCacheService.initialize();
+
+              final offlineRepository = GameRepositoryImpl(dataSource, storageService, imageCacheService);
+              gameBloc.updateRepository(offlineRepository);
+
+              SelectedServer.server = null;
+              gameBloc.add(const ClearGames());
+              context.go('/');
+            }
+          },
+        ),
+      ],
+    );
+  }
+}
 
 /// Shell layout that wraps all pages with a persistent custom title bar
 class ShellLayout extends StatefulWidget {
@@ -469,7 +744,7 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
     return 'LAN Nexus';
   }
 
-  Widget? _getLeadingForRoute(BuildContext context, String location) {
+  Widget? _getLeadingForRoute(BuildContext context, String location, bool isLargeScreen) {
     // Top-level pages with drawer navigation
     final isTopLevel =
         location == '/' ||
@@ -479,6 +754,11 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
         location == '/sip-rooms';
 
     if (isTopLevel) {
+      // Don't show hamburger menu on large screens (permanent sidebar is shown)
+      if (isLargeScreen) {
+        return null;
+      }
+
       return IconButton(
         padding: const EdgeInsets.only(right: 0),
         icon: AnimatedIcon(icon: AnimatedIcons.menu_arrow, progress: _animationController),
@@ -542,208 +822,7 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
         location == '/sip-rooms';
 
     if (isTopLevel) {
-      final colorScheme = Theme.of(context).colorScheme;
-      final isOnDiscovery = location == '/';
-      final isOnDashboard = location == '/dashboard';
-      final isOnSchedules = location == '/schedules';
-      final isOnSipRooms = location == '/sip-rooms';
-      final hasSelectedServer = SelectedServer.server != null;
-      final isSipRegistered = _sipBackend.registrationState.state == RegistrationStateEnum.REGISTERED;
-      final canShowVoiceRooms = hasSelectedServer && isSipRegistered;
-      final avatarProvider = AvatarConfigProvider();
-      bool isAvatarHovered = false;
-
-      return Drawer(
-        child: Column(
-          children: [
-            Expanded(
-              child: ListView(
-                padding: EdgeInsets.zero,
-                children: [
-                  DrawerHeader(
-                    decoration: BoxDecoration(color: colorScheme.primaryContainer),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Image.asset(
-                          _shouldUseWhiteLogo(colorScheme.primaryContainer)
-                              ? 'assets/logo-white.png'
-                              : 'assets/logo.png',
-                          width: 150,
-                          fit: BoxFit.contain,
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8.0),
-                          child: StatefulBuilder(
-                            builder: (context, setState) {
-                              return MouseRegion(
-                                cursor: SystemMouseCursors.click,
-                                onEnter: (_) => setState(() => isAvatarHovered = true),
-                                onExit: (_) => setState(() => isAvatarHovered = false),
-                                child: GestureDetector(
-                                  onTap: () {
-                                    Navigator.pop(context); // Close drawer first
-                                    context.push('/avatar-editor');
-                                  },
-                                  child: Stack(
-                                    children: [
-                                      Padding(
-                                        padding: const EdgeInsets.only(bottom: 6.0),
-                                        child: Hero(
-                                          tag: 'avatar-hero',
-                                          child: AnimatedBuilder(
-                                            animation: avatarProvider,
-                                            builder: (context, child) {
-                                              return Container(
-                                                child: DiceBearAvatarService.toCircularAvatar(
-                                                  avatarProvider.generateAvatarWithFeatures(
-                                                    size: 200,
-                                                    backgroundColor: colorScheme.primary,
-                                                  ),
-                                                  radius: 35,
-                                                ),
-                                              );
-                                            },
-                                          ),
-                                        ),
-                                      ),
-                                      Positioned(
-                                        bottom: 0,
-                                        right: 0,
-                                        child: AnimatedOpacity(
-                                          opacity: isAvatarHovered ? 1.0 : 0.0,
-                                          duration: const Duration(milliseconds: 200),
-                                          child: Container(
-                                            padding: const EdgeInsets.all(4),
-                                            decoration: BoxDecoration(
-                                              color: colorScheme.primaryContainer,
-                                              shape: BoxShape.circle,
-                                              border: Border.all(color: colorScheme.primary, width: 2),
-                                            ),
-                                            child: Icon(Icons.edit, size: 16, color: colorScheme.onPrimaryContainer),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (canShowVoiceRooms)
-                    ListTile(
-                      leading: const Icon(Icons.meeting_room),
-                      title: const Text('Voice Rooms'),
-                      selected: isOnSipRooms,
-                      onTap: () {
-                        Navigator.pop(context);
-                        if (!isOnSipRooms) {
-                          context.go('/sip-rooms');
-                        }
-                      },
-                    ),
-                  if (hasSelectedServer)
-                    ListTile(
-                      leading: const Icon(Icons.dashboard),
-                      title: const Text('Game Library'),
-                      selected: isOnDashboard,
-                      onTap: () {
-                        Navigator.pop(context);
-                        if (!isOnDashboard) {
-                          context.go('/dashboard');
-                        }
-                      },
-                    ),
-                  if (hasSelectedServer)
-                    ListTile(
-                      leading: const Icon(Icons.calendar_month),
-                      title: const Text('Game Schedules'),
-                      selected: isOnSchedules,
-                      onTap: () {
-                        Navigator.pop(context);
-                        if (!isOnSchedules) {
-                          context.go('/schedules');
-                        }
-                      },
-                    ),
-                  ListTile(
-                    leading: const Icon(Icons.settings),
-                    title: const Text('Settings'),
-                    onTap: () {
-                      Navigator.pop(context);
-                      context.go('/settings');
-                    },
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.router),
-              title: const Text('Server Discovery'),
-              selected: isOnDiscovery,
-              onTap: () async {
-                Navigator.pop(context);
-                if (!isOnDiscovery) {
-                  // Clear selected server and game data when going to discovery
-                  final gameBloc = context.read<GameBloc>();
-
-                  if (gameBloc.repository is GameRepositoryImpl) {
-                    final repository = gameBloc.repository as GameRepositoryImpl;
-                    repository.apiDataSource?.dispose();
-                  }
-
-                  if (gameBloc.launcherService?.sessionTracker != null) {
-                    await gameBloc.launcherService!.sessionTracker!.dispose();
-                  }
-
-                  // Unregister SIP and clear user data on disconnect
-                  try {
-                    final authService = AuthService();
-                    await authService.dispose(_sipBackend);
-
-                    // Disconnect bridges websocket
-                    final bridgesService = SipBridgesWebSocketService.instance;
-                    await bridgesService.disconnect();
-
-                    // Clear VoIP config cache
-                    final voipConfigService = VoipConfigService(
-                      dioClient: DioClient(baseUrl: ''),
-                      authService: authService,
-                    );
-                    await voipConfigService.clearCache();
-                  } catch (e) {
-                    debugPrint('Error during SIP/user cleanup: $e');
-                  }
-
-                  // Dispose old repository (disconnects Reverb WebSocket and cleans up API datasource)
-                  if (gameBloc.repository is GameRepositoryImpl) {
-                    (gameBloc.repository as GameRepositoryImpl).dispose();
-                  }
-
-                  // Reset to offline repository to clear baseUrl usage
-                  final dataSource = GameDataSource();
-                  final storageService = GameStorageService();
-                  final imageCacheService = ImageCacheService();
-                  imageCacheService.initialize();
-
-                  final offlineRepository = GameRepositoryImpl(dataSource, storageService, imageCacheService);
-                  gameBloc.updateRepository(offlineRepository);
-
-                  SelectedServer.server = null;
-                  gameBloc.add(const ClearGames());
-                  context.go('/');
-                }
-              },
-            ),
-          ],
-        ),
-      );
+      return Drawer(child: _PersistentNavSidebar(location: location, isPermanent: false));
     }
     return null;
   }
@@ -759,67 +838,155 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
     final showFullCallOverlay = hasActiveCall && !_sipBackend.isCallUiMinimized && !_sipBackend.isInGroupRoom;
     const overlayAnimationDuration = Duration(milliseconds: 240);
 
+    // Determine if current route should show sidebar
+    final isTopLevel =
+        location == '/' ||
+        location == '/dashboard' ||
+        location == '/schedules' ||
+        location == '/settings' ||
+        location == '/sip-rooms';
+
     return Scaffold(
-      body: Column(
-        children: [
-          CustomTitleBar(title: _getTitleForRoute(location), leading: _getLeadingForRoute(context, location)),
-          Expanded(
-            child: Scaffold(
-              key: _scaffoldKey,
-              backgroundColor: colorScheme.surface,
-              drawer: _getDrawerForRoute(context, location),
-              onDrawerChanged: (isOpen) {
-                setState(() {
-                  drawerOpen = isOpen;
-                  if (isOpen) {
-                    _animationController.forward();
-                  } else {
-                    _animationController.reverse();
-                  }
-                });
-              },
-              body: Stack(
-                children: [
-                  Positioned.fill(child: widget.child),
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      ignoring: !showFullCallOverlay,
-                      child: AnimatedOpacity(
-                        opacity: showFullCallOverlay ? 1 : 0,
-                        duration: overlayAnimationDuration,
-                        curve: Curves.easeInOut,
-                        child: AnimatedScale(
-                          scale: showFullCallOverlay ? 1 : 0.96,
-                          duration: overlayAnimationDuration,
-                          curve: Curves.easeInOut,
-                          child: _buildFullCallOverlay(context),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    right: 16,
-                    bottom: 16,
-                    child: IgnorePointer(
-                      ignoring: !showCallHoverWindow,
-                      child: AnimatedOpacity(
-                        opacity: showCallHoverWindow ? 1 : 0,
-                        duration: overlayAnimationDuration,
-                        curve: Curves.easeInOut,
-                        child: AnimatedScale(
-                          scale: showCallHoverWindow ? 1 : 0.92,
-                          duration: overlayAnimationDuration,
-                          curve: Curves.easeInOut,
-                          child: _buildCallHoverWindow(context),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          // Check if screen is large enough for permanent sidebar
+          final isLargeScreen = constraints.maxWidth >= 768;
+
+          return Column(
+            children: [
+              CustomTitleBar(
+                title: _getTitleForRoute(location),
+                leading: _getLeadingForRoute(context, location, isLargeScreen),
               ),
-            ),
-          ),
-        ],
+              Expanded(
+                child: Builder(
+                  builder: (context) {
+                    // Always show permanent sidebar on large screens (not just top-level pages)
+                    final showPermanentSidebar = isLargeScreen;
+
+                    return showPermanentSidebar
+                        ? Row(
+                            children: [
+                              // Permanent sidebar on large screens - use RepaintBoundary with key to prevent unnecessary rebuilds
+                              RepaintBoundary(
+                                key: const ValueKey('permanent_sidebar'),
+                                child: Container(
+                                  width: 280,
+                                  decoration: BoxDecoration(
+                                    color: colorScheme.surfaceContainerLow,
+                                    border: Border(right: BorderSide(color: colorScheme.outlineVariant, width: 1)),
+                                  ),
+                                  child: _PersistentNavSidebar(location: location, isPermanent: true),
+                                ),
+                              ),
+                              // Main content area
+                              Expanded(
+                                child: Scaffold(
+                                  key: _scaffoldKey,
+                                  backgroundColor: colorScheme.surface,
+                                  body: Stack(
+                                    children: [
+                                      Positioned.fill(child: widget.child),
+                                      Positioned.fill(
+                                        child: IgnorePointer(
+                                          ignoring: !showFullCallOverlay,
+                                          child: AnimatedOpacity(
+                                            opacity: showFullCallOverlay ? 1 : 0,
+                                            duration: overlayAnimationDuration,
+                                            curve: Curves.easeInOut,
+                                            child: AnimatedScale(
+                                              scale: showFullCallOverlay ? 1 : 0.96,
+                                              duration: overlayAnimationDuration,
+                                              curve: Curves.easeInOut,
+                                              child: _buildFullCallOverlay(context),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      Positioned(
+                                        right: 16,
+                                        bottom: 16,
+                                        child: IgnorePointer(
+                                          ignoring: !showCallHoverWindow,
+                                          child: AnimatedOpacity(
+                                            opacity: showCallHoverWindow ? 1 : 0,
+                                            duration: overlayAnimationDuration,
+                                            curve: Curves.easeInOut,
+                                            child: AnimatedScale(
+                                              scale: showCallHoverWindow ? 1 : 0.92,
+                                              duration: overlayAnimationDuration,
+                                              curve: Curves.easeInOut,
+                                              child: _buildCallHoverWindow(context),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          )
+                        : Scaffold(
+                            key: _scaffoldKey,
+                            backgroundColor: colorScheme.surface,
+                            drawer: _getDrawerForRoute(context, location),
+                            onDrawerChanged: (isOpen) {
+                              setState(() {
+                                drawerOpen = isOpen;
+                                if (isOpen) {
+                                  _animationController.forward();
+                                } else {
+                                  _animationController.reverse();
+                                }
+                              });
+                            },
+                            body: Stack(
+                              children: [
+                                Positioned.fill(child: widget.child),
+                                Positioned.fill(
+                                  child: IgnorePointer(
+                                    ignoring: !showFullCallOverlay,
+                                    child: AnimatedOpacity(
+                                      opacity: showFullCallOverlay ? 1 : 0,
+                                      duration: overlayAnimationDuration,
+                                      curve: Curves.easeInOut,
+                                      child: AnimatedScale(
+                                        scale: showFullCallOverlay ? 1 : 0.96,
+                                        duration: overlayAnimationDuration,
+                                        curve: Curves.easeInOut,
+                                        child: _buildFullCallOverlay(context),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  right: 16,
+                                  bottom: 16,
+                                  child: IgnorePointer(
+                                    ignoring: !showCallHoverWindow,
+                                    child: AnimatedOpacity(
+                                      opacity: showCallHoverWindow ? 1 : 0,
+                                      duration: overlayAnimationDuration,
+                                      curve: Curves.easeInOut,
+                                      child: AnimatedScale(
+                                        scale: showCallHoverWindow ? 1 : 0.92,
+                                        duration: overlayAnimationDuration,
+                                        curve: Curves.easeInOut,
+                                        child: _buildCallHoverWindow(context),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                  },
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

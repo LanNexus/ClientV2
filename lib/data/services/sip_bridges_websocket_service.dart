@@ -251,7 +251,7 @@ class SipBridgesWebSocketService extends ChangeNotifier {
         : '${server.protocol}://${server.ipAddress}:${server.port}';
 
     try {
-      final voipConfig = await _voipConfigService.getConfig(baseUrl);
+      final voipConfig = await _voipConfigService.fetchConfig(baseUrl);
       if (voipConfig != null && voipConfig.websocketUrl != null) {
         debugPrint('SIP bridges: Using server-provided websocket URL: ${voipConfig.websocketUrl}');
         return voipConfig.websocketUrl!;

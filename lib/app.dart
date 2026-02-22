@@ -40,7 +40,8 @@ import 'presentation/pages/sip_rooms_page.dart';
 import 'presentation/pages/sip_test_page.dart';
 import 'data/datasources/game_schedule_datasource.dart';
 import 'data/repositories/game_schedule_repository_impl.dart';
-import 'presentation/layouts/shell_layout.dart';
+import 'presentation/layouts/title_bar_shell.dart';
+import 'presentation/layouts/sidebar_shell.dart';
 import 'presentation/providers/server_provider.dart';
 import 'presentation/providers/download_state_provider.dart';
 import 'presentation/widgets/microphone_error_listener.dart';
@@ -583,110 +584,144 @@ final GoRouter router = GoRouter(
   routes: [
     ShellRoute(
       builder: (context, state, child) {
-        return ShellLayout(state: state, child: child);
+        return TitleBarShell(state: state, child: child);
       },
       routes: [
-        GoRoute(path: '/', builder: (context, state) => const ServerDiscoveryPage()),
-        GoRoute(path: '/dashboard', builder: (context, state) => const DashboardPage()),
-        GoRoute(path: '/schedules', builder: (context, state) => const GameSchedulesPage()),
-        GoRoute(path: '/settings', builder: (context, state) => const SettingsPage()),
-        GoRoute(path: '/avatar-editor', builder: (context, state) => const AvatarEditorPage()),
         GoRoute(
-          path: '/avatar-sync',
-          builder: (context, state) {
-            final extra = state.extra as Map<String, dynamic>?;
-            if (extra != null && extra['serverConfig'] != null && extra['localConfig'] != null) {
-              return AvatarSyncPage(
-                serverConfig: extra['serverConfig'] as Map<String, dynamic>,
-                localConfig: extra['localConfig'] as Map<String, dynamic>,
-              );
-            }
-            return const Scaffold(body: Center(child: Text('Invalid avatar sync data')));
-          },
-        ),
-        GoRoute(path: '/sip-call', builder: (context, state) => const SipCallPage()),
-        GoRoute(
-          path: '/sip-rooms',
-          builder: (context, state) => SipRoomsPage(initialRoomId: state.uri.queryParameters['room']),
-        ),
-        GoRoute(path: '/sip-test', builder: (context, state) => const SipTestPage()),
-        GoRoute(
-          path: '/game/:id',
-          builder: (context, state) {
-            try {
-              final game = state.extra as Game?;
-              if (game != null) {
-                return GameDetailPage(game: game, onPlay: () => context.read<GameBloc>().add(LaunchGame(game.id)));
-              }
-
-              // Load game from BLoC state by id
-              final gameId = state.pathParameters['id'];
-              if (gameId == null) {
-                return const Scaffold(body: Center(child: Text('Invalid game ID')));
-              }
-
-              return BlocBuilder<GameBloc, GameState>(
-                builder: (context, blocState) {
-                  if (blocState is GameLoaded) {
-                    try {
-                      final foundGame = blocState.games.firstWhere(
-                        (g) => g.id == gameId,
-                        orElse: () => throw StateError('Game not found'),
-                      );
-                      return GameDetailPage(
-                        game: foundGame,
-                        onPlay: () => context.read<GameBloc>().add(LaunchGame(foundGame.id)),
-                      );
-                    } catch (e, stackTrace) {
-                      Sentry.captureException(
-                        e,
-                        stackTrace: stackTrace,
-                        hint: Hint.withMap({'gameId': gameId, 'context': 'Game lookup in BLoC'}),
-                      );
-                      return Scaffold(
-                        body: Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(Icons.error_outline, size: 64),
-                              const SizedBox(height: 16),
-                              Text('Game not found: $gameId'),
-                              const SizedBox(height: 16),
-                              FilledButton(
-                                onPressed: () => context.go('/dashboard'),
-                                child: const Text('Back to Dashboard'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }
-                  }
-                  return const Scaffold(body: Center(child: CircularProgressIndicator()));
-                },
-              );
-            } catch (e, stackTrace) {
-              Sentry.captureException(
-                e,
-                stackTrace: stackTrace,
-                hint: Hint.withMap({'route': '/game/:id', 'context': 'Game detail route builder'}),
-              );
-              return Scaffold(
-                body: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.error_outline, size: 64, color: Colors.red),
-                      const SizedBox(height: 16),
-                      Text('Error loading game: ${e.toString()}'),
-                      const SizedBox(height: 16),
-                      FilledButton(onPressed: () => context.go('/dashboard'), child: const Text('Back to Dashboard')),
-                    ],
-                  ),
+          path: '/avatar-editor',
+          pageBuilder: (context, state) => CustomTransitionPage(
+            key: state.pageKey,
+            child: const AvatarEditorPage(),
+            transitionDuration: const Duration(milliseconds: 600),
+            reverseTransitionDuration: const Duration(milliseconds: 600),
+            transitionsBuilder: (context, animation, secondaryAnimation, child) {
+              return FadeTransition(
+                opacity: CurvedAnimation(
+                  parent: animation,
+                  curve: Curves.easeInOutCubic,
                 ),
+                child: child,
               );
-            }
+            },
+          ),
+        ),
+        ShellRoute(
+          builder: (context, state, child) {
+            return SidebarShell(state: state, child: child);
           },
+          routes: [
+            GoRoute(path: '/', builder: (context, state) => const ServerDiscoveryPage()),
+            GoRoute(path: '/dashboard', builder: (context, state) => const DashboardPage()),
+            GoRoute(path: '/schedules', builder: (context, state) => const GameSchedulesPage()),
+            GoRoute(path: '/settings', redirect: (context, state) => '/settings/general'),
+            GoRoute(
+              path: '/settings/:section',
+              builder: (context, state) {
+                final section = state.pathParameters['section'] ?? 'general';
+                return SettingsPage(section: section);
+              },
+            ),
+            GoRoute(
+              path: '/avatar-sync',
+              builder: (context, state) {
+                final extra = state.extra as Map<String, dynamic>?;
+                if (extra != null && extra['serverConfig'] != null && extra['localConfig'] != null) {
+                  return AvatarSyncPage(
+                    serverConfig: extra['serverConfig'] as Map<String, dynamic>,
+                    localConfig: extra['localConfig'] as Map<String, dynamic>,
+                  );
+                }
+                return const Scaffold(body: Center(child: Text('Invalid avatar sync data')));
+              },
+            ),
+            GoRoute(path: '/sip-call', builder: (context, state) => const SipCallPage()),
+            GoRoute(
+              path: '/sip-rooms',
+              builder: (context, state) => SipRoomsPage(initialRoomId: state.uri.queryParameters['room']),
+            ),
+            GoRoute(path: '/sip-test', builder: (context, state) => const SipTestPage()),
+            GoRoute(
+              path: '/game/:id',
+              builder: (context, state) {
+                try {
+                  final game = state.extra as Game?;
+                  if (game != null) {
+                    return GameDetailPage(game: game, onPlay: () => context.read<GameBloc>().add(LaunchGame(game.id)));
+                  }
+
+                  // Load game from BLoC state by id
+                  final gameId = state.pathParameters['id'];
+                  if (gameId == null) {
+                    return const Scaffold(body: Center(child: Text('Invalid game ID')));
+                  }
+
+                  return BlocBuilder<GameBloc, GameState>(
+                    builder: (context, blocState) {
+                      if (blocState is GameLoaded) {
+                        try {
+                          final foundGame = blocState.games.firstWhere(
+                            (g) => g.id == gameId,
+                            orElse: () => throw StateError('Game not found'),
+                          );
+                          return GameDetailPage(
+                            game: foundGame,
+                            onPlay: () => context.read<GameBloc>().add(LaunchGame(foundGame.id)),
+                          );
+                        } catch (e, stackTrace) {
+                          Sentry.captureException(
+                            e,
+                            stackTrace: stackTrace,
+                            hint: Hint.withMap({'gameId': gameId, 'context': 'Game lookup in BLoC'}),
+                          );
+                          return Scaffold(
+                            body: Center(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Icon(Icons.error_outline, size: 64),
+                                  const SizedBox(height: 16),
+                                  Text('Game not found: $gameId'),
+                                  const SizedBox(height: 16),
+                                  FilledButton(
+                                    onPressed: () => context.go('/dashboard'),
+                                    child: const Text('Back to Dashboard'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }
+                      }
+                      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+                    },
+                  );
+                } catch (e, stackTrace) {
+                  Sentry.captureException(
+                    e,
+                    stackTrace: stackTrace,
+                    hint: Hint.withMap({'route': '/game/:id', 'context': 'Game detail route builder'}),
+                  );
+                  return Scaffold(
+                    body: Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.error_outline, size: 64, color: Colors.red),
+                          const SizedBox(height: 16),
+                          Text('Error loading game: ${e.toString()}'),
+                          const SizedBox(height: 16),
+                          FilledButton(
+                            onPressed: () => context.go('/dashboard'),
+                            child: const Text('Back to Dashboard'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+              },
+            ),
+          ],
         ),
       ],
     ),

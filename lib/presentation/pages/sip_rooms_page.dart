@@ -104,7 +104,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
     try {
       final machineId = await _authService.getMachineId();
       final user = _authService.currentUser;
-      
+
       if (!mounted) {
         return;
       }
@@ -504,7 +504,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
 
     return Container(
       child: DiceBearAvatarService.toCircularAvatar(
-        _avatarProvider.generateAvatarWithFeatures(size: 32, backgroundColor: colorScheme.onSurfaceVariant),
+        _avatarProvider.generateAvatarWithFeatures(size: 32, backgroundColor: colorScheme.surfaceContainerHighest),
         radius: 25,
       ),
     );
