@@ -21,6 +21,7 @@ import '../../data/services/auth_service.dart';
 import '../../data/services/sip_bridges_websocket_service.dart';
 
 import '../../data/services/dicebear_avatar_service.dart';
+import '../../core/utils/developer_tools_state.dart';
 import 'title_bar_shell.dart';
 
 /// Persistent navigation sidebar widget that maintains state across route changes
@@ -38,21 +39,34 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
   @override
   bool get wantKeepAlive => true;
 
-  bool _developerToolsUnlocked = false;
+  late final SipBackendService _sipBackend;
+  late final DeveloperToolsState _devToolsState;
 
   @override
   void initState() {
     super.initState();
-    _loadDeveloperUnlockState();
+    _sipBackend = SipBackendService.instance;
+    _sipBackend.addListener(_onSipBackendChanged);
+    _devToolsState = DeveloperToolsState();
+    _devToolsState.addListener(_onDevToolsStateChanged);
   }
 
-  Future<void> _loadDeveloperUnlockState() async {
-    final prefs = await SharedPreferences.getInstance();
-    final unlocked = prefs.getBool('developer_tools_unlocked') ?? false;
+  @override
+  void dispose() {
+    _sipBackend.removeListener(_onSipBackendChanged);
+    _devToolsState.removeListener(_onDevToolsStateChanged);
+    super.dispose();
+  }
+
+  void _onDevToolsStateChanged() {
     if (mounted) {
-      setState(() {
-        _developerToolsUnlocked = unlocked;
-      });
+      setState(() {});
+    }
+  }
+
+  void _onSipBackendChanged() {
+    if (mounted) {
+      setState(() {});
     }
   }
 
@@ -77,11 +91,8 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
     final isOnSettingsAbout = widget.location == '/settings/about';
     final isOnSettingsDeveloper = widget.location == '/settings/developer';
 
-    // Access SIP backend
-    final sipBackend = SipBackendService.instance;
-
     final hasSelectedServer = SelectedServer.server != null;
-    final isSipRegistered = sipBackend.registrationState.state == RegistrationStateEnum.REGISTERED;
+    final isSipRegistered = _sipBackend.registrationState.state == RegistrationStateEnum.REGISTERED;
     final canShowVoiceRooms = hasSelectedServer && isSipRegistered;
     final avatarProvider = AvatarConfigProvider();
     bool isAvatarHovered = false;
@@ -240,7 +251,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
                       context.go('/settings/about');
                     },
                   ),
-                  if (_developerToolsUnlocked || kDebugMode)
+                  if (_devToolsState.isUnlocked || kDebugMode)
                     ListTile(
                       leading: const Icon(Icons.developer_board),
                       title: const Text('Developer'),
@@ -282,7 +293,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
 
               try {
                 final authService = AuthService();
-                await authService.dispose(sipBackend);
+                await authService.dispose(_sipBackend);
 
                 final bridgesService = SipBridgesWebSocketService.instance;
                 await bridgesService.disconnect();

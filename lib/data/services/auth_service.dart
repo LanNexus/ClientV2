@@ -21,11 +21,27 @@ class AuthService {
     }
     return _instance;
   }
-  AuthService._internal() : _dioClient = DioClient(baseUrl: '');
+  AuthService._internal() : _dioClient = DioClient(baseUrl: '') {
+    _cleanupOldPersistedToken();
+  }
+
+  /// Clean up any old persisted tokens from SharedPreferences (one-time migration)
+  Future<void> _cleanupOldPersistedToken() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.containsKey(_tokenKey)) {
+        await prefs.remove(_tokenKey);
+        print('Removed old persisted auth token from storage');
+      }
+    } catch (e) {
+      print('Error cleaning up old token: $e');
+    }
+  }
 
   DioClient _dioClient;
   final StreamController<User?> _userController = StreamController<User?>.broadcast();
   User? _currentUser; // In-memory only, not persisted
+  String? _authToken; // In-memory session token, cleared on disconnect
 
   /// Stream that broadcasts when user data changes
   Stream<User?> get userStream => _userController.stream;
@@ -33,22 +49,21 @@ class AuthService {
   /// Get current user (in-memory only, not persisted)
   User? get currentUser => _currentUser;
 
-  /// Get the stored auth token
+  /// Get the auth token from memory (session-only, not persisted)
   Future<String?> getToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_tokenKey);
+    return _authToken;
   }
 
-  /// Store the auth token
+  /// Store the auth token in memory (session-only, not persisted)
   Future<void> setToken(String token) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_tokenKey, token);
+    _authToken = token;
+    print('Auth token stored in session memory (not persisted)');
   }
 
-  /// Clear the auth token
+  /// Clear the auth token from memory
   Future<void> clearToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_tokenKey);
+    _authToken = null;
+    print('Auth token cleared from session memory');
   }
 
   /// Get or generate a unique machine ID

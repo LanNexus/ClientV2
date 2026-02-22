@@ -10,6 +10,7 @@ import '../../data/services/user_sync_service.dart';
 import '../../core/utils/app_restart.dart';
 import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
+import '../../core/utils/developer_tools_state.dart';
 import 'licenses_page.dart';
 import '../widgets/update_checker_widget.dart';
 
@@ -35,14 +36,22 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _sentryErrorReporting = true;
   bool _isLoadingSettings = true;
   int _aboutVersionTapCount = 0;
-  bool _developerToolsUnlocked = false;
+  late final DeveloperToolsState _devToolsState;
 
   @override
   void initState() {
     super.initState();
     _provider = InstallDirectoriesProvider();
     _provider.initialize();
+    _devToolsState = DeveloperToolsState();
+    _devToolsState.addListener(_onDevToolsStateChanged);
     _loadSettings();
+  }
+
+  void _onDevToolsStateChanged() {
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   Future<void> _loadSettings() async {
@@ -51,10 +60,9 @@ class _SettingsPageState extends State<SettingsPage> {
     final showInstalledOnly = await _settingsService.getShowInstalledOnly();
     final sentryErrorReporting = await _settingsService.getSentryErrorReporting();
 
-    // Load username and developer unlock state
+    // Load username
     final prefs = await SharedPreferences.getInstance();
     final username = prefs.getString('user_name') ?? '';
-    final developerUnlocked = prefs.getBool('developer_tools_unlocked') ?? false;
 
     setState(() {
       _closeToTray = closeToTray;
@@ -62,7 +70,6 @@ class _SettingsPageState extends State<SettingsPage> {
       _showInstalledOnly = showInstalledOnly;
       _sentryErrorReporting = sentryErrorReporting;
       _usernameController.text = username;
-      _developerToolsUnlocked = developerUnlocked;
       _isLoadingSettings = false;
     });
   }
@@ -157,6 +164,7 @@ class _SettingsPageState extends State<SettingsPage> {
   void dispose() {
     _usernameController.dispose();
     _provider.dispose();
+    _devToolsState.removeListener(_onDevToolsStateChanged);
     super.dispose();
   }
 
@@ -190,7 +198,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   void _handleAboutVersionTap() {
-    if (_developerToolsUnlocked) {
+    if (_devToolsState.isUnlocked) {
       return;
     }
 
@@ -201,14 +209,9 @@ class _SettingsPageState extends State<SettingsPage> {
 
     if (tapsRemaining <= 0 || kDebugMode) {
       setState(() {
-        _developerToolsUnlocked = true;
         _aboutVersionTapCount = 0;
       });
-
-      // Persist unlock state
-      SharedPreferences.getInstance().then((prefs) {
-        prefs.setBool('developer_tools_unlocked', true);
-      });
+      _devToolsState.unlock();
 
       messenger
         ..removeCurrentSnackBar()
@@ -231,6 +234,14 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         );
     }
+  }
+
+  void _lockDeveloperTools() {
+    setState(() {
+      _aboutVersionTapCount = 0;
+    });
+    _devToolsState.lock();
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Developer tools locked')));
   }
 
   @override
@@ -517,6 +528,12 @@ class _SettingsPageState extends State<SettingsPage> {
             Icon(Icons.developer_board, size: 32, color: colorScheme.primary),
             const SizedBox(width: 16),
             Text('Developer Tools', style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
+            const Spacer(),
+            IconButton.filledTonal(
+              icon: const Icon(Icons.lock_outline),
+              tooltip: 'Lock developer tools',
+              onPressed: _lockDeveloperTools,
+            ),
           ],
         ),
         const SizedBox(height: 8),
@@ -621,7 +638,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     child: Text(
-                      'Version 1.0.0',
+                      'Version 2.0.0',
                       style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
                     ),
                   ),
