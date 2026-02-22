@@ -596,10 +596,7 @@ final GoRouter router = GoRouter(
             reverseTransitionDuration: const Duration(milliseconds: 600),
             transitionsBuilder: (context, animation, secondaryAnimation, child) {
               return FadeTransition(
-                opacity: CurvedAnimation(
-                  parent: animation,
-                  curve: Curves.easeInOutCubic,
-                ),
+                opacity: CurvedAnimation(parent: animation, curve: Curves.easeInOutCubic),
                 child: child,
               );
             },
