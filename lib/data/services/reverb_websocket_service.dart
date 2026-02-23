@@ -5,6 +5,7 @@ import 'package:pusher_reverb_flutter/pusher_reverb_flutter.dart';
 import 'package:dio/dio.dart';
 import '../../domain/entities/game.dart';
 import '../../core/utils/dio_client.dart';
+import '../../presentation/providers/server_provider.dart';
 
 /// Reverb configuration from the server
 class ReverbConfig {
@@ -162,6 +163,11 @@ class ReverbWebSocketService {
     print('Scheduling Reverb reconnect in ${delay.inSeconds}s');
     _reconnectTimer = Timer(delay, () {
       if (_manualDisconnect) return;
+      // Don't reconnect if server was removed via server discovery
+      if (SelectedServer.server == null) {
+        print('Server was removed, cancelling reconnect');
+        return;
+      }
       connect();
     });
   }
