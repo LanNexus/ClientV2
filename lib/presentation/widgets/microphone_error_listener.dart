@@ -64,7 +64,10 @@ class _MicrophoneErrorListenerState extends State<MicrophoneErrorListener> {
             children: [
               Text(errorMessage),
               const SizedBox(height: 16),
-              Text('Please check:', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+              Text(
+                'Please check:',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+              ),
               const SizedBox(height: 8),
               _buildCheckItem(context, 'A microphone is plugged in and connected'),
               if (Platform.isWindows) ...[
