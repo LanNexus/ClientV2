@@ -455,7 +455,7 @@ class _AvatarEditorWidgetState extends State<AvatarEditorWidget> {
                     Icons.check,
                     color: isSelected ? Theme.of(context).colorScheme.primary : Colors.transparent,
                   ),
-                  title: const Text('None'),
+                  title: const Text('Generated'),
                   selected: isSelected,
                   onTap: () => widget.avatarProvider.setClothingGraphic(null),
                 );
