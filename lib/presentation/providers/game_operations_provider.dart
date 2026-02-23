@@ -5,6 +5,7 @@ import 'package:sentry_flutter/sentry_flutter.dart';
 import '../../domain/entities/game.dart';
 import '../../data/services/js_script_executor_service.dart';
 import '../../data/services/game_operations_service.dart';
+import '../../data/services/auth_service.dart';
 import '../widgets/install_progress_dialog.dart';
 import 'download_state_provider.dart';
 
@@ -27,7 +28,8 @@ class GameOperationsProvider extends ChangeNotifier {
 
   factory GameOperationsProvider.create() {
     final scriptExecutor = JsScriptExecutorService();
-    final operationsService = GameOperationsService(scriptExecutor);
+    final authService = AuthService();
+    final operationsService = GameOperationsService(scriptExecutor, authService: authService);
     return GameOperationsProvider(operationsService);
   }
 

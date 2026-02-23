@@ -2,14 +2,15 @@ import 'dart:io';
 import '../../domain/entities/game.dart';
 import '../services/js_script_executor_service.dart';
 import '../services/archive_download_service.dart';
+import '../services/auth_service.dart';
 
 /// Service for managing game lifecycle operations (install, uninstall, play)
 class GameOperationsService {
   final JsScriptExecutorService _scriptExecutor;
   final ArchiveDownloadService _archiveDownloader;
 
-  GameOperationsService(this._scriptExecutor, [ArchiveDownloadService? archiveDownloader])
-    : _archiveDownloader = archiveDownloader ?? ArchiveDownloadService();
+  GameOperationsService(this._scriptExecutor, {ArchiveDownloadService? archiveDownloader, AuthService? authService})
+    : _archiveDownloader = archiveDownloader ?? ArchiveDownloadService(authService ?? AuthService());
 
   /// Install a game using its install script
   /// For archive type games, downloads and extracts the archive first

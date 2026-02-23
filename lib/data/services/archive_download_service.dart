@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as path;
 import 'package:archive/archive.dart';
+import 'auth_service.dart';
 
 /// Download progress callback (bytesReceived, totalBytes)
 typedef ProgressCallback = void Function(int bytesReceived, int totalBytes);
@@ -11,17 +12,39 @@ typedef StatusUpdateCallback = void Function(String message);
 
 /// Service for downloading and extracting game archives
 class ArchiveDownloadService {
+  final AuthService _authService;
+
+  ArchiveDownloadService([AuthService? authService]) : _authService = authService ?? AuthService();
+
   /// Downloads a file from a URL and saves it to the specified path
   /// Returns the path to the downloaded file
   Future<String> downloadFile(String url, String destinationPath, {ProgressCallback? onProgress}) async {
     try {
+      print('[DOWNLOAD] Starting download from: $url');
+      print('[DOWNLOAD] Destination: $destinationPath');
+
+      // Get auth token
+      final token = await _authService.getToken();
+      print('[DOWNLOAD] Auth token: ${token != null ? "[PRESENT]" : "[MISSING]"}');
+
       final uri = Uri.parse(url);
       final request = http.Request('GET', uri);
+
+      // Add authorization header if token exists
+      if (token != null) {
+        request.headers['Authorization'] = 'Bearer $token';
+        print('[DOWNLOAD] Added Authorization header');
+      }
+
       final response = await request.send();
 
       if (response.statusCode != 200) {
+        print('[DOWNLOAD] ❌ Failed with status code: ${response.statusCode}');
         throw Exception('Failed to download file: ${response.statusCode} ${response.reasonPhrase}');
       }
+
+      print('[DOWNLOAD] ✓ Response received, status: ${response.statusCode}');
+      print('[DOWNLOAD] Content-Length: ${response.contentLength ?? "unknown"} bytes');
 
       final file = File(destinationPath);
       await file.parent.create(recursive: true);
@@ -31,16 +54,27 @@ class ArchiveDownloadService {
       final totalBytes = response.contentLength ?? 0;
 
       try {
-        await for (var chunk in response.stream) {
+        // Use addStream to properly handle backpressure and ensure all data is written
+        final stream = response.stream.map((chunk) {
           bytesReceived += chunk.length;
-          fileSink.add(chunk);
-
           if (onProgress != null && totalBytes > 0) {
             onProgress(bytesReceived, totalBytes);
           }
-        }
+          return chunk;
+        });
+
+        await fileSink.addStream(stream);
       } finally {
         await fileSink.close();
+      }
+
+      // Verify the download
+      final downloadedSize = await file.length();
+      print('[DOWNLOAD] ✓ Download complete: $bytesReceived bytes received');
+      print('[DOWNLOAD] File size on disk: $downloadedSize bytes');
+
+      if (totalBytes > 0 && downloadedSize != totalBytes) {
+        print('[DOWNLOAD] ⚠️ WARNING: Size mismatch! Expected: $totalBytes, Got: $downloadedSize');
       }
 
       return destinationPath;
@@ -51,18 +85,64 @@ class ArchiveDownloadService {
 
   /// Extracts a zip archive to the specified destination directory
   Future<void> extractZip(String zipPath, String destinationPath) async {
+    print('[EXTRACT] Starting extraction...');
+    print('[EXTRACT] Archive path: $zipPath');
+
     final file = File(zipPath);
     if (!await file.exists()) {
+      print('[EXTRACT] ❌ Archive file not found!');
       throw Exception('Archive file not found: $zipPath');
     }
 
+    final fileSize = await file.length();
+    print('[EXTRACT] Archive file size: $fileSize bytes');
+
     // Read the zip file
+    print('[EXTRACT] Reading archive bytes...');
     final bytes = await file.readAsBytes();
-    final archive = ZipDecoder().decodeBytes(bytes);
+    print('[EXTRACT] Read ${bytes.length} bytes from file');
+
+    print('[EXTRACT] Decoding archive...');
+
+    // Check if the file might be HTML instead of a zip
+    if (bytes.length < 100) {
+      print('[EXTRACT] ⚠️ File is suspiciously small (${bytes.length} bytes)');
+    }
+
+    final fileHeader = bytes.take(100).toList();
+    final headerString = String.fromCharCodes(fileHeader.where((b) => b >= 32 && b < 127));
+    print('[EXTRACT] File header preview: $headerString');
+
+    // Check for zip signature (PK\x03\x04)
+    if (bytes.length >= 4) {
+      final isZip = bytes[0] == 0x50 && bytes[1] == 0x4B && bytes[2] == 0x03 && bytes[3] == 0x04;
+      print('[EXTRACT] Has valid ZIP signature: $isZip');
+      if (!isZip) {
+        print(
+          '[EXTRACT] ❌ File does not have ZIP signature! First 4 bytes: [${bytes[0]}, ${bytes[1]}, ${bytes[2]}, ${bytes[3]}]',
+        );
+      }
+    }
+
+    Archive archive;
+    try {
+      archive = ZipDecoder().decodeBytes(bytes);
+      print('[EXTRACT] ✓ Archive decoded successfully');
+    } catch (e) {
+      print('[EXTRACT] ❌ Failed to decode archive: $e');
+      print(
+        '[EXTRACT] Full content (first 500 chars): ${String.fromCharCodes(bytes.take(500).where((b) => b >= 32 && b < 127))}',
+      );
+      rethrow;
+    }
 
     if (archive.isEmpty) {
+      print('[EXTRACT] ❌ Archive is empty (0 files found)');
+      print('[EXTRACT] Full file content: ${String.fromCharCodes(bytes.where((b) => b >= 32 && b < 127))}');
       throw Exception('Archive is empty or corrupted');
     }
+
+    print('[EXTRACT] Archive contains ${archive.length} entries');
 
     // Create destination directory
     final destDir = Directory(destinationPath);
@@ -70,10 +150,11 @@ class ArchiveDownloadService {
       await destDir.create(recursive: true);
     }
 
-    print('Extracting ${archive.length} files to: $destinationPath');
+    print('[EXTRACT] Extracting ${archive.length} files to: $destinationPath');
 
     // Extract files
     int extractedCount = 0;
+    int dirCount = 0;
     for (final file in archive) {
       final filename = path.join(destinationPath, file.name);
 
@@ -82,13 +163,18 @@ class ArchiveDownloadService {
         await outFile.parent.create(recursive: true);
         await outFile.writeAsBytes(file.content as List<int>);
         extractedCount++;
+        if (extractedCount <= 5) {
+          print('[EXTRACT]   File: ${file.name} (${file.size} bytes)');
+        }
       } else {
         final dir = Directory(filename);
         await dir.create(recursive: true);
+        dirCount++;
       }
     }
 
-    print('Successfully extracted $extractedCount files to $destinationPath');
+    print('[EXTRACT] ✓ Successfully extracted $extractedCount files and $dirCount directories');
+    print('[EXTRACT] Destination: $destinationPath');
   }
 
   /// Downloads and extracts an archive in one operation
@@ -106,6 +192,13 @@ class ArchiveDownloadService {
     final downloadPath = path.join(tempDir.path, downloadFileName);
 
     try {
+      print('[INSTALL] ════════════════════════════════════════');
+      print('[INSTALL] Starting installation for: $gameName');
+      print('[INSTALL] URL: $url');
+      print('[INSTALL] Install directory: $installDirectory');
+      print('[INSTALL] Temp download path: $downloadPath');
+      print('[INSTALL] ════════════════════════════════════════');
+
       // Download the archive
       onStatusUpdate?.call('Starting download from server...');
       await downloadFile(url, downloadPath, onProgress: onDownloadProgress);
