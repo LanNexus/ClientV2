@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sip_ua/sip_ua.dart';
 import '../widgets/custom_title_bar.dart';
+import '../widgets/microphone_error_listener.dart';
 import '../../domain/entities/game.dart';
 import '../providers/avatar_config_provider.dart';
 import '../../data/services/sip_backend_service.dart';
@@ -416,9 +417,10 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
         children: [
           CustomTitleBar(title: _getTitleForRoute(location), leading: leading),
           Expanded(
-            child: Stack(
-              children: [
-                Positioned.fill(child: widget.child),
+            child: MicrophoneErrorListener(
+              child: Stack(
+                children: [
+                  Positioned.fill(child: widget.child),
                 Positioned.fill(
                   child: IgnorePointer(
                     ignoring: !showFullCallOverlay,
@@ -454,6 +456,7 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
                   ),
                 ),
               ],
+              ),
             ),
           ),
         ],

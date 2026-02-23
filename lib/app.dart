@@ -522,14 +522,12 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
             debugShowCheckedModeBanner: false,
             routerConfig: router,
             builder: (context, child) {
-              // Add UpdateDialogListener and MicrophoneErrorListener
-              return MicrophoneErrorListener(
-                child: Stack(
-                  children: [
-                    child ?? const SizedBox(),
-                    if (_updateController != null) UpdateDialogListener(controller: _updateController!),
-                  ],
-                ),
+              // Add UpdateDialogListener
+              return Stack(
+                children: [
+                  child ?? const SizedBox(),
+                  if (_updateController != null) UpdateDialogListener(controller: _updateController!),
+                ],
               );
             },
           );
