@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
@@ -12,6 +13,7 @@ import 'core/commands/command_handler.dart';
 import 'core/utils/exit_codes.dart';
 import 'core/utils/sentry_bloc_observer.dart';
 import 'data/services/app_settings_service.dart';
+import 'data/services/sip_backend_service.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 // Global navigator key for Sentry feedback
@@ -83,6 +85,59 @@ void main(List<String> args) async {
 
   // Prevent window from closing by default - we'll handle it manually
   await windowManager.setPreventClose(true);
+
+  // Set up global error handler for platform channel errors (especially microphone access issues)
+  FlutterError.onError = (FlutterErrorDetails details) {
+    FlutterError.presentError(details);
+
+    // Check if this is a UTF-8 decoding error from media device access
+    if (details.exception is FormatException) {
+      final formatError = details.exception as FormatException;
+      if (details.stack.toString().contains('getUserMedia') ||
+          details.stack.toString().contains('MediaDevice') ||
+          formatError.toString().contains('Unexpected extension byte')) {
+        debugPrint('🎤 Microphone error detected in FlutterError.onError');
+        // Route to microphone error stream
+        try {
+          SipBackendService.instance.emitMicrophoneError(
+            'Unable to access microphone. This may be caused by special characters in your audio device name. '
+            'Try renaming your audio devices to use only standard characters, or select a different default microphone in your system settings.',
+          );
+          debugPrint('🎤 Microphone error emitted successfully');
+        } catch (e) {
+          debugPrint('🎤 Failed to emit microphone error: $e');
+        }
+      }
+    }
+
+    Sentry.captureException(details.exception, stackTrace: details.stack);
+  };
+
+  // Handle async errors not caught by FlutterError.onError
+  PlatformDispatcher.instance.onError = (error, stack) {
+    // Check if this is a UTF-8 decoding error from media device access
+    if (error is FormatException) {
+      if (stack.toString().contains('getUserMedia') ||
+          stack.toString().contains('MediaDevice') ||
+          stack.toString().contains('mediadevices_impl') ||
+          error.toString().contains('Unexpected extension byte')) {
+        debugPrint('🎤 Microphone error detected in PlatformDispatcher.onError');
+        // Route to microphone error stream
+        try {
+          SipBackendService.instance.emitMicrophoneError(
+            'Unable to access microphone. This may be caused by special characters in your audio device name. '
+            'Try renaming your audio devices to use only standard characters, or select a different default microphone in your system settings.',
+          );
+          debugPrint('🎤 Microphone error emitted successfully');
+        } catch (e) {
+          debugPrint('🎤 Failed to emit microphone error: $e');
+        }
+      }
+    }
+
+    Sentry.captureException(error, stackTrace: stack);
+    return true; // Prevent the error from propagating
+  };
 
   // Check if Sentry error reporting is enabled
   final settingsService = AppSettingsService();

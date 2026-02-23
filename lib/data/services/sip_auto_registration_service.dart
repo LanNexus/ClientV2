@@ -1,7 +1,5 @@
 import '../../core/utils/dio_client.dart';
 import '../../domain/entities/sip_configuration.dart';
-import '../../domain/entities/user.dart';
-import '../../domain/entities/voip_server_config.dart';
 import '../services/auth_service.dart';
 import '../services/app_settings_service.dart';
 import '../services/sip_backend_service.dart';

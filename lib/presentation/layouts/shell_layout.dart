@@ -103,31 +103,12 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
                                     padding: const EdgeInsets.only(bottom: 6.0),
                                     child: Hero(
                                       tag: 'avatar-hero',
-                                      flightShuttleBuilder:
-                                          (flightContext, animation, direction, fromContext, toContext) {
-                                            // Use the destination widget during flight for smooth transition
-                                            return AnimatedBuilder(
-                                              animation: animation,
-                                              builder: (context, child) {
-                                                final toHero = toContext.widget as Hero;
-                                                return toHero.child;
-                                              },
-                                            );
-                                          },
-                                      child: Material(
-                                        color: Colors.transparent,
-                                        child: AnimatedBuilder(
-                                          animation: avatarProvider,
-                                          builder: (context, child) {
-                                            return DiceBearAvatarService.toCircularAvatar(
-                                              avatarProvider.generateAvatarWithFeatures(
-                                                size: 200,
-                                                backgroundColor: colorScheme.primary,
-                                              ),
-                                              radius: 35,
-                                            );
-                                          },
+                                      child: DiceBearAvatarService.toCircularAvatar(
+                                        avatarProvider.generateAvatarWithFeatures(
+                                          size: 200,
+                                          backgroundColor: colorScheme.primary,
                                         ),
+                                        radius: 35,
                                       ),
                                     ),
                                   ),

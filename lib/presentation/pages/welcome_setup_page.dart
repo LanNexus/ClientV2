@@ -362,7 +362,7 @@ class _WelcomeSetupPageState extends State<WelcomeSetupPage> with SingleTickerPr
                         radius: 0,
                         backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
                       );
-                      return DiceBearAvatarService.toImage(avatar);
+                      return Hero(tag: 'avatar-hero', child: DiceBearAvatarService.toImage(avatar));
                     },
                   ),
                 ),

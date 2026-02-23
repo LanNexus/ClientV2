@@ -723,6 +723,20 @@ final GoRouter router = GoRouter(
       ],
     ),
     // Welcome setup route (outside ShellRoute so it doesn't show navigation)
-    GoRoute(path: '/welcome-setup', builder: (context, state) => const WelcomeSetupPage()),
+    GoRoute(
+      path: '/welcome-setup',
+      pageBuilder: (context, state) => CustomTransitionPage(
+        key: state.pageKey,
+        child: const WelcomeSetupPage(),
+        transitionDuration: const Duration(milliseconds: 600),
+        reverseTransitionDuration: const Duration(milliseconds: 600),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          return FadeTransition(
+            opacity: CurvedAnimation(parent: animation, curve: Curves.easeInOutCubic),
+            child: child,
+          );
+        },
+      ),
+    ),
   ],
 );

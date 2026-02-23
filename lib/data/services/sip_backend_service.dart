@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:sip_ua/sip_ua.dart';
 
 import '../../core/utils/sip_client_data_codec.dart';
@@ -100,6 +101,54 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
     _syncRegistrationFromHelper();
     await _initializeNotifications();
     notifyListeners();
+  }
+
+  /// Emit a microphone error message to be displayed to the user
+  void emitMicrophoneError(String message) {
+    debugPrint('🎤 SipBackendService: Emitting microphone error');
+    _microphoneErrorController.add(message);
+    debugPrint('🎤 SipBackendService: Error added to stream');
+  }
+
+  /// Check if a microphone is available before making or answering calls
+  /// Returns true if microphone is available, false otherwise
+  Future<bool> checkMicrophoneAvailability() async {
+    try {
+      debugPrint('🎤 Checking for microphone availability...');
+
+      // Try to enumerate devices
+      final devices = await navigator.mediaDevices.enumerateDevices();
+
+      // Look for audio input devices
+      final hasAudioInput = devices.any((device) => device.kind == 'audioinput');
+
+      if (!hasAudioInput) {
+        debugPrint('🎤 No audio input devices found');
+        emitMicrophoneError('No microphone detected. Please connect a microphone and try again.');
+        // Give the error dialog time to show
+        await Future.delayed(const Duration(milliseconds: 100));
+        return false;
+      }
+
+      debugPrint('🎤 Microphone available');
+      return true;
+    } on FormatException catch (e) {
+      // UTF-8 decoding error - likely special characters in device name
+      debugPrint('🎤 Microphone check failed due to device name encoding issue: $e');
+      emitMicrophoneError(
+        'Unable to access microphone. This may be caused by special characters in your audio device name. '
+        'Try renaming your audio devices to use only standard characters, or select a different default microphone in your system settings.',
+      );
+      // Give the error dialog time to show
+      await Future.delayed(const Duration(milliseconds: 100));
+      return false;
+    } catch (e) {
+      debugPrint('🎤 Microphone check failed: $e');
+      emitMicrophoneError('Unable to access microphone. Please check your system settings and try again.');
+      // Give the error dialog time to show
+      await Future.delayed(const Duration(milliseconds: 100));
+      return false;
+    }
   }
 
   @override
@@ -549,6 +598,14 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
       return;
     }
 
+    // Check for microphone availability before making the call
+    final hasMicrophone = await checkMicrophoneAvailability();
+    if (!hasMicrophone) {
+      _statusMessage = 'No microphone detected';
+      notifyListeners();
+      return;
+    }
+
     if (groupRoomId == null || groupRoomId.trim().isEmpty) {
       _pendingOutgoingGroupRoomId = null;
     } else {
@@ -561,6 +618,17 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
 
     try {
       await _helper.call(target);
+    } on FormatException catch (e, stackTrace) {
+      // Handle UTF-8 decoding errors from corrupted device data
+      _statusMessage = 'Microphone error';
+      _isCalling = false;
+      _pendingOutgoingGroupRoomId = null;
+      debugPrint('Microphone access error (device name encoding issue): $e\nStack trace: $stackTrace');
+      emitMicrophoneError(
+        'Unable to access microphone. This may be caused by special characters in your audio device name. '
+        'Try renaming your audio devices to use only standard characters, or select a different default microphone in your system settings.',
+      );
+      notifyListeners();
     } catch (e, stackTrace) {
       _statusMessage = 'Call error: $e';
       _isCalling = false;
@@ -644,6 +712,14 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
     final call = _callsById[callId] ?? _helper.findCall(callId);
     if (call == null) return;
 
+    // Check for microphone availability before answering the call
+    final hasMicrophone = await checkMicrophoneAvailability();
+    if (!hasMicrophone) {
+      _statusMessage = 'No microphone detected';
+      notifyListeners();
+      return;
+    }
+
     final previousActiveId = _activeCallId;
     _activeIncomingAlertCallIds.remove(callId);
     _suppressedIncomingAlertCallIds.add(callId);
@@ -656,6 +732,14 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
       _syncCallingFlag();
       _isCallUiMinimized = false;
       _statusMessage = 'Call answered';
+    } on FormatException catch (e, stackTrace) {
+      // Handle UTF-8 decoding errors from corrupted device data
+      _statusMessage = 'Microphone error';
+      debugPrint('Microphone access error (device name encoding issue): $e\nStack trace: $stackTrace');
+      emitMicrophoneError(
+        'Unable to access microphone. This may be caused by special characters in your audio device name. '
+        'Try renaming your audio devices to use only standard characters, or select a different default microphone in your system settings.',
+      );
     } catch (e, stackTrace) {
       _statusMessage = 'Answer error: $e';
       debugPrint('Answer error: $e\nStack trace: $stackTrace');
