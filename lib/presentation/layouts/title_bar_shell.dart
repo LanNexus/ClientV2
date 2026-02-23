@@ -421,41 +421,41 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
               child: Stack(
                 children: [
                   Positioned.fill(child: widget.child),
-                Positioned.fill(
-                  child: IgnorePointer(
-                    ignoring: !showFullCallOverlay,
-                    child: AnimatedOpacity(
-                      opacity: showFullCallOverlay ? 1 : 0,
-                      duration: overlayAnimationDuration,
-                      curve: Curves.easeInOut,
-                      child: AnimatedScale(
-                        scale: showFullCallOverlay ? 1 : 0.96,
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      ignoring: !showFullCallOverlay,
+                      child: AnimatedOpacity(
+                        opacity: showFullCallOverlay ? 1 : 0,
                         duration: overlayAnimationDuration,
                         curve: Curves.easeInOut,
-                        child: _buildFullCallOverlay(context),
+                        child: AnimatedScale(
+                          scale: showFullCallOverlay ? 1 : 0.96,
+                          duration: overlayAnimationDuration,
+                          curve: Curves.easeInOut,
+                          child: _buildFullCallOverlay(context),
+                        ),
                       ),
                     ),
                   ),
-                ),
-                Positioned(
-                  right: 16,
-                  bottom: 16,
-                  child: IgnorePointer(
-                    ignoring: !showCallHoverWindow,
-                    child: AnimatedOpacity(
-                      opacity: showCallHoverWindow ? 1 : 0,
-                      duration: overlayAnimationDuration,
-                      curve: Curves.easeInOut,
-                      child: AnimatedScale(
-                        scale: showCallHoverWindow ? 1 : 0.92,
+                  Positioned(
+                    right: 16,
+                    bottom: 16,
+                    child: IgnorePointer(
+                      ignoring: !showCallHoverWindow,
+                      child: AnimatedOpacity(
+                        opacity: showCallHoverWindow ? 1 : 0,
                         duration: overlayAnimationDuration,
                         curve: Curves.easeInOut,
-                        child: _buildCallHoverWindow(context),
+                        child: AnimatedScale(
+                          scale: showCallHoverWindow ? 1 : 0.92,
+                          duration: overlayAnimationDuration,
+                          curve: Curves.easeInOut,
+                          child: _buildCallHoverWindow(context),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
               ),
             ),
           ),

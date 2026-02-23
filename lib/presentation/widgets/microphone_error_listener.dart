@@ -35,7 +35,7 @@ class _MicrophoneErrorListenerState extends State<MicrophoneErrorListener> {
 
   void _onMicrophoneError(String errorMessage) {
     debugPrint('🎤 MicrophoneErrorListener: Error received: $errorMessage');
-    
+
     if (!mounted) {
       debugPrint('🎤 MicrophoneErrorListener: Widget not mounted');
       return;
@@ -44,7 +44,7 @@ class _MicrophoneErrorListenerState extends State<MicrophoneErrorListener> {
     setState(() {
       _currentErrorMessage = errorMessage;
     });
-    
+
     debugPrint('🎤 MicrophoneErrorListener: Error message set, will display overlay');
   }
 
@@ -73,17 +73,14 @@ class _MicrophoneErrorListenerState extends State<MicrophoneErrorListener> {
     return Stack(
       children: [
         widget.child,
-        if (_currentErrorMessage != null)
-          Positioned.fill(
-            child: _buildErrorOverlay(context, _currentErrorMessage!),
-          ),
+        if (_currentErrorMessage != null) Positioned.fill(child: _buildErrorOverlay(context, _currentErrorMessage!)),
       ],
     );
   }
 
   Widget _buildErrorOverlay(BuildContext context, String errorMessage) {
     final colorScheme = Theme.of(context).colorScheme;
-    
+
     return Material(
       color: Colors.black54,
       child: Center(
@@ -103,10 +100,7 @@ class _MicrophoneErrorListenerState extends State<MicrophoneErrorListener> {
                       Icon(Icons.mic_off_rounded, size: 48, color: colorScheme.error),
                       const SizedBox(width: 16),
                       Expanded(
-                        child: Text(
-                          'Microphone Not Available',
-                          style: Theme.of(context).textTheme.headlineSmall,
-                        ),
+                        child: Text('Microphone Not Available', style: Theme.of(context).textTheme.headlineSmall),
                       ),
                     ],
                   ),
@@ -132,10 +126,7 @@ class _MicrophoneErrorListenerState extends State<MicrophoneErrorListener> {
                   const SizedBox(height: 24),
                   Align(
                     alignment: Alignment.centerRight,
-                    child: FilledButton(
-                      onPressed: _dismissError,
-                      child: const Text('OK'),
-                    ),
+                    child: FilledButton(onPressed: _dismissError, child: const Text('OK')),
                   ),
                 ],
               ),
