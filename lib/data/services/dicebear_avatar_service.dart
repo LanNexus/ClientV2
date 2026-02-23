@@ -163,6 +163,23 @@ enum AvataaarsClothing {
   const AvataaarsClothing(this.value);
 }
 
+/// Clothing graphic styles specific to Avataaars
+enum AvataaarsClothingGraphic {
+  bat('bat'),
+  bear('bear'),
+  cumbia('cumbia'),
+  deer('deer'),
+  diamond('diamond'),
+  hola('hola'),
+  pizza('pizza'),
+  resist('resist'),
+  skull('skull'),
+  skullOutline('skullOutline');
+
+  final String value;
+  const AvataaarsClothingGraphic(this.value);
+}
+
 /// Top (hair/hat) styles specific to Avataaars
 enum AvataaarsTop {
   bigHair('bigHair'),
@@ -212,12 +229,14 @@ class Avataaars extends DiceBearAvatar {
   final AvataarasFacialHair? facialHair;
   final AvataaarsMouth? mouth;
   final AvataaarsClothing? clothing;
+  final AvataaarsClothingGraphic? clothingGraphic;
   final AvataaarsTop? top;
   final Color? skinColor;
   final Color? hairColor;
   final Color? hatColor;
   final Color? clothesColor;
   final Color? accessoriesColor;
+  final Color? facialHairColor;
 
   const Avataaars({
     required super.seed,
@@ -232,12 +251,14 @@ class Avataaars extends DiceBearAvatar {
     this.facialHair,
     this.mouth,
     this.clothing,
+    this.clothingGraphic,
     this.top,
     this.skinColor,
     this.hairColor,
     this.hatColor,
     this.clothesColor,
     this.accessoriesColor,
+    this.facialHairColor,
   });
 
   @override
@@ -279,6 +300,10 @@ class Avataaars extends DiceBearAvatar {
       params['clothing'] = clothing!.value;
     }
 
+    if (clothingGraphic != null) {
+      params['clothingGraphic'] = clothingGraphic!.value;
+    }
+
     if (top != null) {
       params['top'] = top!.value;
       params['topProbability'] = '100';
@@ -303,9 +328,11 @@ class Avataaars extends DiceBearAvatar {
     if (accessoriesColor != null) {
       params['accessoriesColor'] = _toHex(accessoriesColor!);
     }
-    if (accessoriesColor != null) {
-      params['accessoriesColor'] = _toHex(accessoriesColor!);
+
+    if (facialHairColor != null) {
+      params['facialHairColor'] = _toHex(facialHairColor!);
     }
+
     return params;
   }
 }
@@ -472,12 +499,17 @@ class DiceBearAvatarService {
         json['facialHair'] = [avatar.facialHair!.value];
         json['facialHairProbability'] = 100;
       }
+      if (avatar.facialHairColor != null) {
+        json['facialHairColor'] = [_toHex(avatar.facialHairColor!)];
+      }
       if (avatar.mouth != null) json['mouth'] = [avatar.mouth!.value];
       if (avatar.clothing != null) json['clothing'] = [avatar.clothing!.value];
       if (avatar.top != null) {
         json['top'] = [avatar.top!.value];
         json['topProbability'] = 100;
       }
+      if (avatar.clothingGraphic != null) json['clothingGraphic'] = [avatar.clothingGraphic!.value];
+
       if (avatar.skinColor != null) json['skinColor'] = [_toHex(avatar.skinColor!)];
       if (avatar.hairColor != null) json['hairColor'] = [_toHex(avatar.hairColor!)];
       if (avatar.hatColor != null) json['hatColor'] = [_toHex(avatar.hatColor!)];

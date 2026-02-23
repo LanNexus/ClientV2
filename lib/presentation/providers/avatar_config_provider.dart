@@ -11,6 +11,7 @@ import '../providers/server_provider.dart';
 class AvatarConfigProvider extends ChangeNotifier {
   static final AvatarConfigProvider _instance = AvatarConfigProvider._internal();
   factory AvatarConfigProvider() => _instance;
+  late final SharedPreferences? prefs;
 
   final AuthService _authService = AuthService();
 
@@ -31,37 +32,44 @@ class AvatarConfigProvider extends ChangeNotifier {
   }
 
   // Current avatar configuration
-  AvataaarsEyebrows _eyebrows = AvataaarsEyebrows.defaultNatural;
-  AvataaarsAccessories? _accessories = AvataaarsAccessories.prescription02;
-  Color _accessoriesColor = const Color(0xFF4A312C);
-  AvataaarsTop _top = AvataaarsTop.shortFlat;
-  Color _skinColor = const Color(0xFFFFDBB5);
-  AvataaarsMouth _mouth = AvataaarsMouth.twinkle;
-  AvataarasFacialHair? _facialHair = AvataarasFacialHair.beardLight;
-  Color _hairColor = const Color(0xFF4A312C);
-  AvataaarsClothing _clothing = AvataaarsClothing.hoodie;
-  Color _clothesColor = const Color(0xFF3C4F5C);
-  Color _backgroundColor = Colors.pink;
-  AvataaarsEyes _eyes = AvataaarsEyes.defaultStyle;
+  AvataaarsEyebrows? _eyebrows;
+  AvataaarsAccessories? _accessories;
+  Color? _accessoriesColor;
+  AvataaarsTop? _top;
+  Color? _skinColor;
+  AvataaarsMouth? _mouth;
+  AvataarasFacialHair? _facialHair;
+  Color? _facialHairColor;
+  Color? _hairColor;
+  Color? _hatColor;
+  AvataaarsClothing? _clothing;
+  AvataaarsClothingGraphic? _clothingGraphic;
+  Color? _clothesColor;
+  Color? _backgroundColor;
+  AvataaarsEyes? _eyes;
 
   // Getters
-  AvataaarsEyebrows get eyebrows => _eyebrows;
+  AvataaarsEyebrows? get eyebrows => _eyebrows;
   AvataaarsAccessories? get accessories => _accessories;
-  Color get accessoriesColor => _accessoriesColor;
-  AvataaarsTop get top => _top;
-  Color get skinColor => _skinColor;
-  AvataaarsMouth get mouth => _mouth;
+  Color? get accessoriesColor => _accessoriesColor;
+  AvataaarsTop? get top => _top;
+  Color? get skinColor => _skinColor;
+  AvataaarsMouth? get mouth => _mouth;
   AvataarasFacialHair? get facialHair => _facialHair;
-  Color get hairColor => _hairColor;
-  AvataaarsClothing get clothing => _clothing;
-  Color get clothesColor => _clothesColor;
-  Color get backgroundColor => _backgroundColor;
-  AvataaarsEyes get eyes => _eyes;
+  Color? get facialHairColor => _facialHairColor;
+  Color? get hairColor => _hairColor;
+  Color? get hatColor => _hatColor;
+  AvataaarsClothing? get clothing => _clothing;
+  AvataaarsClothingGraphic? get clothingGraphic => _clothingGraphic;
+  Color? get clothesColor => _clothesColor;
+  Color? get backgroundColor => _backgroundColor;
+  AvataaarsEyes? get eyes => _eyes;
 
   // Create Avataaars object from current configuration
-  Avataaars generateAvatarWithFeatures({int? size, int? radius, Color? backgroundColor}) {
+  Avataaars generateAvatarWithFeatures({int? size, int? radius, Color? backgroundColor, String? seed}) {
+    final String? username = prefs!.getString('user_name');
     return Avataaars(
-      seed: '',
+      seed: seed ?? username ?? '',
       size: size ?? 200,
       radius: radius ?? 0,
       eyebrows: _eyebrows,
@@ -71,16 +79,25 @@ class AvatarConfigProvider extends ChangeNotifier {
       skinColor: _skinColor,
       mouth: _mouth,
       facialHair: _facialHair,
+      facialHairColor: _facialHairColor,
       hairColor: _hairColor,
+      hatColor: _hatColor,
       clothing: _clothing,
+      clothingGraphic: _clothingGraphic,
       clothesColor: _clothesColor,
       backgroundColor: backgroundColor,
       eyes: _eyes,
     );
   }
 
-  Avataaars generateAvatar({int? size, int? radius, Color? backgroundColor, seed = ''}) {
-    return Avataaars(seed: seed, size: size ?? 200, radius: radius ?? 0, backgroundColor: backgroundColor);
+  Avataaars generateAvatar({int? size, int? radius, Color? backgroundColor, String? seed}) {
+    final String? username = prefs!.getString('user_name');
+    return Avataaars(
+      seed: seed ?? username ?? '',
+      size: size ?? 200,
+      radius: radius ?? 0,
+      backgroundColor: backgroundColor,
+    );
   }
 
   // Update methods
@@ -126,14 +143,32 @@ class AvatarConfigProvider extends ChangeNotifier {
     _saveToLocalStorage();
   }
 
+  void setFacialHairColor(Color value) {
+    _facialHairColor = value;
+    notifyListeners();
+    _saveToLocalStorage();
+  }
+
   void setHairColor(Color value) {
     _hairColor = value;
     notifyListeners();
     _saveToLocalStorage();
   }
 
+  void setHatColor(Color value) {
+    _hatColor = value;
+    notifyListeners();
+    _saveToLocalStorage();
+  }
+
   void setClothing(AvataaarsClothing value) {
     _clothing = value;
+    notifyListeners();
+    _saveToLocalStorage();
+  }
+
+  void setClothingGraphic(AvataaarsClothingGraphic? value) {
+    _clothingGraphic = value;
     notifyListeners();
     _saveToLocalStorage();
   }
@@ -159,8 +194,8 @@ class AvatarConfigProvider extends ChangeNotifier {
   // Load avatar configuration from local storage
   Future<void> _loadFromLocalStorage() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final jsonString = prefs.getString(_storageKey);
+      prefs = await SharedPreferences.getInstance();
+      final jsonString = prefs!.getString(_storageKey);
 
       if (jsonString != null) {
         final Map<String, dynamic> config = jsonDecode(jsonString);
@@ -202,13 +237,31 @@ class AvatarConfigProvider extends ChangeNotifier {
               )
             : null;
 
+        final facialHairColorValue = config['facialHairColor'];
+        _facialHairColor = facialHairColorValue is String
+            ? _hexToColor(facialHairColorValue)
+            : (facialHairColorValue != null ? Color(facialHairColorValue) : null);
+
         final hairColorValue = config['hairColor'];
         _hairColor = hairColorValue is String ? _hexToColor(hairColorValue) : Color(hairColorValue ?? 0xFF4A312C);
+
+        final hatColorValue = config['hatColor'];
+        _hatColor = hatColorValue is String
+            ? _hexToColor(hatColorValue)
+            : (hatColorValue != null ? Color(hatColorValue) : null);
 
         _clothing = AvataaarsClothing.values.firstWhere(
           (e) => e.value == config['clothing'],
           orElse: () => AvataaarsClothing.hoodie,
         );
+
+        final clothingGraphicValue = config['clothingGraphic'];
+        _clothingGraphic = clothingGraphicValue != null
+            ? AvataaarsClothingGraphic.values.firstWhere(
+                (e) => e.value == clothingGraphicValue,
+                orElse: () => AvataaarsClothingGraphic.skull,
+              )
+            : null;
 
         final clothesColorValue = config['clothesColor'];
         _clothesColor = clothesColorValue is String
@@ -242,17 +295,20 @@ class AvatarConfigProvider extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       final config = {
-        'eyebrows': _eyebrows.value,
+        'eyebrows': _eyebrows?.value,
         'accessories': _accessories?.value,
-        'accessoriesColor': _colorToHex(_accessoriesColor),
-        'top': _top.value,
-        'skinColor': _colorToHex(_skinColor),
-        'mouth': _mouth.value,
+        'accessoriesColor': _accessoriesColor != null ? _colorToHex(_accessoriesColor!) : null,
+        'top': _top?.value,
+        'skinColor': _skinColor != null ? _colorToHex(_skinColor!) : null,
+        'mouth': _mouth?.value,
         'facialHair': _facialHair?.value,
-        'hairColor': _colorToHex(_hairColor),
-        'clothing': _clothing.value,
-        'clothesColor': _colorToHex(_clothesColor),
-        'eyes': _eyes.value,
+        'facialHairColor': _facialHairColor != null ? _colorToHex(_facialHairColor!) : null,
+        'hairColor': _hairColor != null ? _colorToHex(_hairColor!) : null,
+        'hatColor': _hatColor != null ? _colorToHex(_hatColor!) : null,
+        'clothing': _clothing?.value,
+        'clothingGraphic': _clothingGraphic?.value,
+        'clothesColor': _clothesColor != null ? _colorToHex(_clothesColor!) : null,
+        'eyes': _eyes?.value,
       };
 
       await prefs.setString(_storageKey, jsonEncode(config));
@@ -332,11 +388,12 @@ class AvatarConfigProvider extends ChangeNotifier {
   bool _areAvatarsEqual(Map<String, dynamic> serverConfig) {
     try {
       // Compare each field
-      if (serverConfig['top'] != _top.value) return false;
-      if (serverConfig['eyes'] != _eyes.value) return false;
-      if (serverConfig['mouth'] != _mouth.value) return false;
-      if (serverConfig['eyebrows'] != _eyebrows.value) return false;
-      if (serverConfig['clothing'] != _clothing.value) return false;
+      if (serverConfig['top'] != _top?.value) return false;
+      if (serverConfig['eyes'] != _eyes?.value) return false;
+      if (serverConfig['mouth'] != _mouth?.value) return false;
+      if (serverConfig['eyebrows'] != _eyebrows?.value) return false;
+      if (serverConfig['clothing'] != _clothing?.value) return false;
+      if (serverConfig['clothingGraphic'] != _clothingGraphic?.value) return false;
 
       // Compare optional accessories
       if (serverConfig['accessories'] != _accessories?.value) return false;
@@ -345,7 +402,7 @@ class AvatarConfigProvider extends ChangeNotifier {
       // Compare colors (convert both to hex for comparison)
       final serverHairColor = serverConfig['hairColor'];
       if (serverHairColor != null) {
-        final localHairColorHex = _colorToHex(_hairColor);
+        final localHairColorHex = _colorToHex(_hairColor!);
         final serverHairColorHex = serverHairColor is String
             ? serverHairColor
             : serverHairColor.toRadixString(16).padLeft(6, '0');
@@ -354,7 +411,7 @@ class AvatarConfigProvider extends ChangeNotifier {
 
       final serverSkinColor = serverConfig['skinColor'];
       if (serverSkinColor != null) {
-        final localSkinColorHex = _colorToHex(_skinColor);
+        final localSkinColorHex = _colorToHex(_skinColor!);
         final serverSkinColorHex = serverSkinColor is String
             ? serverSkinColor
             : serverSkinColor.toRadixString(16).padLeft(6, '0');
@@ -363,7 +420,7 @@ class AvatarConfigProvider extends ChangeNotifier {
 
       final serverClothesColor = serverConfig['clothesColor'];
       if (serverClothesColor != null) {
-        final localClothesColorHex = _colorToHex(_clothesColor);
+        final localClothesColorHex = _colorToHex(_clothesColor!);
         final serverClothesColorHex = serverClothesColor is String
             ? serverClothesColor
             : serverClothesColor.toRadixString(16).padLeft(6, '0');
@@ -372,11 +429,29 @@ class AvatarConfigProvider extends ChangeNotifier {
 
       final serverAccessoriesColor = serverConfig['accessoriesColor'];
       if (serverAccessoriesColor != null) {
-        final localAccessoriesColorHex = _colorToHex(_accessoriesColor);
+        final localAccessoriesColorHex = _colorToHex(_accessoriesColor!);
         final serverAccessoriesColorHex = serverAccessoriesColor is String
             ? serverAccessoriesColor
             : serverAccessoriesColor.toRadixString(16).padLeft(6, '0');
         if (localAccessoriesColorHex != serverAccessoriesColorHex) return false;
+      }
+
+      final serverFacialHairColor = serverConfig['facialHairColor'];
+      if (serverFacialHairColor != null && _facialHairColor != null) {
+        final localFacialHairColorHex = _colorToHex(_facialHairColor!);
+        final serverFacialHairColorHex = serverFacialHairColor is String
+            ? serverFacialHairColor
+            : serverFacialHairColor.toRadixString(16).padLeft(6, '0');
+        if (localFacialHairColorHex != serverFacialHairColorHex) return false;
+      }
+
+      final serverHatColor = serverConfig['hatColor'];
+      if (serverHatColor != null && _hatColor != null) {
+        final localHatColorHex = _colorToHex(_hatColor!);
+        final serverHatColorHex = serverHatColor is String
+            ? serverHatColor
+            : serverHatColor.toRadixString(16).padLeft(6, '0');
+        if (localHatColorHex != serverHatColorHex) return false;
       }
 
       return true;
@@ -389,23 +464,29 @@ class AvatarConfigProvider extends ChangeNotifier {
   /// Get current local avatar config as a map
   Map<String, dynamic> getLocalConfig() {
     return {
-      'eyebrows': _eyebrows.value,
+      'eyebrows': _eyebrows?.value,
       'accessories': _accessories?.value,
-      'accessoriesColor': _colorToHex(_accessoriesColor),
-      'top': _top.value,
-      'skinColor': _colorToHex(_skinColor),
-      'mouth': _mouth.value,
+      'accessoriesColor': _accessoriesColor != null ? _colorToHex(_accessoriesColor!) : null,
+      'top': _top?.value,
+      'skinColor': _skinColor != null ? _colorToHex(_skinColor!) : null,
+      'mouth': _mouth?.value,
       'facialHair': _facialHair?.value,
-      'hairColor': _colorToHex(_hairColor),
-      'clothing': _clothing.value,
-      'clothesColor': _colorToHex(_clothesColor),
-      'eyes': _eyes.value,
+      'facialHairColor': _facialHairColor != null ? _colorToHex(_facialHairColor!) : null,
+      'hairColor': _hairColor != null ? _colorToHex(_hairColor!) : null,
+      'hatColor': _hatColor != null ? _colorToHex(_hatColor!) : null,
+      'clothing': _clothing?.value,
+      'clothingGraphic': _clothingGraphic?.value,
+      'clothesColor': _clothesColor != null ? _colorToHex(_clothesColor!) : null,
+      'eyes': _eyes?.value,
     };
   }
 
   /// Apply server config to local avatar (used when user chooses server avatar)
   void applyServerConfig(Map<String, dynamic> config) {
-    _eyebrows = AvataaarsEyebrows.values.firstWhere((e) => e.value == config['eyebrows'], orElse: () => _eyebrows);
+    _eyebrows = AvataaarsEyebrows.values.firstWhere(
+      (e) => e.value == config['eyebrows'],
+      orElse: () => _eyebrows ?? AvataaarsEyebrows.defaultNatural,
+    );
 
     final accessoriesValue = config['accessories'];
     _accessories = accessoriesValue != null
@@ -420,14 +501,20 @@ class AvatarConfigProvider extends ChangeNotifier {
       _accessoriesColor = value is String ? _hexToColor(value) : Color(value);
     }
 
-    _top = AvataaarsTop.values.firstWhere((e) => e.value == config['top'], orElse: () => _top);
+    _top = AvataaarsTop.values.firstWhere(
+      (e) => e.value == config['top'],
+      orElse: () => _top ?? AvataaarsTop.shortFlat,
+    );
 
     if (config['skinColor'] != null) {
       final value = config['skinColor'];
       _skinColor = value is String ? _hexToColor(value) : Color(value);
     }
 
-    _mouth = AvataaarsMouth.values.firstWhere((e) => e.value == config['mouth'], orElse: () => _mouth);
+    _mouth = AvataaarsMouth.values.firstWhere(
+      (e) => e.value == config['mouth'],
+      orElse: () => _mouth ?? AvataaarsMouth.twinkle,
+    );
 
     final facialHairValue = config['facialHair'];
     _facialHair = facialHairValue != null
@@ -437,19 +524,43 @@ class AvatarConfigProvider extends ChangeNotifier {
           )
         : null;
 
+    if (config['facialHairColor'] != null) {
+      final value = config['facialHairColor'];
+      _facialHairColor = value is String ? _hexToColor(value) : Color(value);
+    }
+
     if (config['hairColor'] != null) {
       final value = config['hairColor'];
       _hairColor = value is String ? _hexToColor(value) : Color(value);
     }
 
-    _clothing = AvataaarsClothing.values.firstWhere((e) => e.value == config['clothing'], orElse: () => _clothing);
+    if (config['hatColor'] != null) {
+      final value = config['hatColor'];
+      _hatColor = value is String ? _hexToColor(value) : Color(value);
+    }
+
+    _clothing = AvataaarsClothing.values.firstWhere(
+      (e) => e.value == config['clothing'],
+      orElse: () => _clothing ?? AvataaarsClothing.hoodie,
+    );
+
+    final clothingGraphicValue = config['clothingGraphic'];
+    _clothingGraphic = clothingGraphicValue != null
+        ? AvataaarsClothingGraphic.values.firstWhere(
+            (e) => e.value == clothingGraphicValue,
+            orElse: () => AvataaarsClothingGraphic.skull,
+          )
+        : null;
 
     if (config['clothesColor'] != null) {
       final value = config['clothesColor'];
       _clothesColor = value is String ? _hexToColor(value) : Color(value);
     }
 
-    _eyes = AvataaarsEyes.values.firstWhere((e) => e.value == config['eyes'], orElse: () => _eyes);
+    _eyes = AvataaarsEyes.values.firstWhere(
+      (e) => e.value == config['eyes'],
+      orElse: () => _eyes ?? AvataaarsEyes.defaultStyle,
+    );
 
     notifyListeners();
     _saveToLocalStorage();
@@ -484,7 +595,7 @@ class AvatarConfigProvider extends ChangeNotifier {
           // Update local state with server data
           _eyebrows = AvataaarsEyebrows.values.firstWhere(
             (e) => e.value == config['eyebrows'],
-            orElse: () => _eyebrows,
+            orElse: () => _eyebrows ?? AvataaarsEyebrows.defaultNatural,
           );
 
           final accessoriesValue = config['accessories'];
@@ -500,14 +611,20 @@ class AvatarConfigProvider extends ChangeNotifier {
             _accessoriesColor = value is String ? _hexToColor(value) : Color(value);
           }
 
-          _top = AvataaarsTop.values.firstWhere((e) => e.value == config['top'], orElse: () => _top);
+          _top = AvataaarsTop.values.firstWhere(
+            (e) => e.value == config['top'],
+            orElse: () => _top ?? AvataaarsTop.shortFlat,
+          );
 
           if (config['skinColor'] != null) {
             final value = config['skinColor'];
             _skinColor = value is String ? _hexToColor(value) : Color(value);
           }
 
-          _mouth = AvataaarsMouth.values.firstWhere((e) => e.value == config['mouth'], orElse: () => _mouth);
+          _mouth = AvataaarsMouth.values.firstWhere(
+            (e) => e.value == config['mouth'],
+            orElse: () => _mouth ?? AvataaarsMouth.twinkle,
+          );
 
           final facialHairValue = config['facialHair'];
           _facialHair = facialHairValue != null
@@ -517,15 +634,33 @@ class AvatarConfigProvider extends ChangeNotifier {
                 )
               : null;
 
+          if (config['facialHairColor'] != null) {
+            final value = config['facialHairColor'];
+            _facialHairColor = value is String ? _hexToColor(value) : Color(value);
+          }
+
           if (config['hairColor'] != null) {
             final value = config['hairColor'];
             _hairColor = value is String ? _hexToColor(value) : Color(value);
           }
 
+          if (config['hatColor'] != null) {
+            final value = config['hatColor'];
+            _hatColor = value is String ? _hexToColor(value) : Color(value);
+          }
+
           _clothing = AvataaarsClothing.values.firstWhere(
             (e) => e.value == config['clothing'],
-            orElse: () => _clothing,
+            orElse: () => _clothing ?? AvataaarsClothing.hoodie,
           );
+
+          final clothingGraphicValue = config['clothingGraphic'];
+          _clothingGraphic = clothingGraphicValue != null
+              ? AvataaarsClothingGraphic.values.firstWhere(
+                  (e) => e.value == clothingGraphicValue,
+                  orElse: () => AvataaarsClothingGraphic.skull,
+                )
+              : null;
 
           if (config['clothesColor'] != null) {
             final value = config['clothesColor'];
@@ -544,7 +679,10 @@ class AvatarConfigProvider extends ChangeNotifier {
             }
           }
 
-          _eyes = AvataaarsEyes.values.firstWhere((e) => e.value == config['eyes'], orElse: () => _eyes);
+          _eyes = AvataaarsEyes.values.firstWhere(
+            (e) => e.value == config['eyes'],
+            orElse: () => _eyes ?? AvataaarsEyes.defaultStyle,
+          );
 
           // Save to local storage as cache
           final prefs = await SharedPreferences.getInstance();

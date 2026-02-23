@@ -57,20 +57,6 @@ class _ScheduleCountdownWidgetState extends State<ScheduleCountdownWidget> {
     return nextEvent;
   }
 
-  String _formatDuration(Duration duration) {
-    final hours = duration.inHours;
-    final minutes = duration.inMinutes.remainder(60);
-    final seconds = duration.inSeconds.remainder(60);
-
-    if (hours > 0) {
-      return '${hours}h ${minutes}m ${seconds}s';
-    } else if (minutes > 0) {
-      return '${minutes}m ${seconds}s';
-    } else {
-      return '${seconds}s';
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -139,7 +125,6 @@ class _ScheduleCountdownWidgetState extends State<ScheduleCountdownWidget> {
   Widget _buildCurrentEventWidget(GameSchedule event, ColorScheme colorScheme, TextTheme textTheme) {
     final elapsed = event.getTimeElapsed()!;
     final remaining = event.getTimeRemaining()!;
-    final totalDuration = elapsed + remaining;
 
     return Column(
       children: [

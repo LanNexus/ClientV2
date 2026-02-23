@@ -1,6 +1,5 @@
 import 'package:desktop_updater/desktop_updater.dart';
 import 'package:desktop_updater/updater_controller.dart';
-import 'package:flutter/foundation.dart';
 
 /// Service for managing application updates using desktop_updater
 ///

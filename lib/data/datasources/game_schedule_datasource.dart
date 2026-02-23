@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'package:dio/dio.dart';
 import '../../domain/entities/game_schedule.dart';
 import '../services/auth_service.dart';

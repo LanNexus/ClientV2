@@ -24,7 +24,6 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
   final SipBackendService _sipBackend = SipBackendService.instance;
   final SipBridgesWebSocketService _bridgesService = SipBridgesWebSocketService.instance;
   final AvatarConfigProvider _avatarProvider = AvatarConfigProvider();
-  final AppSettingsService _settingsService = AppSettingsService();
   final AuthService _authService = AuthService();
   final TextEditingController _chatMessageController = TextEditingController();
   final ScrollController _chatScrollController = ScrollController();

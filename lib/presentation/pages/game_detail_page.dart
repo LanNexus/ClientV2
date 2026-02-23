@@ -164,8 +164,8 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
               }
               return g;
             }).toList();
-            // Emit updated state directly without reloading
-            gameBloc.emit(GameLoaded(updatedGames));
+            // Update the repository and reload games
+            gameBloc.add(LoadGames());
           }
 
           // Restart the update timer now that game has stopped

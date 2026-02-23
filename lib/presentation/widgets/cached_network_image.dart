@@ -111,13 +111,15 @@ class CachedNetworkImageProvider extends ImageProvider<CachedNetworkImageProvide
     if (cachedPath != null && cachedPath!.isNotEmpty) {
       final file = File(cachedPath!);
       if (file.existsSync()) {
-        return FileImage(file).loadImage(FileImage(file), decode);
+        final fileImage = FileImage(file);
+        return fileImage.loadImage(fileImage, decode);
       }
     }
 
     // Fall back to network
     if (networkUrl != null && networkUrl!.isNotEmpty) {
-      return NetworkImage(networkUrl!).loadImage(NetworkImage(networkUrl!), decode);
+      final networkImage = NetworkImage(networkUrl!);
+      return networkImage.loadImage(networkImage, decode);
     }
 
     // No image available - return error

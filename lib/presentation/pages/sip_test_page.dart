@@ -99,12 +99,6 @@ class _SipTestPageState extends State<SipTestPage> {
     });
   }
 
-  /// Manually reload configuration from server (button action)
-  Future<void> _reloadFromServer() async {
-    _hasAutoLoaded = false; // Allow reload
-    await _loadServerVoipConfig();
-  }
-
   /// Update text controllers from the model
   void _updateControllersFromModel() {
     _displayNameController.text = _sipConfig.displayName;

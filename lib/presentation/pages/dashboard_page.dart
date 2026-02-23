@@ -151,7 +151,6 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   Widget _buildAnimatedGameCard(BuildContext context, Game game, Animation<double> animation) {
-    final colorScheme = Theme.of(context).colorScheme;
     final gameBloc = context.read<GameBloc>();
     final isRunning = gameBloc.launcherService?.sessionTracker?.isTracking(game.id) ?? false;
     final isLaunching = _launchingGames.contains(game.id);

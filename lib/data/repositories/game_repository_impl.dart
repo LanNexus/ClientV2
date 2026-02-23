@@ -61,7 +61,7 @@ class GameRepositoryImpl implements GameRepository {
 
     // Try to fetch from API first
     try {
-      if (_apiDataSource != null && fetchFromApi) {
+      if (fetchFromApi) {
         print('=== Attempting to fetch games from API ===');
         final games = await _apiDataSource.fetchGames();
         print('=== Successfully fetched ${games.length} games from API ===');

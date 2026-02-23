@@ -44,7 +44,6 @@ import 'presentation/layouts/title_bar_shell.dart';
 import 'presentation/layouts/sidebar_shell.dart';
 import 'presentation/providers/server_provider.dart';
 import 'presentation/providers/download_state_provider.dart';
-import 'presentation/widgets/microphone_error_listener.dart';
 import 'domain/entities/game.dart';
 
 /// Check if there's a signal to show the window
@@ -600,9 +599,52 @@ final GoRouter router = GoRouter(
             },
           ),
         ),
+        GoRoute(
+          path: '/avatar-sync',
+          pageBuilder: (context, state) {
+            final extra = state.extra as Map<String, dynamic>?;
+            return CustomTransitionPage(
+              key: state.pageKey,
+              child: AvatarSyncPage(
+                serverConfig: extra?['serverConfig'] as Map<String, dynamic>? ?? {},
+                localConfig: extra?['localConfig'] as Map<String, dynamic>? ?? {},
+              ),
+              transitionDuration: const Duration(milliseconds: 600),
+              reverseTransitionDuration: const Duration(milliseconds: 600),
+              transitionsBuilder: (context, animation, secondaryAnimation, child) {
+                return FadeTransition(
+                  opacity: CurvedAnimation(parent: animation, curve: Curves.easeInOutCubic),
+                  child: child,
+                );
+              },
+            );
+          },
+        ),
         ShellRoute(
-          builder: (context, state, child) {
-            return SidebarShell(state: state, child: child);
+          pageBuilder: (context, state, child) {
+            // Check if we want slow transition via query parameter
+            final slowTransition = state.uri.queryParameters['transition'] == 'slow';
+
+            if (slowTransition) {
+              // Use slow transition when coming from avatar-sync
+              return CustomTransitionPage(
+                key: state.pageKey,
+                child: SidebarShell(state: state, child: child),
+                transitionDuration: const Duration(milliseconds: 600),
+                reverseTransitionDuration: const Duration(milliseconds: 600),
+                transitionsBuilder: (context, animation, secondaryAnimation, child) {
+                  return FadeTransition(
+                    opacity: CurvedAnimation(parent: animation, curve: Curves.easeInOutCubic),
+                    child: child,
+                  );
+                },
+              );
+            } else {
+              // Default: no transition for shell (only child pages transition)
+              return NoTransitionPage(
+                child: SidebarShell(state: state, child: child),
+              );
+            }
           },
           routes: [
             GoRoute(path: '/', builder: (context, state) => const ServerDiscoveryPage()),
@@ -614,19 +656,6 @@ final GoRouter router = GoRouter(
               builder: (context, state) {
                 final section = state.pathParameters['section'] ?? 'general';
                 return SettingsPage(section: section);
-              },
-            ),
-            GoRoute(
-              path: '/avatar-sync',
-              builder: (context, state) {
-                final extra = state.extra as Map<String, dynamic>?;
-                if (extra != null && extra['serverConfig'] != null && extra['localConfig'] != null) {
-                  return AvatarSyncPage(
-                    serverConfig: extra['serverConfig'] as Map<String, dynamic>,
-                    localConfig: extra['localConfig'] as Map<String, dynamic>,
-                  );
-                }
-                return const Scaffold(body: Center(child: Text('Invalid avatar sync data')));
               },
             ),
             GoRoute(path: '/sip-call', builder: (context, state) => const SipCallPage()),

@@ -42,7 +42,6 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
   late final StreamSubscription<List<DiscoveredServer>> _subscription;
   late final AnimationController _pulseController;
   LocalStorageDataSource? _localStorage;
-  bool _hasCheckedForCachedGames = false;
   bool _isLocalStorageInitialized = false;
   bool _showOfflineOption = false;
   Timer? _offlineTimer;
@@ -141,14 +140,6 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
       return _VersionStatus.tooNew;
     }
     return null;
-  }
-
-  Future<void> _checkForOfflineGames() async {
-    // Check if we have cached games (for UI display purposes)
-    if (_localStorage == null) return;
-
-    final cachedGames = await _localStorage!.getCachedGames();
-    return; // Just return, don't auto-navigate
   }
 
   Future<void> _goToOfflineMode() async {
@@ -856,112 +847,6 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
         child: Text(
           label,
           style: textTheme.labelSmall?.copyWith(color: foregroundColor, fontWeight: FontWeight.bold, fontSize: 10),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildExpressiveChip(BuildContext context, String label, bool isSelected) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: isSelected ? colorScheme.primary.withValues(alpha: 0.2) : colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Text(
-        label,
-        style: textTheme.labelMedium?.copyWith(
-          color: isSelected ? colorScheme.primary : colorScheme.onSurfaceVariant,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSecurityNotice(BuildContext context, ColorScheme colorScheme, TextTheme textTheme) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: colorScheme.errorContainer,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: colorScheme.tertiary),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(color: colorScheme.onErrorContainer, borderRadius: BorderRadius.circular(14)),
-              child: Icon(Icons.shield_rounded, color: colorScheme.errorContainer, size: 28),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Security Notice',
-                    style: textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: colorScheme.onErrorContainer,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Only connect to servers you trust. Updates and data will be pulled from the selected server.',
-                    style: textTheme.bodyMedium?.copyWith(color: colorScheme.onErrorContainer, height: 1.4),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildBottomBar(BuildContext context, ColorScheme colorScheme, TextTheme textTheme) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colorScheme.surface,
-        border: Border(top: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5))),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Row(
-          children: [
-            Expanded(
-              child: FilledButton.tonal(
-                onPressed: () => Navigator.pushNamed(context, '/dashboard'),
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                ),
-                child: Text('Dashboard', style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: FilledButton(
-                onPressed: () => Navigator.pushNamed(context, '/settings'),
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 20),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                ),
-                child: Text(
-                  'Settings',
-                  style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600, color: colorScheme.onPrimary),
-                ),
-              ),
-            ),
-          ],
         ),
       ),
     );

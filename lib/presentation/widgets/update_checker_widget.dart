@@ -1,7 +1,6 @@
 import 'package:desktop_updater/updater_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:desktop_updater/desktop_updater.dart';
-import '../../data/services/app_update_service.dart';
 
 /// Widget that displays update status and allows checking for updates
 ///

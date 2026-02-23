@@ -1,12 +1,8 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:sip_ua/sip_ua.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../../domain/entities/game.dart';
 import '../providers/server_provider.dart';
 import '../providers/avatar_config_provider.dart';
 import '../bloc/game/game_bloc.dart';

@@ -7,12 +7,10 @@ import '../../presentation/providers/avatar_config_provider.dart';
 /// Coordinates avatar synchronization when user data becomes available
 class AvatarSyncCoordinatorService {
   final AuthService _authService;
-  final GoRouter _router;
   StreamSubscription<dynamic>? _userSubscription;
 
   AvatarSyncCoordinatorService({required AuthService authService, required GoRouter router})
-    : _authService = authService,
-      _router = router;
+    : _authService = authService;
 
   /// Start listening to user changes and check avatar sync when user data arrives
   void startListening() {
