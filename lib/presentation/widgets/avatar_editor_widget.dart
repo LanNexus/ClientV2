@@ -436,44 +436,46 @@ class _AvatarEditorWidgetState extends State<AvatarEditorWidget> {
             },
           ),
         ),
-        const Divider(height: 1),
-        Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Text(
-            'Clothing Graphic',
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+        if (widget.avatarProvider.clothing == AvataaarsClothing.graphicShirt) ...[
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: Text(
+              'Clothing Graphic',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+            ),
           ),
-        ),
-        Expanded(
-          child: ListView.builder(
-            itemCount: AvataaarsClothingGraphic.values.length + 1,
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                final isSelected = widget.avatarProvider.clothingGraphic == null;
+          Expanded(
+            child: ListView.builder(
+              itemCount: AvataaarsClothingGraphic.values.length + 1,
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  final isSelected = widget.avatarProvider.clothingGraphic == null;
+                  return ListTile(
+                    leading: Icon(
+                      Icons.check,
+                      color: isSelected ? Theme.of(context).colorScheme.primary : Colors.transparent,
+                    ),
+                    title: const Text('Generated'),
+                    selected: isSelected,
+                    onTap: () => widget.avatarProvider.setClothingGraphic(null),
+                  );
+                }
+                final option = AvataaarsClothingGraphic.values[index - 1];
+                final isSelected = widget.avatarProvider.clothingGraphic == option;
                 return ListTile(
                   leading: Icon(
                     Icons.check,
                     color: isSelected ? Theme.of(context).colorScheme.primary : Colors.transparent,
                   ),
-                  title: const Text('Generated'),
+                  title: Text(_formatSectionName(option.value)),
                   selected: isSelected,
-                  onTap: () => widget.avatarProvider.setClothingGraphic(null),
+                  onTap: () => widget.avatarProvider.setClothingGraphic(option),
                 );
-              }
-              final option = AvataaarsClothingGraphic.values[index - 1];
-              final isSelected = widget.avatarProvider.clothingGraphic == option;
-              return ListTile(
-                leading: Icon(
-                  Icons.check,
-                  color: isSelected ? Theme.of(context).colorScheme.primary : Colors.transparent,
-                ),
-                title: Text(_formatSectionName(option.value)),
-                selected: isSelected,
-                onTap: () => widget.avatarProvider.setClothingGraphic(option),
-              );
-            },
+              },
+            ),
           ),
-        ),
+        ],
         const Divider(height: 1),
         Padding(
           padding: const EdgeInsets.all(16.0),

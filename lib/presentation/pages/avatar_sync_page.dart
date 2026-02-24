@@ -165,29 +165,59 @@ class _AvatarOptionState extends State<_AvatarOption> {
       seed: widget.config['seed'] ?? '',
       size: 140,
       radius: 0,
-      eyebrows: AvataaarsEyebrows.values.firstWhere((e) => e.value == widget.config['eyebrows']),
+      eyebrows: widget.config['eyebrows'] != null
+          ? AvataaarsEyebrows.values.firstWhere(
+              (e) => e.value == widget.config['eyebrows'],
+              orElse: () => AvataaarsEyebrows.defaultNatural,
+            )
+          : null,
       accessories: widget.config['accessories'] != null
-          ? AvataaarsAccessories.values.firstWhere((e) => e.value == widget.config['accessories'])
+          ? AvataaarsAccessories.values.firstWhere(
+              (e) => e.value == widget.config['accessories'],
+              orElse: () => AvataaarsAccessories.prescription02,
+            )
           : null,
       accessoriesColor: widget.config['accessoriesColor'] != null
           ? _hexToColor(widget.config['accessoriesColor'])
-          : const Color(0xFF4A312C),
-      top: AvataaarsTop.values.firstWhere((e) => e.value == widget.config['top']),
-      skinColor: widget.config['skinColor'] != null ? _hexToColor(widget.config['skinColor']) : const Color(0xFFFFDBB5),
-      mouth: AvataaarsMouth.values.firstWhere((e) => e.value == widget.config['mouth']),
+          : null,
+      top: widget.config['top'] != null
+          ? AvataaarsTop.values.firstWhere((e) => e.value == widget.config['top'], orElse: () => AvataaarsTop.shortFlat)
+          : null,
+      skinColor: widget.config['skinColor'] != null ? _hexToColor(widget.config['skinColor']) : null,
+      mouth: widget.config['mouth'] != null
+          ? AvataaarsMouth.values.firstWhere(
+              (e) => e.value == widget.config['mouth'],
+              orElse: () => AvataaarsMouth.twinkle,
+            )
+          : null,
       facialHair: widget.config['facialHair'] != null
-          ? AvataarasFacialHair.values.firstWhere((e) => e.value == widget.config['facialHair'])
+          ? AvataarasFacialHair.values.firstWhere(
+              (e) => e.value == widget.config['facialHair'],
+              orElse: () => AvataarasFacialHair.beardLight,
+            )
           : null,
-      hairColor: widget.config['hairColor'] != null ? _hexToColor(widget.config['hairColor']) : const Color(0xFF4A312C),
-      clothing: AvataaarsClothing.values.firstWhere((e) => e.value == widget.config['clothing']),
+      facialHairColor: widget.config['facialHairColor'] != null ? _hexToColor(widget.config['facialHairColor']) : null,
+      hairColor: widget.config['hairColor'] != null ? _hexToColor(widget.config['hairColor']) : null,
+      clothing: widget.config['clothing'] != null
+          ? AvataaarsClothing.values.firstWhere(
+              (e) => e.value == widget.config['clothing'],
+              orElse: () => AvataaarsClothing.hoodie,
+            )
+          : null,
       clothingGraphic: widget.config['clothingGraphic'] != null
-          ? AvataaarsClothingGraphic.values.firstWhere((e) => e.value == widget.config['clothingGraphic'])
+          ? AvataaarsClothingGraphic.values.firstWhere(
+              (e) => e.value == widget.config['clothingGraphic'],
+              orElse: () => AvataaarsClothingGraphic.skull,
+            )
           : null,
-      clothesColor: widget.config['clothesColor'] != null
-          ? _hexToColor(widget.config['clothesColor'])
-          : const Color(0xFF3C4F5C),
+      clothesColor: widget.config['clothesColor'] != null ? _hexToColor(widget.config['clothesColor']) : null,
       backgroundColor: widget.colorScheme.primary,
-      eyes: AvataaarsEyes.values.firstWhere((e) => e.value == widget.config['eyes']),
+      eyes: widget.config['eyes'] != null
+          ? AvataaarsEyes.values.firstWhere(
+              (e) => e.value == widget.config['eyes'],
+              orElse: () => AvataaarsEyes.defaultStyle,
+            )
+          : null,
     );
   }
 

@@ -11,7 +11,7 @@ import '../providers/server_provider.dart';
 class AvatarConfigProvider extends ChangeNotifier {
   static final AvatarConfigProvider _instance = AvatarConfigProvider._internal();
   factory AvatarConfigProvider() => _instance;
-  late final SharedPreferences? prefs;
+  SharedPreferences? prefs;
 
   final AuthService _authService = AuthService();
 
@@ -67,7 +67,7 @@ class AvatarConfigProvider extends ChangeNotifier {
 
   // Create Avataaars object from current configuration
   Avataaars generateAvatarWithFeatures({int? size, int? radius, Color? backgroundColor, String? seed}) {
-    final String? username = prefs!.getString('user_name');
+    final String? username = prefs?.getString('user_name');
     return Avataaars(
       seed: seed ?? username ?? '',
       size: size ?? 200,
@@ -91,7 +91,7 @@ class AvatarConfigProvider extends ChangeNotifier {
   }
 
   Avataaars generateAvatar({int? size, int? radius, Color? backgroundColor, String? seed}) {
-    final String? username = prefs!.getString('user_name');
+    final String? username = prefs?.getString('user_name');
     return Avataaars(
       seed: seed ?? username ?? '',
       size: size ?? 200,
@@ -463,7 +463,9 @@ class AvatarConfigProvider extends ChangeNotifier {
 
   /// Get current local avatar config as a map
   Map<String, dynamic> getLocalConfig() {
+    final String? username = prefs?.getString('user_name');
     return {
+      'seed': username ?? '',
       'eyebrows': _eyebrows?.value,
       'accessories': _accessories?.value,
       'accessoriesColor': _accessoriesColor != null ? _colorToHex(_accessoriesColor!) : null,
@@ -734,6 +736,12 @@ class AvatarConfigProvider extends ChangeNotifier {
       if (response.statusCode == 200) {
         final Map<String, dynamic> userData = jsonDecode(response.body);
         final Map<String, dynamic>? serverConfig = userData['avatar_config'];
+
+        // Add username as seed to server config if not present
+        final String? username = prefs?.getString('user_name');
+        if (serverConfig != null && username != null) {
+          serverConfig['seed'] = username;
+        }
 
         // Check if server avatar is null
         if (_isServerAvatarNull(serverConfig)) {

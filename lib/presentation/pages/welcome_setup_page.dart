@@ -108,7 +108,7 @@ class _WelcomeSetupPageState extends State<WelcomeSetupPage> with SingleTickerPr
 
       if (mounted) {
         // Navigate to the home page
-        context.go('/');
+        context.go('/?transition=slow');
       }
     } catch (e) {
       if (mounted) {
@@ -304,8 +304,8 @@ class _WelcomeSetupPageState extends State<WelcomeSetupPage> with SingleTickerPr
                     filled: true,
                     fillColor: colorScheme.surfaceContainerHighest,
                   ),
-                  textAlign: TextAlign.center,
-                  style: textTheme.headlineSmall,
+                  textAlign: TextAlign.left,
+
                   autofocus: true,
                   textInputAction: TextInputAction.next,
                   onSubmitted: (_) => _nextPage(),
