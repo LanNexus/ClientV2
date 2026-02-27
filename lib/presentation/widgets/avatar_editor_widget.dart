@@ -77,7 +77,7 @@ class _AvatarEditorWidgetState extends State<AvatarEditorWidget> {
                     widget.avatarProvider.generateAvatarWithFeatures(
                       seed: widget.seed,
                       size: 300,
-                      backgroundColor: colorScheme.primary,
+                      backgroundColor: colorScheme.primaryContainer,
                     ),
                     radius: 150,
                   ),

@@ -366,6 +366,9 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
     // Step 5: Handle avatar sync decision
     if (syncResult == null) {
       print('Avatar sync check failed, proceeding to dashboard');
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Avatar sync check failed. Continuing with local avatar.')));
       context.go('/dashboard');
       return;
     }
@@ -383,16 +386,24 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
           print('Avatar pushed successfully');
         } else {
           print('Failed to push avatar');
+          if (mounted) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(const SnackBar(content: Text('Failed to sync avatar to server. Using local avatar.')));
+          }
         }
         context.go('/dashboard');
         break;
 
       case AvatarSyncStatus.conflict:
         print('Step 5: Avatar conflict detected, showing sync screen');
-        // Navigate to avatar sync page with server and local configs
+        // Navigate to avatar sync page with config (if present) or URL-only payload
         context.go(
           '/avatar-sync',
-          extra: {'serverConfig': syncResult.serverConfig, 'localConfig': syncResult.localConfig},
+          extra: {
+            'localAvatarUrl': syncResult.localAvatarUrl ?? avatarProvider.getLocalAvatarUrl(),
+            'serverAvatarUrl': syncResult.serverAvatarUrl,
+          },
         );
         break;
     }

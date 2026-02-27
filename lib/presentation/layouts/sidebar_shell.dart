@@ -99,6 +99,22 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
     super.build(context); // Required for AutomaticKeepAliveClientMixin
 
     final colorScheme = Theme.of(context).colorScheme;
+    final selectedTileColor = colorScheme.primaryContainer.withValues(alpha: 0.6);
+    final selectedTileShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
+
+    Widget withTopHighlight({required bool isSelected, required Widget child}) {
+      return Padding(
+        padding: const EdgeInsets.only(left: 4.0, right: 4.0, top: 4.0, bottom: 4.0),
+        child: Container(
+          decoration: BoxDecoration(
+            color: isSelected ? selectedTileColor : null,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: child,
+        ),
+      );
+    }
+
     final isOnDiscovery = widget.location == '/';
     final isOnDashboard = widget.location == '/dashboard';
     final isOnSchedules = widget.location == '/schedules';
@@ -122,7 +138,8 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
             padding: EdgeInsets.zero,
             children: [
               DrawerHeader(
-                decoration: BoxDecoration(color: colorScheme.primaryContainer),
+                margin: EdgeInsets.zero,
+                decoration: BoxDecoration(color: colorScheme.primary),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -154,7 +171,9 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
                                     child: Hero(
                                       tag: 'avatar-hero',
                                       child: DiceBearAvatarService.toCircularAvatar(
-                                        avatarProvider.generateAvatarWithFeatures(backgroundColor: colorScheme.primary),
+                                        avatarProvider.generateAvatarWithFeatures(
+                                          backgroundColor: colorScheme.primaryContainer,
+                                        ),
                                         radius: 35,
                                       ),
                                     ),
@@ -189,50 +208,62 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
 
               _AnimatedSidebarItem(
                 show: hasSelectedServer,
-                child: ListTile(
-                  leading: const Icon(Icons.dashboard),
-                  title: const Text('Game Library'),
-                  selected: isOnDashboard,
-                  onTap: () {
-                    if (!widget.isPermanent) {
-                      Navigator.pop(context);
-                    }
-                    if (!isOnDashboard) {
-                      context.go('/dashboard');
-                    }
-                  },
+                child: withTopHighlight(
+                  isSelected: isOnDashboard,
+                  child: ListTile(
+                    leading: const Icon(Icons.dashboard),
+                    title: const Text('Game Library'),
+                    selected: isOnDashboard,
+                    shape: selectedTileShape,
+                    onTap: () {
+                      if (!widget.isPermanent) {
+                        Navigator.pop(context);
+                      }
+                      if (!isOnDashboard) {
+                        context.go('/dashboard');
+                      }
+                    },
+                  ),
                 ),
               ),
               _AnimatedSidebarItem(
                 show: canShowVoiceRooms,
-                child: ListTile(
-                  leading: const Icon(Icons.call),
-                  title: const Text('Voice Rooms'),
-                  selected: isOnSipRooms,
-                  onTap: () {
-                    if (!widget.isPermanent) {
-                      Navigator.pop(context);
-                    }
-                    if (!isOnSipRooms) {
-                      context.go('/sip-rooms');
-                    }
-                  },
+                child: withTopHighlight(
+                  isSelected: isOnSipRooms,
+                  child: ListTile(
+                    leading: const Icon(Icons.call),
+                    title: const Text('Voice Rooms'),
+                    selected: isOnSipRooms,
+                    shape: selectedTileShape,
+                    onTap: () {
+                      if (!widget.isPermanent) {
+                        Navigator.pop(context);
+                      }
+                      if (!isOnSipRooms) {
+                        context.go('/sip-rooms');
+                      }
+                    },
+                  ),
                 ),
               ),
               _AnimatedSidebarItem(
                 show: hasSelectedServer,
-                child: ListTile(
-                  leading: const Icon(Icons.calendar_month),
-                  title: const Text('Game Schedules'),
-                  selected: isOnSchedules,
-                  onTap: () {
-                    if (!widget.isPermanent) {
-                      Navigator.pop(context);
-                    }
-                    if (!isOnSchedules) {
-                      context.go('/schedules');
-                    }
-                  },
+                child: withTopHighlight(
+                  isSelected: isOnSchedules,
+                  child: ListTile(
+                    leading: const Icon(Icons.calendar_month),
+                    title: const Text('Game Schedules'),
+                    selected: isOnSchedules,
+                    shape: selectedTileShape,
+                    onTap: () {
+                      if (!widget.isPermanent) {
+                        Navigator.pop(context);
+                      }
+                      if (!isOnSchedules) {
+                        context.go('/schedules');
+                      }
+                    },
+                  ),
                 ),
               ),
               ExpansionTile(
@@ -240,54 +271,70 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
                 title: const Text('Settings'),
                 initiallyExpanded: isOnSettings,
                 children: [
-                  ListTile(
-                    leading: const Icon(Icons.tune_rounded),
-                    title: const Text('General'),
-                    selected: isOnSettingsGeneral,
-                    contentPadding: const EdgeInsets.only(left: 52, right: 16),
-                    onTap: () {
-                      if (!widget.isPermanent) {
-                        Navigator.pop(context);
-                      }
-                      context.go('/settings/general');
-                    },
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.folder),
-                    title: const Text('Install Directories'),
-                    selected: isOnSettingsDirectories,
-                    contentPadding: const EdgeInsets.only(left: 52, right: 16),
-                    onTap: () {
-                      if (!widget.isPermanent) {
-                        Navigator.pop(context);
-                      }
-                      context.go('/settings/directories');
-                    },
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.info),
-                    title: const Text('About'),
-                    selected: isOnSettingsAbout,
-                    contentPadding: const EdgeInsets.only(left: 52, right: 16),
-                    onTap: () {
-                      if (!widget.isPermanent) {
-                        Navigator.pop(context);
-                      }
-                      context.go('/settings/about');
-                    },
-                  ),
-                  if (_devToolsState.isUnlocked || kDebugMode)
-                    ListTile(
-                      leading: const Icon(Icons.developer_board),
-                      title: const Text('Developer'),
-                      selected: isOnSettingsDeveloper,
+                  withTopHighlight(
+                    isSelected: isOnSettingsGeneral,
+                    child: ListTile(
+                      leading: const Icon(Icons.tune_rounded),
+                      title: const Text('General'),
+                      selected: isOnSettingsGeneral,
+                      shape: selectedTileShape,
                       contentPadding: const EdgeInsets.only(left: 52, right: 16),
                       onTap: () {
                         if (!widget.isPermanent) {
                           Navigator.pop(context);
                         }
-                        context.go('/settings/developer');
+                        context.go('/settings/general');
                       },
+                    ),
+                  ),
+                  withTopHighlight(
+                    isSelected: isOnSettingsDirectories,
+                    child: ListTile(
+                      leading: const Icon(Icons.folder),
+                      title: const Text('Install Directories'),
+                      selected: isOnSettingsDirectories,
+                      shape: selectedTileShape,
+                      contentPadding: const EdgeInsets.only(left: 52, right: 16),
+                      onTap: () {
+                        if (!widget.isPermanent) {
+                          Navigator.pop(context);
+                        }
+                        context.go('/settings/directories');
+                      },
+                    ),
+                  ),
+                  withTopHighlight(
+                    isSelected: isOnSettingsAbout,
+                    child: ListTile(
+                      leading: const Icon(Icons.info),
+                      title: const Text('About'),
+                      selected: isOnSettingsAbout,
+                      shape: selectedTileShape,
+                      contentPadding: const EdgeInsets.only(left: 52, right: 16),
+                      onTap: () {
+                        if (!widget.isPermanent) {
+                          Navigator.pop(context);
+                        }
+                        context.go('/settings/about');
+                      },
+                    ),
+                  ),
+                  if (_devToolsState.isUnlocked || kDebugMode)
+                    withTopHighlight(
+                      isSelected: isOnSettingsDeveloper,
+                      child: ListTile(
+                        leading: const Icon(Icons.developer_board),
+                        title: const Text('Developer'),
+                        selected: isOnSettingsDeveloper,
+                        shape: selectedTileShape,
+                        contentPadding: const EdgeInsets.only(left: 52, right: 16),
+                        onTap: () {
+                          if (!widget.isPermanent) {
+                            Navigator.pop(context);
+                          }
+                          context.go('/settings/developer');
+                        },
+                      ),
                     ),
                 ],
               ),
@@ -295,54 +342,58 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
           ),
         ),
         const Divider(height: 1),
-        ListTile(
-          leading: const Icon(Icons.router),
-          title: const Text('Server Discovery'),
-          selected: isOnDiscovery,
-          onTap: () async {
-            if (!widget.isPermanent) {
-              Navigator.pop(context);
-            }
-            if (!isOnDiscovery) {
-              // Access gameBloc from context
-              final gameBloc = context.read<GameBloc>();
-
-              if (gameBloc.repository is GameRepositoryImpl) {
-                final repository = gameBloc.repository as GameRepositoryImpl;
-                repository.apiDataSource?.dispose();
+        withTopHighlight(
+          isSelected: isOnDiscovery,
+          child: ListTile(
+            leading: const Icon(Icons.router),
+            title: const Text('Server Discovery'),
+            selected: isOnDiscovery,
+            shape: selectedTileShape,
+            onTap: () async {
+              if (!widget.isPermanent) {
+                Navigator.pop(context);
               }
+              if (!isOnDiscovery) {
+                // Access gameBloc from context
+                final gameBloc = context.read<GameBloc>();
 
-              if (gameBloc.launcherService?.sessionTracker != null) {
-                await gameBloc.launcherService!.sessionTracker!.dispose();
+                if (gameBloc.repository is GameRepositoryImpl) {
+                  final repository = gameBloc.repository as GameRepositoryImpl;
+                  repository.apiDataSource?.dispose();
+                }
+
+                if (gameBloc.launcherService?.sessionTracker != null) {
+                  await gameBloc.launcherService!.sessionTracker!.dispose();
+                }
+
+                try {
+                  final authService = AuthService();
+                  await authService.dispose(_sipBackend);
+
+                  final bridgesService = SipBridgesWebSocketService.instance;
+                  await bridgesService.disconnect();
+                } catch (e) {
+                  debugPrint('Error during SIP/user cleanup: $e');
+                }
+
+                if (gameBloc.repository is GameRepositoryImpl) {
+                  (gameBloc.repository as GameRepositoryImpl).dispose();
+                }
+
+                final dataSource = GameDataSource();
+                final storageService = GameStorageService();
+                final imageCacheService = ImageCacheService();
+                imageCacheService.initialize();
+
+                final offlineRepository = GameRepositoryImpl(dataSource, storageService, imageCacheService);
+                gameBloc.updateRepository(offlineRepository);
+
+                SelectedServer.server = null;
+                gameBloc.add(const ClearGames());
+                context.go('/');
               }
-
-              try {
-                final authService = AuthService();
-                await authService.dispose(_sipBackend);
-
-                final bridgesService = SipBridgesWebSocketService.instance;
-                await bridgesService.disconnect();
-              } catch (e) {
-                debugPrint('Error during SIP/user cleanup: $e');
-              }
-
-              if (gameBloc.repository is GameRepositoryImpl) {
-                (gameBloc.repository as GameRepositoryImpl).dispose();
-              }
-
-              final dataSource = GameDataSource();
-              final storageService = GameStorageService();
-              final imageCacheService = ImageCacheService();
-              imageCacheService.initialize();
-
-              final offlineRepository = GameRepositoryImpl(dataSource, storageService, imageCacheService);
-              gameBloc.updateRepository(offlineRepository);
-
-              SelectedServer.server = null;
-              gameBloc.add(const ClearGames());
-              context.go('/');
-            }
-          },
+            },
+          ),
         ),
       ],
     );

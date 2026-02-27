@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
+import 'dart:typed_data';
 import '../providers/avatar_config_provider.dart';
+import '../../data/services/auth_service.dart';
 import '../../data/services/dicebear_avatar_service.dart';
 
 enum _HeroAvatarPosition { local, server }
 
 /// Page to resolve avatar sync conflicts between local and server
 class AvatarSyncPage extends StatefulWidget {
-  final Map<String, dynamic> serverConfig;
-  final Map<String, dynamic> localConfig;
+  final String? localAvatarUrl;
+  final String? serverAvatarUrl;
 
-  const AvatarSyncPage({super.key, required this.serverConfig, required this.localConfig});
+  const AvatarSyncPage({super.key, this.localAvatarUrl, this.serverAvatarUrl});
 
   @override
   State<AvatarSyncPage> createState() => _AvatarSyncPageState();
@@ -18,12 +21,29 @@ class AvatarSyncPage extends StatefulWidget {
 
 class _AvatarSyncPageState extends State<AvatarSyncPage> {
   _HeroAvatarPosition _heroPosition = _HeroAvatarPosition.local;
+  String? _authToken;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAuthToken();
+  }
+
+  Future<void> _loadAuthToken() async {
+    final token = await AuthService().getToken();
+    if (!mounted) return;
+    setState(() {
+      _authToken = token;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final avatarProvider = AvatarConfigProvider();
+    final localAvatarUrl = widget.localAvatarUrl ?? avatarProvider.getLocalAvatarUrl();
+    final localAvatar = avatarProvider.generateAvatarWithFeatures(backgroundColor: colorScheme.primaryContainer);
 
     return Scaffold(
       backgroundColor: colorScheme.surface,
@@ -61,7 +81,9 @@ class _AvatarSyncPageState extends State<AvatarSyncPage> {
                         child: _AvatarOption(
                           title: 'Local Avatar',
                           subtitle: 'From this device',
-                          config: widget.localConfig,
+                          avatarUrl: localAvatarUrl,
+                          avatar: localAvatar,
+                          authToken: _authToken,
                           colorScheme: colorScheme,
                           textTheme: textTheme,
                           hasHero: _heroPosition == _HeroAvatarPosition.local,
@@ -85,7 +107,8 @@ class _AvatarSyncPageState extends State<AvatarSyncPage> {
                         child: _AvatarOption(
                           title: 'Server Avatar',
                           subtitle: 'From the server',
-                          config: widget.serverConfig,
+                          avatarUrl: widget.serverAvatarUrl,
+                          authToken: _authToken,
                           colorScheme: colorScheme,
                           textTheme: textTheme,
                           hasHero: _heroPosition == _HeroAvatarPosition.server,
@@ -99,8 +122,11 @@ class _AvatarSyncPageState extends State<AvatarSyncPage> {
                             await Future.delayed(const Duration(milliseconds: 50));
 
                             if (context.mounted) {
-                              // Apply server config locally
-                              avatarProvider.applyServerConfig(widget.serverConfig);
+                              // Apply server config locally (if full config is available)
+                              if (widget.serverAvatarUrl != null && widget.serverAvatarUrl!.isNotEmpty) {
+                                await avatarProvider.applyServerConfig(widget.serverAvatarUrl!);
+                                await avatarProvider.pushAvatarToServer();
+                              }
                               context.go('/dashboard?transition=slow');
                             }
                           },
@@ -131,7 +157,9 @@ class _AvatarSyncPageState extends State<AvatarSyncPage> {
 class _AvatarOption extends StatefulWidget {
   final String title;
   final String subtitle;
-  final Map<String, dynamic> config;
+  final Avataaars? avatar;
+  final String? avatarUrl;
+  final String? authToken;
   final ColorScheme colorScheme;
   final TextTheme textTheme;
   final VoidCallback onSelect;
@@ -140,7 +168,9 @@ class _AvatarOption extends StatefulWidget {
   const _AvatarOption({
     required this.title,
     required this.subtitle,
-    required this.config,
+    this.avatar,
+    this.avatarUrl,
+    this.authToken,
     required this.colorScheme,
     required this.textTheme,
     required this.onSelect,
@@ -153,76 +183,95 @@ class _AvatarOption extends StatefulWidget {
 
 class _AvatarOptionState extends State<_AvatarOption> {
   bool _isHovered = false;
+  Future<Uint8List?>? _avatarBytesFuture;
 
-  Color _hexToColor(String hex) {
-    // Remove # if present
-    final cleanHex = hex.replaceAll('#', '');
-    return Color(int.parse(cleanHex, radix: 16) + 0xFF000000);
+  @override
+  void initState() {
+    super.initState();
+    _avatarBytesFuture = _loadAvatarBytes();
   }
 
-  Avataaars _buildAvatarFromConfig() {
-    return Avataaars(
-      seed: widget.config['seed'] ?? '',
-      size: 140,
-      radius: 0,
-      eyebrows: widget.config['eyebrows'] != null
-          ? AvataaarsEyebrows.values.firstWhere(
-              (e) => e.value == widget.config['eyebrows'],
-              orElse: () => AvataaarsEyebrows.defaultNatural,
-            )
-          : null,
-      accessories: widget.config['accessories'] != null
-          ? AvataaarsAccessories.values.firstWhere(
-              (e) => e.value == widget.config['accessories'],
-              orElse: () => AvataaarsAccessories.prescription02,
-            )
-          : null,
-      accessoriesColor: widget.config['accessoriesColor'] != null
-          ? _hexToColor(widget.config['accessoriesColor'])
-          : null,
-      top: widget.config['top'] != null
-          ? AvataaarsTop.values.firstWhere((e) => e.value == widget.config['top'], orElse: () => AvataaarsTop.shortFlat)
-          : null,
-      skinColor: widget.config['skinColor'] != null ? _hexToColor(widget.config['skinColor']) : null,
-      mouth: widget.config['mouth'] != null
-          ? AvataaarsMouth.values.firstWhere(
-              (e) => e.value == widget.config['mouth'],
-              orElse: () => AvataaarsMouth.twinkle,
-            )
-          : null,
-      facialHair: widget.config['facialHair'] != null
-          ? AvataarasFacialHair.values.firstWhere(
-              (e) => e.value == widget.config['facialHair'],
-              orElse: () => AvataarasFacialHair.beardLight,
-            )
-          : null,
-      facialHairColor: widget.config['facialHairColor'] != null ? _hexToColor(widget.config['facialHairColor']) : null,
-      hairColor: widget.config['hairColor'] != null ? _hexToColor(widget.config['hairColor']) : null,
-      clothing: widget.config['clothing'] != null
-          ? AvataaarsClothing.values.firstWhere(
-              (e) => e.value == widget.config['clothing'],
-              orElse: () => AvataaarsClothing.hoodie,
-            )
-          : null,
-      clothingGraphic: widget.config['clothingGraphic'] != null
-          ? AvataaarsClothingGraphic.values.firstWhere(
-              (e) => e.value == widget.config['clothingGraphic'],
-              orElse: () => AvataaarsClothingGraphic.skull,
-            )
-          : null,
-      clothesColor: widget.config['clothesColor'] != null ? _hexToColor(widget.config['clothesColor']) : null,
-      backgroundColor: widget.colorScheme.primary,
-      eyes: widget.config['eyes'] != null
-          ? AvataaarsEyes.values.firstWhere(
-              (e) => e.value == widget.config['eyes'],
-              orElse: () => AvataaarsEyes.defaultStyle,
-            )
-          : null,
-    );
+  @override
+  void didUpdateWidget(covariant _AvatarOption oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.avatarUrl != widget.avatarUrl ||
+        oldWidget.authToken != widget.authToken ||
+        oldWidget.avatar != widget.avatar) {
+      _avatarBytesFuture = _loadAvatarBytes();
+    }
+  }
+
+  Future<Uint8List?> _loadAvatarBytes() async {
+    final url = widget.avatarUrl;
+    if (url == null || url.trim().isEmpty) return null;
+
+    final uri = Uri.tryParse(url);
+    if (uri == null) {
+      debugPrint('Avatar URL parse failed: $url');
+      return null;
+    }
+
+    try {
+      if (widget.authToken != null && widget.authToken!.isNotEmpty) {
+        final withAuth = await http.get(uri, headers: {'Authorization': 'Bearer ${widget.authToken!}'});
+        if (withAuth.statusCode >= 200 && withAuth.statusCode < 300) {
+          return withAuth.bodyBytes;
+        }
+        debugPrint('Avatar fetch with auth failed: ${withAuth.statusCode} $url');
+      }
+
+      final withoutAuth = await http.get(uri);
+      if (withoutAuth.statusCode >= 200 && withoutAuth.statusCode < 300) {
+        return withoutAuth.bodyBytes;
+      }
+      debugPrint('Avatar fetch without auth failed: ${withoutAuth.statusCode} $url');
+    } catch (_) {}
+
+    return null;
   }
 
   @override
   Widget build(BuildContext context) {
+    final hasAvatarObject = widget.avatar != null;
+    final hasUrlAvatar = widget.avatarUrl != null && widget.avatarUrl!.trim().isNotEmpty;
+    final placeholderAvatar = CircleAvatar(
+      radius: 70,
+      backgroundColor: widget.colorScheme.surfaceContainerHighest,
+      child: Icon(Icons.person, size: 56, color: widget.colorScheme.onSurfaceVariant),
+    );
+    final avatarWidget = hasUrlAvatar
+        ? FutureBuilder<Uint8List?>(
+            future: _avatarBytesFuture,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return SizedBox(
+                  width: 140,
+                  height: 140,
+                  child: Center(
+                    child: SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: widget.colorScheme.primary),
+                    ),
+                  ),
+                );
+              }
+
+              final bytes = snapshot.data;
+              if (bytes == null || bytes.isEmpty) {
+                if (hasAvatarObject) {
+                  return DiceBearAvatarService.toCircularAvatar(widget.avatar!, radius: 70);
+                }
+                return placeholderAvatar;
+              }
+
+              return ClipOval(child: Image.memory(bytes, width: 140, height: 140, fit: BoxFit.cover));
+            },
+          )
+        : hasAvatarObject
+        ? DiceBearAvatarService.toCircularAvatar(widget.avatar!, radius: 70)
+        : placeholderAvatar;
+
     return MouseRegion(
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
@@ -251,12 +300,7 @@ class _AvatarOptionState extends State<_AvatarOption> {
           child: Column(
             children: [
               // Avatar preview
-              widget.hasHero
-                  ? Hero(
-                      tag: 'avatar-hero',
-                      child: DiceBearAvatarService.toCircularAvatar(_buildAvatarFromConfig(), radius: 70),
-                    )
-                  : DiceBearAvatarService.toCircularAvatar(_buildAvatarFromConfig(), radius: 70),
+              widget.hasHero ? Hero(tag: 'avatar-hero', child: avatarWidget) : avatarWidget,
 
               const SizedBox(height: 12),
 

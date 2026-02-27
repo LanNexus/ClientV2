@@ -492,26 +492,19 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
           final seedColor = accentColor != Colors.transparent ? accentColor : Colors.pink;
 
           final lightColorScheme = ColorScheme.fromSeed(
-            dynamicSchemeVariant: DynamicSchemeVariant.vibrant,
-            contrastLevel: -1,
+            dynamicSchemeVariant: DynamicSchemeVariant.tonalSpot,
+            contrastLevel: -0.5,
             seedColor: seedColor,
             brightness: Brightness.light,
-          );
+          ).copyWith(primary: seedColor);
+          ;
 
-          final darkColorScheme =
-              ColorScheme.fromSeed(
-                contrastLevel: 0.3,
-                dynamicSchemeVariant: DynamicSchemeVariant.content,
-                seedColor: seedColor,
-                brightness: Brightness.dark,
-              ).copyWith(
-                surface: const Color(0xFF121212),
-                surfaceContainerLowest: const Color(0xFF0D0D0D),
-                surfaceContainerLow: const Color(0xFF1A1A1A),
-                surfaceContainer: const Color(0xFF202020),
-                surfaceContainerHigh: const Color(0xFF2A2A2A),
-                surfaceContainerHighest: const Color(0xFF333333),
-              );
+          final darkColorScheme = ColorScheme.fromSeed(
+            contrastLevel: -1,
+            dynamicSchemeVariant: DynamicSchemeVariant.vibrant,
+            seedColor: seedColor,
+            brightness: Brightness.dark,
+          ).copyWith(primary: seedColor);
 
           return MaterialApp.router(
             title: 'Flutter Clean Architecture Demo',
@@ -606,8 +599,8 @@ final GoRouter router = GoRouter(
             return CustomTransitionPage(
               key: state.pageKey,
               child: AvatarSyncPage(
-                serverConfig: extra?['serverConfig'] as Map<String, dynamic>? ?? {},
-                localConfig: extra?['localConfig'] as Map<String, dynamic>? ?? {},
+                localAvatarUrl: extra?['localAvatarUrl'] as String?,
+                serverAvatarUrl: extra?['serverAvatarUrl'] as String?,
               ),
               transitionDuration: const Duration(milliseconds: 600),
               reverseTransitionDuration: const Duration(milliseconds: 600),

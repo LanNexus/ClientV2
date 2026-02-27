@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../../domain/entities/game.dart';
 import '../../domain/repositories/game_repository.dart';
 import '../datasources/game_datasource.dart';
@@ -66,17 +67,27 @@ class GameRepositoryImpl implements GameRepository {
         final games = await _apiDataSource.fetchGames();
         print('=== Successfully fetched ${games.length} games from API ===');
 
-        // Cache images and update game objects with local paths
-        final gamesWithCachedImages = await _cacheGameImages(games);
-
         // Load install paths and last played
-        final gamesWithPaths = await _storageService.loadGamesWithInstallPaths(gamesWithCachedImages);
+        final gamesWithPaths = await _storageService.loadGamesWithInstallPaths(games);
 
         // Save to local storage for offline mode
         await _saveCachedGames(gamesWithPaths);
 
         // Cache the successful response
         _cachedGames = gamesWithPaths;
+
+        // Cache images in background so UI loading is not blocked.
+        unawaited(
+          _cacheGameImages(gamesWithPaths)
+              .then((gamesWithCachedImages) async {
+                _cachedGames = gamesWithCachedImages;
+                await _saveCachedGames(gamesWithCachedImages);
+              })
+              .catchError((error) {
+                print('=== Background image caching failed ===');
+                print('Error: $error');
+              }),
+        );
 
         // Filter by installed if needed
         if (installedOnly) {

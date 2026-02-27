@@ -106,7 +106,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
                                       child: DiceBearAvatarService.toCircularAvatar(
                                         avatarProvider.generateAvatarWithFeatures(
                                           size: 200,
-                                          backgroundColor: colorScheme.primary,
+                                          backgroundColor: colorScheme.primaryContainer,
                                         ),
                                         radius: 35,
                                       ),

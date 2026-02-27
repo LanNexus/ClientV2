@@ -115,7 +115,7 @@ class _SipCallPageState extends State<SipCallPage> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 DiceBearAvatarService.toCircularAvatar(
-                  _avatarProvider.generateAvatarWithFeatures(size: 300, backgroundColor: colorScheme.primary),
+                  _avatarProvider.generateAvatarWithFeatures(size: 300, backgroundColor: colorScheme.primaryContainer),
                   radius: 72,
                 ),
                 const SizedBox(height: 24),
