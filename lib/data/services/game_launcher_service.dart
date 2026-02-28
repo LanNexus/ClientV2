@@ -15,7 +15,7 @@ class GameLauncherService {
   GameRepository _repository;
 
   /// Track assigned game keys for cleanup when games stop
-  final Map<String, String> _assignedGameKeys = {};
+  final Map<String, int> _assignedGameKeys = <String, int>{};
 
   GameLauncherService(this._jsExecutor, {GameSessionTrackingService? sessionTracker, GameRepository? repository})
     : _sessionTracker = sessionTracker,
@@ -198,12 +198,12 @@ class GameLauncherService {
 
   /// Unassign game key when a game stops (called after game process ends)
   Future<void> unassignGameKeyIfNeeded(String gameId) async {
-    final assignedKey = _assignedGameKeys[gameId];
+    final assignedKeyId = _assignedGameKeys[gameId];
     final apiDataSource = (_repository as GameRepositoryImpl?)?.apiDataSource;
-    if (assignedKey != null && apiDataSource != null) {
+    if (assignedKeyId != null && apiDataSource != null) {
       try {
-        print('=== Unassigning game key for game $gameId: $assignedKey ===');
-        await apiDataSource.unassignGameKey(gameId);
+        print('=== Unassigning game key for game $gameId: $assignedKeyId ===');
+        await apiDataSource.unassignGameKey(assignedKeyId);
         print('=== Successfully unassigned game key for game $gameId ===');
       } catch (e) {
         print('=== Error unassigning game key for game $gameId: $e ===');
@@ -315,12 +315,12 @@ class GameLauncherService {
     if (game.needKeys == true && assignKeys && apiDataSource != null) {
       print('=== Game ${game.name} requires key (needKeys: ${game.needKeys}), fetching auto-assign key ===');
       try {
-        final gameKey = await apiDataSource.fetchAutoAssignKey(game.id);
-        if (gameKey != null) {
-          context['gameKey'] = gameKey;
-          // Store the assigned key for later cleanup
-          _assignedGameKeys[game.id] = gameKey;
-          print('=== Auto-assigned key for ${game.name}: $gameKey ===');
+        final assignedGameKey = await apiDataSource.fetchAutoAssignKey(game.id);
+        if (assignedGameKey != null) {
+          context['gameKey'] = assignedGameKey.key;
+          // Store the assigned key id for later cleanup
+          _assignedGameKeys[game.id] = assignedGameKey.id;
+          print('=== Auto-assigned key for ${game.name}: ${assignedGameKey.key} (id: ${assignedGameKey.id}) ===');
         } else {
           throw Exception('Failed to fetch auto-assign key for ${game.name}');
         }

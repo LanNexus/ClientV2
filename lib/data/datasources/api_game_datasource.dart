@@ -5,6 +5,13 @@ import '../services/auth_service.dart';
 import '../services/reverb_websocket_service.dart';
 import '../../core/utils/dio_client.dart';
 
+class AutoAssignedGameKey {
+  final int id;
+  final String key;
+
+  const AutoAssignedGameKey({required this.id, required this.key});
+}
+
 /// Data source for fetching games from the API
 class ApiGameDataSource {
   final String baseUrl;
@@ -143,7 +150,7 @@ class ApiGameDataSource {
   }
 
   /// Auto-assign a game key for a game that requires keys
-  Future<String?> fetchAutoAssignKey(String gameId) async {
+  Future<AutoAssignedGameKey?> fetchAutoAssignKey(String gameId) async {
     try {
       return await _fetchAutoAssignKeyWithAuth(gameId);
     } catch (e) {
@@ -153,7 +160,7 @@ class ApiGameDataSource {
   }
 
   /// Internal method to fetch auto-assign key with authentication handling
-  Future<String?> _fetchAutoAssignKeyWithAuth(String gameId, {bool isRetry = false}) async {
+  Future<AutoAssignedGameKey?> _fetchAutoAssignKeyWithAuth(String gameId, {bool isRetry = false}) async {
     final uri = '/api/games/$gameId/auto-assign-key';
     print('Fetching auto-assign key from: $baseUrl$uri');
     final token = await _authService.getToken();
@@ -185,8 +192,8 @@ class ApiGameDataSource {
 
       final jsonData = response.data as Map<String, dynamic>;
       final gameKey = jsonData['game_key'] as Map<String, dynamic>?;
-      if (gameKey != null && gameKey['key'] != null) {
-        return gameKey['key'] as String;
+      if (gameKey != null && gameKey['id'] != null && gameKey['key'] != null) {
+        return AutoAssignedGameKey(id: int.parse(gameKey['id'].toString()), key: gameKey['key'] as String);
       }
 
       return null;
@@ -218,18 +225,18 @@ class ApiGameDataSource {
   }
 
   /// Unassign a game key after the game has stopped
-  Future<void> unassignGameKey(String gameId) async {
+  Future<void> unassignGameKey(int gameKeyId) async {
     try {
-      return await _unassignGameKeyWithAuth(gameId);
+      return await _unassignGameKeyWithAuth(gameKeyId);
     } catch (e) {
-      print('Error unassigning game key for game $gameId: $e');
+      print('Error unassigning game key $gameKeyId: $e');
       rethrow;
     }
   }
 
   /// Internal method to unassign game key with authentication handling
-  Future<void> _unassignGameKeyWithAuth(String gameId, {bool isRetry = false}) async {
-    final uri = '/api/game-keys/$gameId/unassign';
+  Future<void> _unassignGameKeyWithAuth(int gameKeyId, {bool isRetry = false}) async {
+    final uri = '/api/game-keys/$gameKeyId/unassign';
     print('Unassigning game key from: $baseUrl$uri');
     final token = await _authService.getToken();
     final machineId = await _authService.getMachineId();
@@ -255,9 +262,9 @@ class ApiGameDataSource {
       );
 
       if (response.statusCode == 200 || response.statusCode == 201) {
-        print('Successfully unassigned game key for game: $gameId');
+        print('Successfully unassigned game key: $gameKeyId');
       } else {
-        print('Failed to unassign game key for game: ${response.statusCode} ${response.statusMessage}');
+        print('Failed to unassign game key: ${response.statusCode} ${response.statusMessage}');
         throw ApiHttpException(
           statusCode: response.statusCode ?? 0,
           reasonPhrase: response.statusMessage,
@@ -275,8 +282,8 @@ class ApiGameDataSource {
         try {
           final newToken = await _authService.machineLogin(baseUrl);
           if (newToken != null) {
-            print('Token refreshed, retrying unassign for game $gameId...');
-            return await _unassignGameKeyWithAuth(gameId, isRetry: true);
+            print('Token refreshed, retrying unassign for game key $gameKeyId...');
+            return await _unassignGameKeyWithAuth(gameKeyId, isRetry: true);
           }
         } catch (refreshError) {
           print('Failed to refresh token: $refreshError');
