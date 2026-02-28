@@ -20,6 +20,12 @@ Future<void> handleCommand(List<String> args) async {
     case 'deleteRegistry':
       await handledeleteRegistry(args);
       break;
+    case 'createFile':
+      await handleCreateFile(args);
+      break;
+    case 'createFolder':
+      await handleCreateFolder(args);
+      break;
     default:
       print('Error: Unknown command: $commandName');
       exit(ExitCode.unknownCommand);
@@ -125,4 +131,116 @@ Future<void> handledeleteRegistry(List<String> args) async {
     print('Error deleting registry: $e');
     exit(ExitCode.registryUpdateFailed);
   }
+}
+
+/// Handle createFile command
+/// Expected args: --command createFile <jsonArgs>
+/// Base64 decoding is handled in main before dispatching.
+/// jsonArgs contains: {"filePath": "...", "content": "..."}
+Future<void> handleCreateFile(List<String> args) async {
+  if (args.length < 3) {
+    print('Error: Missing arguments for createFile');
+    exit(ExitCode.missingArguments);
+  }
+
+  try {
+    // Parse JSON arguments (base64 already decoded in main)
+    final jsonArgs = args[2];
+    final Map<String, dynamic> params = jsonDecode(jsonArgs);
+
+    final filePath = params['filePath'] as String?;
+    final content = _normalizeFileContent(params['content']);
+
+    if (filePath == null || filePath.trim().isEmpty) {
+      print('Error: Missing required parameter (filePath)');
+      exit(ExitCode.missingRequiredParameters);
+    }
+
+    final expandedPath = _expandEnvironmentVariables(filePath.trim());
+    final normalizedPath = Platform.isWindows ? expandedPath.replaceAll('/', '\\') : expandedPath;
+
+    if (normalizedPath.endsWith('\\') || normalizedPath.endsWith('/')) {
+      print('Error: Invalid filePath (expected a file path including filename): $normalizedPath');
+      exit(ExitCode.missingRequiredParameters);
+    }
+
+    final file = File(normalizedPath);
+    await file.parent.create(recursive: true);
+    if (await file.exists()) {
+      print('File exists, overwriting: $normalizedPath');
+    }
+    await file.writeAsString(content, mode: FileMode.write);
+
+    print('File created successfully: $normalizedPath');
+    exit(ExitCode.success);
+  } on FormatException catch (e) {
+    print('Error: Invalid JSON format: $e');
+    exit(ExitCode.jsonParseError);
+  } catch (e) {
+    print('Error creating file: $e');
+    exit(ExitCode.fileCreateFailed);
+  }
+}
+
+/// Handle createFolder command
+/// Expected args: --command createFolder <jsonArgs>
+/// Base64 decoding is handled in main before dispatching.
+/// jsonArgs contains: {"folderPath": "..."}
+Future<void> handleCreateFolder(List<String> args) async {
+  if (args.length < 3) {
+    print('Error: Missing arguments for createFolder');
+    exit(ExitCode.missingArguments);
+  }
+
+  try {
+    // Parse JSON arguments (base64 already decoded in main)
+    final jsonArgs = args[2];
+    final Map<String, dynamic> params = jsonDecode(jsonArgs);
+
+    final folderPath = params['folderPath'] as String?;
+
+    if (folderPath == null || folderPath.trim().isEmpty) {
+      print('Error: Missing required parameter (folderPath)');
+      exit(ExitCode.missingRequiredParameters);
+    }
+
+    final expandedPath = _expandEnvironmentVariables(folderPath.trim());
+    final normalizedPath = Platform.isWindows ? expandedPath.replaceAll('/', '\\') : expandedPath;
+
+    final directory = Directory(normalizedPath);
+    if (await directory.exists()) {
+      print('Folder already exists, continuing: $normalizedPath');
+      exit(ExitCode.success);
+    }
+    await directory.create(recursive: true);
+
+    print('Folder created successfully: $normalizedPath');
+    exit(ExitCode.success);
+  } on FormatException catch (e) {
+    print('Error: Invalid JSON format: $e');
+    exit(ExitCode.jsonParseError);
+  } catch (e) {
+    print('Error creating folder: $e');
+    exit(ExitCode.folderCreateFailed);
+  }
+}
+
+String _expandEnvironmentVariables(String input) {
+  if (!Platform.isWindows) return input;
+
+  return input.replaceAllMapped(RegExp(r'%([^%]+)%'), (match) {
+    final variableName = match.group(1);
+    if (variableName == null || variableName.isEmpty) {
+      return match.group(0) ?? '';
+    }
+    return Platform.environment[variableName] ?? (match.group(0) ?? '');
+  });
+}
+
+String _normalizeFileContent(dynamic value) {
+  if (value == null) return '';
+  if (value is List) {
+    return value.map((line) => line?.toString() ?? '').join('\n');
+  }
+  return value.toString();
 }

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../domain/entities/game.dart';
 import '../services/js_script_executor_service.dart';
 import '../services/archive_download_service.dart';
@@ -44,13 +45,7 @@ class GameOperationsService {
         if (game.installScript != null && game.installScript!.isNotEmpty) {
           onStatusUpdate?.call('Running install script...');
 
-          final context = {
-            'id': game.id,
-            'name': game.name,
-            'installPath': extractPath,
-            'executable': game.executable ?? '',
-            'type': game.type ?? '',
-          };
+          final context = await _buildScriptContext(game, extractPath);
 
           _scriptExecutor.executeScriptWithContext(game.installScript!, context);
         }
@@ -68,13 +63,7 @@ class GameOperationsService {
     // For games with install scripts but no archives
     if (game.installScript != null && game.installScript!.isNotEmpty) {
       try {
-        final context = {
-          'id': game.id,
-          'name': game.name,
-          'installPath': installDirectory,
-          'executable': game.executable ?? '',
-          'type': game.type ?? '',
-        };
+        final context = await _buildScriptContext(game, installDirectory);
 
         _scriptExecutor.executeScriptWithContext(game.installScript!, context);
 
@@ -103,13 +92,7 @@ class GameOperationsService {
     }
 
     try {
-      final context = {
-        'id': game.id,
-        'name': game.name,
-        'installPath': installDirectory,
-        'executable': game.executable ?? '',
-        'type': game.type ?? '',
-      };
+      final context = await _buildScriptContext(game, installDirectory);
 
       _scriptExecutor.executeScriptWithContext(game.uninstallScript!, context);
 
@@ -157,13 +140,7 @@ class GameOperationsService {
     }
 
     try {
-      final context = {
-        'id': game.id,
-        'name': game.name,
-        'installPath': installDirectory,
-        'executable': game.executable ?? '',
-        'type': game.type ?? '',
-      };
+      final context = await _buildScriptContext(game, installDirectory);
 
       _scriptExecutor.executeScriptWithContext(game.playScript!, context);
 
@@ -188,6 +165,27 @@ class GameOperationsService {
 
   void dispose() {
     _scriptExecutor.dispose();
+  }
+
+  Future<Map<String, dynamic>> _buildScriptContext(Game game, String installPath) async {
+    final username = await _getCurrentUsername();
+    return {
+      'id': game.id,
+      'name': game.name,
+      'username': username,
+      'installPath': installPath,
+      'executable': game.executable ?? '',
+      'type': game.type ?? '',
+    };
+  }
+
+  Future<String> _getCurrentUsername() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString('user_name')?.trim() ?? '';
+    } catch (_) {
+      return '';
+    }
   }
 }
 

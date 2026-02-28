@@ -32,6 +32,10 @@ class ElevateCommandResult {
         return 'Operation only supported on Windows';
       case ExitCode.uacCancelled:
         return 'Administrator permission was cancelled by user';
+      case ExitCode.fileCreateFailed:
+        return 'File creation failed';
+      case ExitCode.folderCreateFailed:
+        return 'Folder creation failed';
       default:
         return errorMessage ?? 'Unknown error';
     }

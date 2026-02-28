@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_js/flutter_js.dart';
 import '../../core/utils/registry_utils.dart';
 import '../../core/utils/windows_elevation.dart';
@@ -7,70 +8,15 @@ import '../../core/utils/windows_elevation.dart';
 /// Callback function type for JS-to-Dart communication
 typedef DartCallback = Future<dynamic> Function(Map<String, dynamic> args);
 
-/// Embedded JavaScript helper functions
-const String _gameContextHelpers = '''
-// @ts-nocheck
-// Game Context Helper Functions
-// This file provides helper functions that can be called from game scripts
-
-// Helper function: run() - launches the game executable
-
-async function run(executable) {
-    const message = JSON.stringify({
-        executable: executable,
-        workingDir: installPath
-    });
-
-    return sendMessage('run', message);
-}
-
-async function updateRegistry(hive, key, nameVar, value) {
-    var message = JSON.stringify({
-        hive: hive,
-        key: key,
-        nameVar: nameVar,
-        value: value
-    });
-
-    var result = await sendMessage('updateRegistry', message);
-
-    // Check if the result indicates an error
-    if (result && result.startsWith && result.startsWith('error:')) {
-        var parts = result.split(':');
-        var exitCode = parts[1];
-        var errorMessage = parts.slice(2).join(':');
-        throw new Error('Registry update failed (Exit code ' + exitCode + '): ' + errorMessage);
-    }
-
-    return result;
-}
-
-async function deleteRegistry(hive, key, nameVar) {
-    var message = JSON.stringify({
-        hive: hive,
-        key: key,
-        nameVar: nameVar
-    });
-
-    var result = await sendMessage('deleteRegistry', message);
-
-    // Check if the result indicates an error
-    if (result && result.startsWith && result.startsWith('error:')) {
-        var parts = result.split(':');
-        var exitCode = parts[1];
-        var errorMessage = parts.slice(2).join(':');
-        throw new Error('Registry delete failed (Exit code ' + exitCode + '): ' + errorMessage);
-    }
-
-    return result;
-}
-''';
+/// JavaScript helper functions asset path
+const String _gameContextHelpersAssetPath = 'assets/scripts/game_context_helpers.js';
 
 /// Service for executing JavaScript scripts and translating them to Dart commands
 class JsScriptExecutorService {
   late JavascriptRuntime _runtime;
   bool _initialized = false;
   final Map<String, DartCallback> _registeredCallbacks = {};
+  String? _helperFunctionsCache;
 
   JsScriptExecutorService() {
     _initializeRuntime();
@@ -236,6 +182,91 @@ class JsScriptExecutorService {
         return 'error:0:$e';
       }
     });
+
+    _runtime.onMessage('createFile', (dynamic message) async {
+      try {
+        Map<String, dynamic> args;
+        if (message is String) {
+          args = _parseJsonMessage(message);
+        } else if (message is Map) {
+          args = Map<String, dynamic>.from(message);
+        } else {
+          throw Exception('Unexpected message type: ${message.runtimeType}');
+        }
+
+        print('Received createFile message: $args');
+
+        final filePath = args['filePath'] as String?;
+        final content = _normalizeFileContent(args['content']);
+
+        if (filePath == null || filePath.trim().isEmpty) {
+          throw Exception('Missing required parameter: filePath');
+        }
+
+        final expandedPath = _expandEnvironmentVariables(filePath.trim());
+        final normalizedPath = Platform.isWindows
+            ? expandedPath.replaceAll('/', '\\')
+            : expandedPath.replaceAll('\\', '/');
+
+        if (normalizedPath.endsWith('\\') || normalizedPath.endsWith('/')) {
+          throw Exception(
+            'Invalid filePath: expected a file path including filename, got directory path "$normalizedPath"',
+          );
+        }
+
+        final file = File(normalizedPath);
+        await file.parent.create(recursive: true);
+        if (await file.exists()) {
+          print('File exists, overwriting: $normalizedPath');
+        }
+        await file.writeAsString(content, mode: FileMode.write);
+
+        print('File created successfully: $normalizedPath');
+        return 'success';
+      } catch (e) {
+        print('Error handling message createFile: $e');
+        return 'error:0:$e';
+      }
+    });
+
+    _runtime.onMessage('createFolder', (dynamic message) async {
+      try {
+        Map<String, dynamic> args;
+        if (message is String) {
+          args = _parseJsonMessage(message);
+        } else if (message is Map) {
+          args = Map<String, dynamic>.from(message);
+        } else {
+          throw Exception('Unexpected message type: ${message.runtimeType}');
+        }
+
+        print('Received createFolder message: $args');
+
+        final folderPath = args['folderPath'] as String?;
+
+        if (folderPath == null || folderPath.trim().isEmpty) {
+          throw Exception('Missing required parameter: folderPath');
+        }
+
+        final expandedPath = _expandEnvironmentVariables(folderPath.trim());
+        final normalizedPath = Platform.isWindows
+            ? expandedPath.replaceAll('/', '\\')
+            : expandedPath.replaceAll('\\', '/');
+
+        final directory = Directory(normalizedPath);
+        if (await directory.exists()) {
+          print('Folder already exists, continuing: $normalizedPath');
+          return 'success';
+        }
+        await directory.create(recursive: true);
+
+        print('Folder created successfully: $normalizedPath');
+        return 'success';
+      } catch (e) {
+        print('Error handling message createFolder: $e');
+        return 'error:0:$e';
+      }
+    });
   }
 
   /// Register a Dart callback that can be called from JS
@@ -282,6 +313,39 @@ class JsScriptExecutorService {
 
     // If no pattern match, return the version without stack trace
     return errorWithoutStack;
+  }
+
+  /// Expand environment variables in path strings.
+  /// Supports Windows style: %USERPROFILE%
+  String _expandEnvironmentVariables(String input) {
+    if (!Platform.isWindows) return input;
+
+    return input.replaceAllMapped(RegExp(r'%([^%]+)%'), (match) {
+      final variableName = match.group(1);
+      if (variableName == null || variableName.isEmpty) {
+        return match.group(0) ?? '';
+      }
+      return Platform.environment[variableName] ?? (match.group(0) ?? '');
+    });
+  }
+
+  /// Normalize supported createFile payload formats into file text.
+  /// Supports String, null, and List values (joined by newlines).
+  String _normalizeFileContent(dynamic value) {
+    if (value == null) return '';
+    if (value is List) {
+      return value.map((line) => line?.toString() ?? '').join('\n');
+    }
+    return value.toString();
+  }
+
+  Future<String> _loadHelperFunctions() async {
+    if (_helperFunctionsCache != null) {
+      return _helperFunctionsCache!;
+    }
+
+    _helperFunctionsCache = await rootBundle.loadString(_gameContextHelpersAssetPath);
+    return _helperFunctionsCache!;
   }
 
   /// Execute a JavaScript script with game context and helper functions
@@ -341,8 +405,7 @@ class JsScriptExecutorService {
     // Build gameContext object
     final contextEntries = context.entries.map((e) => 'const ${e.key} = "${jsEscape(e.value)}"').join(';\n');
 
-    // Use embedded helper functions instead of loading from assets
-    final helperFunctions = _gameContextHelpers;
+    final helperFunctions = await _loadHelperFunctions();
 
     return '''
       $contextEntries

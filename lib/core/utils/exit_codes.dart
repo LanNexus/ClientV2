@@ -10,4 +10,6 @@ class ExitCode {
   static const int registryUpdateFailed = 7;
   static const int notWindows = 8;
   static const int uacCancelled = 9;
+  static const int fileCreateFailed = 10;
+  static const int folderCreateFailed = 11;
 }

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import '../../domain/entities/game.dart';
@@ -81,6 +82,7 @@ class GameLauncherService {
 
     final executable = args['executable'] as String?;
     final workingDir = args['workingDir'] as String?;
+    final launchArgs = _extractLaunchArgs(args);
 
     if (executable == null || executable.isEmpty) {
       throw Exception('executable is required for run command');
@@ -92,8 +94,71 @@ class GameLauncherService {
 
     print('Launching executable: $executable');
     print('Working directory: $workingDir');
+    if (launchArgs.isNotEmpty) {
+      print('Launch args: $launchArgs');
+    }
 
-    await _runGameExecutable(exePath: executable, workingDirectory: workingDir);
+    await _runGameExecutable(exePath: executable, workingDirectory: workingDir, launchArguments: launchArgs);
+  }
+
+  List<String> _extractLaunchArgs(Map<String, dynamic> args) {
+    final rawLaunchArgs = args['launchArgs'];
+    if (rawLaunchArgs is List) {
+      return rawLaunchArgs.where((item) => item != null).map((item) => item.toString()).toList();
+    }
+
+    final rawLaunchParams = args['launchParams'];
+    if (rawLaunchParams is Map) {
+      return _mapLaunchParamsToArgs(rawLaunchParams);
+    }
+
+    final rawLaunchCommand = args['launchCommand'];
+    if (rawLaunchCommand is String && rawLaunchCommand.trim().isNotEmpty) {
+      return _tokenizeLaunchCommand(rawLaunchCommand);
+    }
+
+    return const [];
+  }
+
+  List<String> _tokenizeLaunchCommand(String command) {
+    final tokens = <String>[];
+    final matches = RegExp(r'''"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\S+''').allMatches(command);
+
+    for (final match in matches) {
+      var token = match.group(0) ?? '';
+      if (token.length >= 2 &&
+          ((token.startsWith('"') && token.endsWith('"')) || (token.startsWith("'") && token.endsWith("'")))) {
+        token = token.substring(1, token.length - 1);
+      }
+
+      token = token.replaceAll(r'\"', '"').replaceAll(r"\'", "'").replaceAll(r'\\', r'\');
+
+      if (token.isNotEmpty) {
+        tokens.add(token);
+      }
+    }
+
+    return tokens;
+  }
+
+  List<String> _mapLaunchParamsToArgs(Map rawLaunchParams) {
+    final launchArgs = <String>[];
+
+    rawLaunchParams.forEach((dynamic key, dynamic value) {
+      final normalizedKey = key?.toString().trim() ?? '';
+      if (normalizedKey.isEmpty) return;
+
+      launchArgs.add(normalizedKey);
+
+      if (value != null) {
+        final normalizedValue = value.toString();
+        if (normalizedValue.isNotEmpty) {
+          launchArgs.add(normalizedValue);
+        }
+      }
+    });
+
+    return launchArgs;
   }
 
   /// Launch a game using its play script (JS)
@@ -234,9 +299,12 @@ class GameLauncherService {
 
   /// Build game context map for JS execution
   Future<Map<String, dynamic>> _buildGameContextMap(Game game, {bool assignKeys = true}) async {
+    final username = await _getCurrentUsername();
+
     final context = {
       'id': game.id,
       'name': game.name,
+      'username': username,
       'installPath': game.installPath ?? '',
       'executable': game.executable ?? '',
       'type': game.type ?? '',
@@ -268,8 +336,21 @@ class GameLauncherService {
     return context;
   }
 
+  Future<String> _getCurrentUsername() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString('user_name')?.trim() ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   /// Run a game executable directly
-  Future<void> _runGameExecutable({required String exePath, String? workingDirectory}) async {
+  Future<void> _runGameExecutable({
+    required String exePath,
+    String? workingDirectory,
+    List<String> launchArguments = const [],
+  }) async {
     try {
       // Resolve the full path to the executable
       final exeFile = File(exePath);
@@ -285,7 +366,7 @@ class GameLauncherService {
 
       await Process.start(
         fullExePath,
-        [],
+        launchArguments,
         workingDirectory: finalWorkingDir,
         mode: ProcessStartMode.detached,
       ).catchError((e) {

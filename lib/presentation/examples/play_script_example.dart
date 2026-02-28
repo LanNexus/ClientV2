@@ -62,7 +62,9 @@ void main() async {
   print('4. GameLauncherService:');
   print('   a. Builds gameContext object with game data');
   print('   b. Executes the JS play script');
-  print('   c. JS script calls: dart.callDart("run", {exePath, workingDir})');
+  print(
+    '   c. JS script calls: run(executable, launchCommandOrArgs?) -> sendMessage("run", {executable, workingDir, launchCommand|launchArgs})',
+  );
   print('   d. Service processes callback and runs: Process.start()');
   print('5. Game executable launches!');
   print('');
