@@ -20,6 +20,7 @@ class GameOperationsService {
     Game game,
     String installDirectory, {
     void Function(int, int)? onDownloadProgress,
+    void Function(int, int)? onExtractProgress,
     void Function(String)? onStatusUpdate,
   }) async {
     // Handle Steam games differently
@@ -38,6 +39,7 @@ class GameOperationsService {
           installDirectory,
           game.name,
           onDownloadProgress: onDownloadProgress,
+          onExtractProgress: onExtractProgress,
           onStatusUpdate: onStatusUpdate,
         );
 
@@ -47,7 +49,7 @@ class GameOperationsService {
 
           final context = await _buildScriptContext(game, extractPath);
 
-          _scriptExecutor.executeScriptWithContext(game.installScript!, context);
+          await _scriptExecutor.executeScriptWithContext(game.installScript!, context);
         }
 
         return GameOperationResult(
@@ -65,7 +67,7 @@ class GameOperationsService {
       try {
         final context = await _buildScriptContext(game, installDirectory);
 
-        _scriptExecutor.executeScriptWithContext(game.installScript!, context);
+        await _scriptExecutor.executeScriptWithContext(game.installScript!, context);
 
         return GameOperationResult(
           success: true,
@@ -94,7 +96,7 @@ class GameOperationsService {
     try {
       final context = await _buildScriptContext(game, installDirectory);
 
-      _scriptExecutor.executeScriptWithContext(game.uninstallScript!, context);
+      await _scriptExecutor.executeScriptWithContext(game.uninstallScript!, context);
 
       return GameOperationResult(success: true, message: 'Successfully uninstalled ${game.name}');
     } catch (e) {
@@ -142,7 +144,7 @@ class GameOperationsService {
     try {
       final context = await _buildScriptContext(game, installDirectory);
 
-      _scriptExecutor.executeScriptWithContext(game.playScript!, context);
+      await _scriptExecutor.executeScriptWithContext(game.playScript!, context);
 
       return GameOperationResult(success: true, message: 'Successfully launched ${game.name}');
     } catch (e) {

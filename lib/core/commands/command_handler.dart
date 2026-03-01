@@ -26,6 +26,12 @@ Future<void> handleCommand(List<String> args) async {
     case 'createFolder':
       await handleCreateFolder(args);
       break;
+    case 'removeFile':
+      await handleRemoveFile(args);
+      break;
+    case 'removeFolder':
+      await handleRemoveFolder(args);
+      break;
     default:
       print('Error: Unknown command: $commandName');
       exit(ExitCode.unknownCommand);
@@ -225,6 +231,95 @@ Future<void> handleCreateFolder(List<String> args) async {
   }
 }
 
+/// Handle removeFile command
+/// Expected args: --command removeFile <jsonArgs>
+/// Base64 decoding is handled in main before dispatching.
+/// jsonArgs contains: {"filePath": "..."}
+Future<void> handleRemoveFile(List<String> args) async {
+  if (args.length < 3) {
+    print('Error: Missing arguments for removeFile');
+    exit(ExitCode.missingArguments);
+  }
+
+  try {
+    final jsonArgs = args[2];
+    final Map<String, dynamic> params = jsonDecode(jsonArgs);
+
+    final filePath = params['filePath'] as String?;
+
+    if (filePath == null || filePath.trim().isEmpty) {
+      print('Error: Missing required parameter (filePath)');
+      exit(ExitCode.missingRequiredParameters);
+    }
+
+    final expandedPath = _expandEnvironmentVariables(filePath.trim());
+    final normalizedPath = Platform.isWindows ? expandedPath.replaceAll('/', '\\') : expandedPath;
+
+    if (normalizedPath.endsWith('\\') || normalizedPath.endsWith('/')) {
+      print('Error: Invalid filePath (expected a file path including filename): $normalizedPath');
+      exit(ExitCode.missingRequiredParameters);
+    }
+
+    final file = File(normalizedPath);
+    if (!await file.exists()) {
+      print('File does not exist, continuing: $normalizedPath');
+      exit(ExitCode.success);
+    }
+
+    await file.delete();
+    print('File removed successfully: $normalizedPath');
+    exit(ExitCode.success);
+  } on FormatException catch (e) {
+    print('Error: Invalid JSON format: $e');
+    exit(ExitCode.jsonParseError);
+  } catch (e) {
+    print('Error removing file: $e');
+    exit(ExitCode.fileRemoveFailed);
+  }
+}
+
+/// Handle removeFolder command
+/// Expected args: --command removeFolder <jsonArgs>
+/// Base64 decoding is handled in main before dispatching.
+/// jsonArgs contains: {"folderPath": "..."}
+Future<void> handleRemoveFolder(List<String> args) async {
+  if (args.length < 3) {
+    print('Error: Missing arguments for removeFolder');
+    exit(ExitCode.missingArguments);
+  }
+
+  try {
+    final jsonArgs = args[2];
+    final Map<String, dynamic> params = jsonDecode(jsonArgs);
+
+    final folderPath = params['folderPath'] as String?;
+
+    if (folderPath == null || folderPath.trim().isEmpty) {
+      print('Error: Missing required parameter (folderPath)');
+      exit(ExitCode.missingRequiredParameters);
+    }
+
+    final expandedPath = _expandEnvironmentVariables(folderPath.trim());
+    final normalizedPath = Platform.isWindows ? expandedPath.replaceAll('/', '\\') : expandedPath;
+
+    final directory = Directory(normalizedPath);
+    if (!await directory.exists()) {
+      print('Folder does not exist, continuing: $normalizedPath');
+      exit(ExitCode.success);
+    }
+
+    await directory.delete(recursive: true);
+    print('Folder removed successfully: $normalizedPath');
+    exit(ExitCode.success);
+  } on FormatException catch (e) {
+    print('Error: Invalid JSON format: $e');
+    exit(ExitCode.jsonParseError);
+  } catch (e) {
+    print('Error removing folder: $e');
+    exit(ExitCode.folderRemoveFailed);
+  }
+}
+
 String _expandEnvironmentVariables(String input) {
   if (!Platform.isWindows) return input;
 
@@ -237,10 +332,15 @@ String _expandEnvironmentVariables(String input) {
   });
 }
 
+/// Normalize supported createFile payload formats into file text.
+/// Always returns content with Unix (LF) line endings.
 String _normalizeFileContent(dynamic value) {
   if (value == null) return '';
+  final String raw;
   if (value is List) {
-    return value.map((line) => line?.toString() ?? '').join('\n');
+    raw = value.map((line) => line?.toString() ?? '').join('\n');
+  } else {
+    raw = value.toString();
   }
-  return value.toString();
+  return raw.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
 }

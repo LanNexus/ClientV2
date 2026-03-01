@@ -58,6 +58,52 @@ class JsScriptExecutorService {
       }
     });
 
+    _runtime.onMessage('installed', (dynamic message) async {
+      try {
+        Map<String, dynamic> args;
+        if (message is String) {
+          args = _parseJsonMessage(message);
+        } else if (message is Map) {
+          args = Map<String, dynamic>.from(message);
+        } else {
+          throw Exception('Unexpected message type: ${message.runtimeType}');
+        }
+
+        print('Received installed message: $args');
+        final callback = _registeredCallbacks['installed'];
+        if (callback != null) {
+          await callback(args);
+        }
+        return 'success';
+      } catch (e) {
+        print('Error handling installed: $e');
+        return 'error:0:$e';
+      }
+    });
+
+    _runtime.onMessage('uninstalled', (dynamic message) async {
+      try {
+        Map<String, dynamic> args;
+        if (message is String) {
+          args = _parseJsonMessage(message);
+        } else if (message is Map) {
+          args = Map<String, dynamic>.from(message);
+        } else {
+          throw Exception('Unexpected message type: ${message.runtimeType}');
+        }
+
+        print('Received uninstalled message: $args');
+        final callback = _registeredCallbacks['uninstalled'];
+        if (callback != null) {
+          await callback(args);
+        }
+        return 'success';
+      } catch (e) {
+        print('Error handling uninstalled: $e');
+        return 'error:0:$e';
+      }
+    });
+
     // Error notification callback
     _runtime.onMessage('notifyError', (dynamic message) async {
       try {
@@ -267,6 +313,166 @@ class JsScriptExecutorService {
         return 'error:0:$e';
       }
     });
+
+    _runtime.onMessage('removeFile', (dynamic message) async {
+      try {
+        Map<String, dynamic> args;
+        if (message is String) {
+          args = _parseJsonMessage(message);
+        } else if (message is Map) {
+          args = Map<String, dynamic>.from(message);
+        } else {
+          throw Exception('Unexpected message type: ${message.runtimeType}');
+        }
+
+        print('Received removeFile message: $args');
+
+        final filePath = args['filePath'] as String?;
+
+        if (filePath == null || filePath.trim().isEmpty) {
+          throw Exception('Missing required parameter: filePath');
+        }
+
+        final expandedPath = _expandEnvironmentVariables(filePath.trim());
+        final normalizedPath = Platform.isWindows
+            ? expandedPath.replaceAll('/', '\\')
+            : expandedPath.replaceAll('\\', '/');
+
+        if (normalizedPath.endsWith('\\') || normalizedPath.endsWith('/')) {
+          throw Exception(
+            'Invalid filePath: expected a file path including filename, got directory path "$normalizedPath"',
+          );
+        }
+
+        final file = File(normalizedPath);
+        if (!await file.exists()) {
+          print('File does not exist, continuing: $normalizedPath');
+          return 'success';
+        }
+
+        await file.delete();
+
+        print('File removed successfully: $normalizedPath');
+        return 'success';
+      } catch (e) {
+        print('Error handling message removeFile: $e');
+        return 'error:0:$e';
+      }
+    });
+
+    _runtime.onMessage('removeFolder', (dynamic message) async {
+      try {
+        Map<String, dynamic> args;
+        if (message is String) {
+          args = _parseJsonMessage(message);
+        } else if (message is Map) {
+          args = Map<String, dynamic>.from(message);
+        } else {
+          throw Exception('Unexpected message type: ${message.runtimeType}');
+        }
+
+        print('Received removeFolder message: $args');
+
+        final folderPath = args['folderPath'] as String?;
+
+        if (folderPath == null || folderPath.trim().isEmpty) {
+          throw Exception('Missing required parameter: folderPath');
+        }
+
+        final expandedPath = _expandEnvironmentVariables(folderPath.trim());
+        final normalizedPath = Platform.isWindows
+            ? expandedPath.replaceAll('/', '\\')
+            : expandedPath.replaceAll('\\', '/');
+
+        final directory = Directory(normalizedPath);
+        if (!await directory.exists()) {
+          print('Folder does not exist, continuing: $normalizedPath');
+          return 'success';
+        }
+
+        await directory.delete(recursive: true);
+
+        print('Folder removed successfully: $normalizedPath');
+        return 'success';
+      } catch (e) {
+        print('Error handling message removeFolder: $e');
+        return 'error:0:$e';
+      }
+    });
+
+    _runtime.onMessage('copyFolder', (dynamic message) async {
+      try {
+        final args = _parseMessageToArgs(message);
+        print('Received copyFolder message: $args');
+
+        final resolvedPaths = _resolveFolderOperationPaths(args);
+        await _copyFolderInternal(resolvedPaths.sourcePath, resolvedPaths.destinationPath);
+
+        print('Folder copied successfully: ${resolvedPaths.sourcePath} -> ${resolvedPaths.destinationPath}');
+        return 'success';
+      } catch (e) {
+        print('Error handling message copyFolder: $e');
+        return 'error:0:$e';
+      }
+    });
+
+    _runtime.onMessage('moveFolder', (dynamic message) async {
+      try {
+        final args = _parseMessageToArgs(message);
+        print('Received moveFolder message: $args');
+
+        final resolvedPaths = _resolveFolderOperationPaths(args);
+        await _moveFolderInternal(resolvedPaths.sourcePath, resolvedPaths.destinationPath);
+
+        print('Folder moved successfully: ${resolvedPaths.sourcePath} -> ${resolvedPaths.destinationPath}');
+        return 'success';
+      } catch (e) {
+        print('Error handling message moveFolder: $e');
+        return 'error:0:$e';
+      }
+    });
+
+    _runtime.onMessage('copyPath', (dynamic message) async {
+      try {
+        final args = _parseMessageToArgs(message);
+        print('Received copyPath message: $args');
+
+        final resolvedPaths = _resolveFolderOperationPaths(args);
+        await _copyFolderInternal(resolvedPaths.sourcePath, resolvedPaths.destinationPath);
+
+        print('Path copied successfully: ${resolvedPaths.sourcePath} -> ${resolvedPaths.destinationPath}');
+        return 'success';
+      } catch (e) {
+        print('Error handling message copyPath: $e');
+        return 'error:0:$e';
+      }
+    });
+
+    _runtime.onMessage('movePath', (dynamic message) async {
+      try {
+        final args = _parseMessageToArgs(message);
+        print('Received movePath message: $args');
+
+        final resolvedPaths = _resolveFolderOperationPaths(args);
+        await _moveFolderInternal(resolvedPaths.sourcePath, resolvedPaths.destinationPath);
+
+        print('Path moved successfully: ${resolvedPaths.sourcePath} -> ${resolvedPaths.destinationPath}');
+        return 'success';
+      } catch (e) {
+        print('Error handling message movePath: $e');
+        return 'error:0:$e';
+      }
+    });
+  }
+
+  Map<String, dynamic> _parseMessageToArgs(dynamic message) {
+    if (message is String) {
+      return _parseJsonMessage(message);
+    }
+    if (message is Map) {
+      return Map<String, dynamic>.from(message);
+    }
+    throw Exception('Unexpected message type: ${message.runtimeType}');
   }
 
   /// Register a Dart callback that can be called from JS
@@ -331,12 +537,122 @@ class JsScriptExecutorService {
 
   /// Normalize supported createFile payload formats into file text.
   /// Supports String, null, and List values (joined by newlines).
+  /// Always returns content with Unix (LF) line endings.
   String _normalizeFileContent(dynamic value) {
     if (value == null) return '';
+    final String raw;
     if (value is List) {
-      return value.map((line) => line?.toString() ?? '').join('\n');
+      raw = value.map((line) => line?.toString() ?? '').join('\n');
+    } else {
+      raw = value.toString();
     }
-    return value.toString();
+    return raw.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  }
+
+  String _normalizePath(String input) {
+    final expandedPath = _expandEnvironmentVariables(input);
+    return Platform.isWindows ? expandedPath.replaceAll('/', '\\') : expandedPath.replaceAll('\\', '/');
+  }
+
+  ({String sourcePath, String destinationPath}) _resolveFolderOperationPaths(Map<String, dynamic> args) {
+    final directSourcePath = args['sourceFolderPath'] as String?;
+    final directDestinationPath = args['destinationFolderPath'] as String?;
+
+    if (directSourcePath != null && directSourcePath.trim().isNotEmpty) {
+      if (directDestinationPath == null || directDestinationPath.trim().isEmpty) {
+        throw Exception('Missing required parameter: destinationFolderPath');
+      }
+
+      return (
+        sourcePath: _normalizePath(directSourcePath.trim()),
+        destinationPath: _normalizePath(directDestinationPath.trim()),
+      );
+    }
+
+    final fromFolderPath = args['fromFolderPath'] as String?;
+    final fromFolderName = args['fromFolderName'] as String?;
+    final toFolderPath = args['toFolderPath'] as String?;
+    final toFolderName = args['toFolderName'] as String?;
+
+    if (fromFolderPath == null || fromFolderPath.trim().isEmpty) {
+      throw Exception('Missing required parameter: fromFolderPath');
+    }
+    if (fromFolderName == null || fromFolderName.trim().isEmpty) {
+      throw Exception('Missing required parameter: fromFolderName');
+    }
+    if (toFolderPath == null || toFolderPath.trim().isEmpty) {
+      throw Exception('Missing required parameter: toFolderPath');
+    }
+    if (toFolderName == null || toFolderName.trim().isEmpty) {
+      throw Exception('Missing required parameter: toFolderName');
+    }
+
+    final sourcePath = _normalizePath('${fromFolderPath.trim()}${Platform.pathSeparator}${fromFolderName.trim()}');
+    final destinationPath = _normalizePath('${toFolderPath.trim()}${Platform.pathSeparator}${toFolderName.trim()}');
+
+    return (sourcePath: sourcePath, destinationPath: destinationPath);
+  }
+
+  Future<void> _copyFolderInternal(String sourcePath, String destinationPath) async {
+    final sourceDirectory = Directory(sourcePath);
+    if (!await sourceDirectory.exists()) {
+      throw Exception('Source folder does not exist: $sourcePath');
+    }
+
+    final destinationDirectory = Directory(destinationPath);
+    if (await destinationDirectory.exists()) {
+      throw Exception('Destination folder already exists: $destinationPath');
+    }
+
+    await _copyDirectoryRecursively(sourceDirectory, destinationDirectory);
+  }
+
+  Future<void> _moveFolderInternal(String sourcePath, String destinationPath) async {
+    final sourceDirectory = Directory(sourcePath);
+    if (!await sourceDirectory.exists()) {
+      throw Exception('Source folder does not exist: $sourcePath');
+    }
+
+    final destinationDirectory = Directory(destinationPath);
+    if (await destinationDirectory.exists()) {
+      throw Exception('Destination folder already exists: $destinationPath');
+    }
+
+    await destinationDirectory.parent.create(recursive: true);
+
+    try {
+      await sourceDirectory.rename(destinationPath);
+    } on FileSystemException {
+      await _copyDirectoryRecursively(sourceDirectory, destinationDirectory);
+      await sourceDirectory.delete(recursive: true);
+    }
+  }
+
+  Future<void> _copyDirectoryRecursively(Directory source, Directory destination) async {
+    await destination.create(recursive: true);
+
+    await for (final entity in source.list(recursive: false, followLinks: false)) {
+      final childName = _lastPathSegment(entity.path);
+      final targetPath = '${destination.path}${Platform.pathSeparator}$childName';
+
+      if (entity is File) {
+        await entity.copy(targetPath);
+      } else if (entity is Directory) {
+        await _copyDirectoryRecursively(entity, Directory(targetPath));
+      } else if (entity is Link) {
+        final target = await entity.target();
+        await Link(targetPath).create(target, recursive: true);
+      }
+    }
+  }
+
+  String _lastPathSegment(String path) {
+    final normalized = path.replaceAll('\\', '/');
+    final lastSeparator = normalized.lastIndexOf('/');
+    if (lastSeparator == -1) {
+      return normalized;
+    }
+    return normalized.substring(lastSeparator + 1);
   }
 
   Future<String> _loadHelperFunctions() async {

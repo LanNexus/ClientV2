@@ -36,6 +36,34 @@ async function run(executable, launchCommandOrArgs) {
     return sendMessage('run', message);
 }
 
+async function installed(details) {
+    var message = JSON.stringify(details ?? {});
+    var result = await sendMessage('installed', message);
+
+    if (result && result.startsWith && result.startsWith('error:')) {
+        var parts = result.split(':');
+        var exitCode = parts[1];
+        var errorMessage = parts.slice(2).join(':');
+        throw new Error('Installed notification failed (Exit code ' + exitCode + '): ' + errorMessage);
+    }
+
+    return result;
+}
+
+async function uninstalled(details) {
+    var message = JSON.stringify(details ?? {});
+    var result = await sendMessage('uninstalled', message);
+
+    if (result && result.startsWith && result.startsWith('error:')) {
+        var parts = result.split(':');
+        var exitCode = parts[1];
+        var errorMessage = parts.slice(2).join(':');
+        throw new Error('Uninstalled notification failed (Exit code ' + exitCode + '): ' + errorMessage);
+    }
+
+    return result;
+}
+
 async function updateRegistry(hive, key, nameVar, value) {
     var message = JSON.stringify({
         hive: hive,
@@ -98,6 +126,9 @@ async function createFile(pathOrFilePath, nameOrContent, contentOrLines) {
         ? rawContent.map((line) => (line == null ? '' : String(line))).join('\n')
         : (rawContent == null ? '' : String(rawContent));
 
+    // Normalize to Unix line endings (LF)
+    normalizedContent = normalizedContent.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+
     var message = JSON.stringify({
         filePath: filePath,
         content: normalizedContent
@@ -134,6 +165,135 @@ async function createFolder(path, name) {
         var exitCode = parts[1];
         var errorMessage = parts.slice(2).join(':');
         throw new Error('Create folder failed (Exit code ' + exitCode + '): ' + errorMessage);
+    }
+
+    return result;
+}
+
+function _joinPath(path, name) {
+    return [path, name]
+        .map((segment) => (segment == null ? '' : String(segment)).replace(/^[\\/]+|[\\/]+$/g, ''))
+        .filter((segment) => segment.length > 0)
+        .join('/');
+}
+
+async function copyFolder(fromFolderPath, fromFolderName, toFolderPath, toFolderName) {
+    var sourceFolderPath;
+    var destinationFolderPath;
+
+    // Overload A: copyFolder(sourceFullPath, destinationFullPath)
+    // Overload B: copyFolder(fromPath, fromName, toPath, toName)
+    if (typeof toFolderPath === 'undefined' && typeof toFolderName === 'undefined') {
+        sourceFolderPath = fromFolderPath;
+        destinationFolderPath = fromFolderName;
+    } else {
+        sourceFolderPath = _joinPath(fromFolderPath, fromFolderName);
+        destinationFolderPath = _joinPath(toFolderPath, toFolderName);
+    }
+
+    var message = JSON.stringify({
+        sourceFolderPath: sourceFolderPath,
+        destinationFolderPath: destinationFolderPath
+    });
+
+    var result = await sendMessage('copyFolder', message);
+
+    if (result && result.startsWith && result.startsWith('error:')) {
+        var parts = result.split(':');
+        var exitCode = parts[1];
+        var errorMessage = parts.slice(2).join(':');
+        throw new Error('Copy folder failed (Exit code ' + exitCode + '): ' + errorMessage);
+    }
+
+    return result;
+}
+
+async function moveFolder(fromFolderPath, fromFolderName, toFolderPath, toFolderName) {
+    var sourceFolderPath;
+    var destinationFolderPath;
+
+    // Overload A: moveFolder(sourceFullPath, destinationFullPath)
+    // Overload B: moveFolder(fromPath, fromName, toPath, toName)
+    if (typeof toFolderPath === 'undefined' && typeof toFolderName === 'undefined') {
+        sourceFolderPath = fromFolderPath;
+        destinationFolderPath = fromFolderName;
+    } else {
+        sourceFolderPath = _joinPath(fromFolderPath, fromFolderName);
+        destinationFolderPath = _joinPath(toFolderPath, toFolderName);
+    }
+
+    var message = JSON.stringify({
+        sourceFolderPath: sourceFolderPath,
+        destinationFolderPath: destinationFolderPath
+    });
+
+    var result = await sendMessage('moveFolder', message);
+
+    if (result && result.startsWith && result.startsWith('error:')) {
+        var parts = result.split(':');
+        var exitCode = parts[1];
+        var errorMessage = parts.slice(2).join(':');
+        throw new Error('Move folder failed (Exit code ' + exitCode + '): ' + errorMessage);
+    }
+
+    return result;
+}
+
+async function copyPath(fromFolderPath, fromFolderName, toFolderPath, toFolderName) {
+    return copyFolder(fromFolderPath, fromFolderName, toFolderPath, toFolderName);
+}
+
+async function movePath(fromFolderPath, fromFolderName, toFolderPath, toFolderName) {
+    return moveFolder(fromFolderPath, fromFolderName, toFolderPath, toFolderName);
+}
+
+async function removeFile(pathOrFilePath, name) {
+    var filePath;
+
+    // Overload A: removeFile(fullPath)
+    // Overload B: removeFile(path, fileName)
+    if (typeof name === 'undefined') {
+        filePath = pathOrFilePath;
+    } else {
+        filePath = [pathOrFilePath, name]
+            .map((segment) => (segment == null ? '' : String(segment)).replace(/^[\\/]+|[\\/]+$/g, ''))
+            .filter((segment) => segment.length > 0)
+            .join('/');
+    }
+
+    var message = JSON.stringify({
+        filePath: filePath
+    });
+
+    var result = await sendMessage('removeFile', message);
+
+    if (result && result.startsWith && result.startsWith('error:')) {
+        var parts = result.split(':');
+        var exitCode = parts[1];
+        var errorMessage = parts.slice(2).join(':');
+        throw new Error('Remove file failed (Exit code ' + exitCode + '): ' + errorMessage);
+    }
+
+    return result;
+}
+
+async function removeFolder(path, name) {
+    var folderPath = [path, name]
+        .map((segment) => (segment == null ? '' : String(segment)).replace(/^[\\/]+|[\\/]+$/g, ''))
+        .filter((segment) => segment.length > 0)
+        .join('/');
+
+    var message = JSON.stringify({
+        folderPath: folderPath
+    });
+
+    var result = await sendMessage('removeFolder', message);
+
+    if (result && result.startsWith && result.startsWith('error:')) {
+        var parts = result.split(':');
+        var exitCode = parts[1];
+        var errorMessage = parts.slice(2).join(':');
+        throw new Error('Remove folder failed (Exit code ' + exitCode + '): ' + errorMessage);
     }
 
     return result;

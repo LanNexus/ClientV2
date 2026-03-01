@@ -30,6 +30,10 @@ class _AvatarEditorWidgetState extends State<AvatarEditorWidget> {
   ];
 
   String _formatSectionName(String section) {
+    if (section == 'lannexus') {
+      return 'Lan Nexus';
+    }
+
     // Convert camelCase to Title Case
     final result = section.replaceAllMapped(RegExp(r'([A-Z])'), (match) => ' ${match.group(0)}');
     return result[0].toUpperCase() + result.substring(1);

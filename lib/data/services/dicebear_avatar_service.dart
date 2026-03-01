@@ -167,10 +167,12 @@ enum AvataaarsClothing {
 enum AvataaarsClothingGraphic {
   bat('bat'),
   bear('bear'),
+  continuum('continuum'),
   cumbia('cumbia'),
   deer('deer'),
   diamond('diamond'),
   hola('hola'),
+  lanNexus('lannexus'),
   pizza('pizza'),
   resist('resist'),
   skull('skull'),

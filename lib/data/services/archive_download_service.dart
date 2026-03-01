@@ -7,6 +7,9 @@ import 'auth_service.dart';
 /// Download progress callback (bytesReceived, totalBytes)
 typedef ProgressCallback = void Function(int bytesReceived, int totalBytes);
 
+/// Extraction progress callback (processedBytes, totalBytes)
+typedef ExtractProgressCallback = void Function(int processedBytes, int totalBytes);
+
 /// Status update callback
 typedef StatusUpdateCallback = void Function(String message);
 
@@ -84,7 +87,12 @@ class ArchiveDownloadService {
   }
 
   /// Extracts a zip archive to the specified destination directory
-  Future<void> extractZip(String zipPath, String destinationPath) async {
+  Future<void> extractZip(
+    String zipPath,
+    String destinationPath, {
+    ExtractProgressCallback? onExtractProgress,
+    StatusUpdateCallback? onStatusUpdate,
+  }) async {
     print('[EXTRACT] Starting extraction...');
     print('[EXTRACT] Archive path: $zipPath');
 
@@ -143,6 +151,7 @@ class ArchiveDownloadService {
     }
 
     print('[EXTRACT] Archive contains ${archive.length} entries');
+    onStatusUpdate?.call('Preparing extraction...');
 
     // Create destination directory
     final destDir = Directory(destinationPath);
@@ -152,9 +161,15 @@ class ArchiveDownloadService {
 
     print('[EXTRACT] Extracting ${archive.length} files to: $destinationPath');
 
+    final totalExtractBytes = archive.where((entry) => entry.isFile).fold<int>(0, (sum, entry) => sum + entry.size);
+
     // Extract files
     int extractedCount = 0;
     int dirCount = 0;
+    int processedEntries = 0;
+    int processedBytes = 0;
+    final totalEntries = archive.length;
+
     for (final file in archive) {
       final filename = path.join(destinationPath, file.name);
 
@@ -163,6 +178,7 @@ class ArchiveDownloadService {
         await outFile.parent.create(recursive: true);
         await outFile.writeAsBytes(file.content as List<int>);
         extractedCount++;
+        processedBytes += file.size;
         if (extractedCount <= 5) {
           print('[EXTRACT]   File: ${file.name} (${file.size} bytes)');
         }
@@ -170,6 +186,21 @@ class ArchiveDownloadService {
         final dir = Directory(filename);
         await dir.create(recursive: true);
         dirCount++;
+      }
+
+      processedEntries++;
+      onExtractProgress?.call(processedBytes, totalExtractBytes);
+
+      if (processedEntries % 25 == 0 || processedEntries == totalEntries) {
+        if (totalExtractBytes > 0) {
+          final extractedMb = processedBytes / (1024 * 1024);
+          final totalMb = totalExtractBytes / (1024 * 1024);
+          onStatusUpdate?.call(
+            'Extracting files... (${extractedMb.toStringAsFixed(1)} MB / ${totalMb.toStringAsFixed(1)} MB)',
+          );
+        } else {
+          onStatusUpdate?.call('Extracting files... ($processedEntries/$totalEntries)');
+        }
       }
     }
 
@@ -184,6 +215,7 @@ class ArchiveDownloadService {
     String installDirectory,
     String gameName, {
     ProgressCallback? onDownloadProgress,
+    ExtractProgressCallback? onExtractProgress,
     StatusUpdateCallback? onStatusUpdate,
   }) async {
     // Create temporary download path
@@ -206,7 +238,7 @@ class ArchiveDownloadService {
       // Extract to install directory
       final extractPath = path.join(installDirectory, gameName);
       onStatusUpdate?.call('Download complete! Extracting to: $extractPath');
-      await extractZip(downloadPath, extractPath);
+      await extractZip(downloadPath, extractPath, onExtractProgress: onExtractProgress, onStatusUpdate: onStatusUpdate);
 
       // Clean up downloaded archive
       onStatusUpdate?.call('Cleaning up temporary files...');

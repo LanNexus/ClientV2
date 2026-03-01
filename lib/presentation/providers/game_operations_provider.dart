@@ -63,6 +63,7 @@ class GameOperationsProvider extends ChangeNotifier {
         onDownloadProgress: (bytesReceived, totalBytes) async {
           if (totalBytes > 0) {
             final progress = bytesReceived / totalBytes;
+            final uiProgress = progress * 0.8;
             final mbReceived = bytesReceived / (1024 * 1024);
             final mbTotal = totalBytes / (1024 * 1024);
 
@@ -70,26 +71,55 @@ class GameOperationsProvider extends ChangeNotifier {
             final now = DateTime.now();
             if (_lastTaskbarUpdate == null || now.difference(_lastTaskbarUpdate!) >= _taskbarUpdateInterval) {
               _lastTaskbarUpdate = now;
-              await windowManager.setProgressBar(progress);
+              await windowManager.setProgressBar(uiProgress);
             }
 
             progressController.add(
               InstallProgress(
                 status: 'Downloading: ${mbReceived.toStringAsFixed(1)} MB / ${mbTotal.toStringAsFixed(1)} MB',
-                downloadProgress: progress,
+                downloadProgress: uiProgress,
+                isComplete: false,
+              ),
+            );
+          }
+        },
+        onExtractProgress: (processedBytes, totalBytes) async {
+          if (totalBytes > 0) {
+            final extractProgress = processedBytes / totalBytes;
+            final uiProgress = 0.8 + (extractProgress * 0.18); // Reserve 80-98% for extraction
+            final mbProcessed = processedBytes / (1024 * 1024);
+            final mbTotal = totalBytes / (1024 * 1024);
+
+            final now = DateTime.now();
+            if (_lastTaskbarUpdate == null || now.difference(_lastTaskbarUpdate!) >= _taskbarUpdateInterval) {
+              _lastTaskbarUpdate = now;
+              await windowManager.setProgressBar(uiProgress);
+            }
+
+            progressController.add(
+              InstallProgress(
+                status: 'Extracting files: ${mbProcessed.toStringAsFixed(1)} MB / ${mbTotal.toStringAsFixed(1)} MB',
+                downloadProgress: uiProgress,
                 isComplete: false,
               ),
             );
           }
         },
         onStatusUpdate: (status) {
-          progressController.add(
-            InstallProgress(
-              status: status,
-              downloadProgress: status.contains('Downloading') ? 0.0 : 1.0,
-              isComplete: false,
-            ),
-          );
+          final lowerStatus = status.toLowerCase();
+          double progress = 0.0;
+
+          if (lowerStatus.contains('extract')) {
+            progress = 0.8;
+          } else if (lowerStatus.contains('running install script')) {
+            progress = 0.98;
+          } else if (lowerStatus.contains('cleaning up')) {
+            progress = 0.99;
+          } else if (lowerStatus.contains('install complete') || lowerStatus.contains('installation complete')) {
+            progress = 1.0;
+          }
+
+          progressController.add(InstallProgress(status: status, downloadProgress: progress, isComplete: false));
         },
       );
 

@@ -1186,6 +1186,14 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
       final installPath = _currentInstallPath ?? widget.game.installPath;
 
       if (installPath != null) {
+        final hasUninstallScript = widget.game.uninstallScript != null && widget.game.uninstallScript!.isNotEmpty;
+        if (hasUninstallScript) {
+          final uninstallResult = await _opsProvider.uninstallGame(widget.game, installPath);
+          if (!uninstallResult.success) {
+            throw Exception(uninstallResult.message);
+          }
+        }
+
         String? directoryToDelete;
 
         // Check if it's a file or directory

@@ -12,4 +12,6 @@ class ExitCode {
   static const int uacCancelled = 9;
   static const int fileCreateFailed = 10;
   static const int folderCreateFailed = 11;
+  static const int fileRemoveFailed = 12;
+  static const int folderRemoveFailed = 13;
 }
