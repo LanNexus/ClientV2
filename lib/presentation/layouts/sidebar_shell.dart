@@ -17,6 +17,7 @@ import '../../data/services/auth_service.dart';
 import '../../data/services/sip_bridges_websocket_service.dart';
 
 import '../../data/services/dicebear_avatar_service.dart';
+import '../../data/services/app_settings_service.dart';
 import '../../core/utils/developer_tools_state.dart';
 import 'title_bar_shell.dart';
 
@@ -59,6 +60,8 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
 
   late final SipBackendService _sipBackend;
   late final DeveloperToolsState _devToolsState;
+  final AppSettingsService _settingsService = AppSettingsService();
+  bool _showInstalledOnly = false;
 
   @override
   void initState() {
@@ -67,6 +70,24 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
     _sipBackend.addListener(_onSipBackendChanged);
     _devToolsState = DeveloperToolsState();
     _devToolsState.addListener(_onDevToolsStateChanged);
+    _loadSettings();
+  }
+
+  Future<void> _loadSettings() async {
+    final showInstalledOnly = await _settingsService.getShowInstalledOnly();
+    if (mounted) {
+      setState(() {
+        _showInstalledOnly = showInstalledOnly;
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(_PersistentNavSidebar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.location != widget.location) {
+      _loadSettings();
+    }
   }
 
   @override
@@ -126,6 +147,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
     final isOnSettingsDeveloper = widget.location == '/settings/developer';
 
     final hasSelectedServer = SelectedServer.server != null;
+    final canShowDashboard = hasSelectedServer || _showInstalledOnly;
     final isSipRegistered = _sipBackend.registrationState.state == RegistrationStateEnum.REGISTERED;
     final canShowVoiceRooms = hasSelectedServer && isSipRegistered;
     final avatarProvider = AvatarConfigProvider();
@@ -207,7 +229,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
               ),
 
               _AnimatedSidebarItem(
-                show: hasSelectedServer,
+                show: canShowDashboard,
                 child: withTopHighlight(
                   isSelected: isOnDashboard,
                   child: ListTile(

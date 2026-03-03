@@ -18,11 +18,12 @@ class GameLoading extends GameState {
 
 class GameLoaded extends GameState {
   final List<Game> games;
+  final int hiddenGamesCount;
 
-  const GameLoaded(this.games);
+  const GameLoaded(this.games, {this.hiddenGamesCount = 0});
 
   @override
-  List<Object?> get props => [games];
+  List<Object?> get props => [games, hiddenGamesCount];
 }
 
 class GameError extends GameState {

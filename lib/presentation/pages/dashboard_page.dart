@@ -274,12 +274,30 @@ class _DashboardPageState extends State<DashboardPage> {
                     children: [
                       Icon(Icons.sports_esports_outlined, size: 64, color: colorScheme.onSurfaceVariant),
                       const SizedBox(height: 16),
-                      Text('No games found', style: Theme.of(context).textTheme.titleLarge),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Add some games to get started',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
-                      ),
+                      if (state.hiddenGamesCount > 0) ...[
+                        Text(
+                          '${state.hiddenGamesCount} ${state.hiddenGamesCount == 1 ? 'game is' : 'games are'} hidden',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Only installed games are shown.',
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+                        ),
+                        const SizedBox(height: 16),
+                        FilledButton.icon(
+                          onPressed: () => context.read<GameBloc>().add(ShowAllGames(context: context)),
+                          icon: const Icon(Icons.visibility),
+                          label: const Text('Show all games'),
+                        ),
+                      ] else ...[
+                        Text('No games found', style: Theme.of(context).textTheme.titleLarge),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Add some games to get started',
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+                        ),
+                      ],
                     ],
                   ),
                 ),

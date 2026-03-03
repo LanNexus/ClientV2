@@ -27,6 +27,7 @@ class GameBloc extends Bloc<GameEvent, GameState> {
     on<GameUpdatedFromWebSocket>(_onGameUpdatedFromWebSocket);
     on<GameDeletedFromWebSocket>(_onGameDeletedFromWebSocket);
     on<ClearGames>(_onClearGames);
+    on<ShowAllGames>(_onShowAllGames);
 
     _attachWebSocketStreams(repository);
   }
@@ -180,22 +181,33 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       // Force installedOnly=true in offline mode, otherwise use user setting
       final shouldFilterInstalled = isOffline || showInstalledOnly;
 
-      // Load games with settings (offline mode is automatic when no server available)
-      final games = await repository.getGames(
-        fetchFromApi: true,
-        offlineMode: false,
-        installedOnly: shouldFilterInstalled,
-      );
-      final sortedGames = _sortGames(games);
-      emit(GameLoaded(sortedGames));
+      // Always fetch all games from API, then filter in memory so we can report hidden count
+      final allGames = await repository.getGames(fetchFromApi: true, offlineMode: false, installedOnly: false);
+      final sortedAll = _sortGames(allGames);
+
+      List<Game> displayGames;
+      int hiddenCount = 0;
+      if (shouldFilterInstalled) {
+        displayGames = sortedAll.where((g) => g.installPath != null && g.installPath!.isNotEmpty).toList();
+        hiddenCount = sortedAll.length - displayGames.length;
+      } else {
+        displayGames = sortedAll;
+      }
+
+      emit(GameLoaded(displayGames, hiddenGamesCount: hiddenCount));
       // Precache images after emitting loaded state
       if (event.context != null) {
-        _precacheGameImages(sortedGames, event.context);
+        _precacheGameImages(displayGames, event.context);
       }
     } catch (e, stackTrace) {
       await Sentry.captureException(e, stackTrace: stackTrace, hint: Hint.withMap({'context': 'Loading games'}));
       emit(GameError(e.toString()));
     }
+  }
+
+  Future<void> _onShowAllGames(ShowAllGames event, Emitter<GameState> emit) async {
+    await _settingsService.setShowInstalledOnly(false);
+    add(LoadGames(context: event.context));
   }
 
   Future<void> _onClearGames(ClearGames event, Emitter<GameState> emit) async {

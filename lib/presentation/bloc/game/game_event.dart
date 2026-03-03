@@ -75,3 +75,12 @@ class GameDeletedFromWebSocket extends GameEvent {
 class ClearGames extends GameEvent {
   const ClearGames();
 }
+
+class ShowAllGames extends GameEvent {
+  final BuildContext? context;
+
+  const ShowAllGames({this.context});
+
+  @override
+  List<Object?> get props => [context];
+}

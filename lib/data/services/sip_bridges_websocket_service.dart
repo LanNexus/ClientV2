@@ -30,12 +30,7 @@ class SipBridgeParticipant {
       extra?['machineId']?.toString() ??
       extra?['userID']?.toString() ??
       extra?['userId']?.toString();
-  String? get avatar =>
-      extra?['avatar']?.toString() ??
-      extra?['imageURL']?.toString() ??
-      extra?['imageUrl']?.toString() ??
-      extra?['jpgImageURL']?.toString() ??
-      extra?['svgImageURL']?.toString();
+  String? get avatar => extra?['jpgImageURL']?.toString() ?? extra?['svgImageURL']?.toString();
 
   factory SipBridgeParticipant.fromJson(Map<String, dynamic> json) {
     final extraB64 = json['extraB64']?.toString();
@@ -68,7 +63,7 @@ class SipBridgeRoom {
         json['displayName']?.toString() ?? json['display_name']?.toString() ?? json['name']?.toString();
     final parsedBridge = (json['bridge']?.toString() ?? json['roomId']?.toString() ?? '').trim();
 
-    return SipBridgeRoom(
+    final sipBridgeRoom = SipBridgeRoom(
       bridge: parsedBridge,
       talking: json['talking']?.toString(),
       displayName: parsedDisplayName?.trim().isEmpty == true ? null : parsedDisplayName?.trim(),
@@ -80,6 +75,8 @@ class SipBridgeRoom {
           )
           .toList(),
     );
+    debugPrint(sipBridgeRoom.participants[0].avatar);
+    return sipBridgeRoom;
   }
 }
 
@@ -462,11 +459,44 @@ class SipBridgesWebSocketService extends ChangeNotifier {
         continue;
       }
 
-      _bridges[existingIndex] = patchRoom;
+      final existingRoom = _bridges[existingIndex];
+      // Preserve participant extra/avatar data from existing room when the patch
+      // (e.g. bridge_talking) doesn't carry the full extra payload.
+      final mergedParticipants = patchRoom.participants.map((patchParticipant) {
+        if (patchParticipant.extra != null) {
+          return patchParticipant;
+        }
+        final existing = existingRoom.participants.firstWhere(
+          (p) => p.channel == patchParticipant.channel,
+          orElse: () => patchParticipant,
+        );
+        return SipBridgeParticipant(
+          user: patchParticipant.user,
+          channel: patchParticipant.channel,
+          talking: patchParticipant.talking,
+          extra: existing.extra,
+          extraB64: existing.extraB64,
+        );
+      }).toList();
+
+      _bridges[existingIndex] = SipBridgeRoom(
+        bridge: patchRoom.bridge,
+        talking: patchRoom.talking,
+        participants: mergedParticipants,
+        displayName: patchRoom.displayName ?? existingRoom.displayName,
+      );
     }
   }
 
   void _applyBridgeOccupancyState(List<SipBridgeRoom> activeRooms) {
+    // Snapshot existing participant extra data keyed by bridge -> channel before
+    // clearing, so _applyBridgePatch can re-hydrate avatar/machineId even when
+    // bridge_state messages don't carry the full extra payload.
+    final extraByBridgeAndChannel = <String, Map<String, SipBridgeParticipant>>{};
+    for (final room in _bridges) {
+      extraByBridgeAndChannel[room.bridge] = {for (final p in room.participants) p.channel: p};
+    }
+
     for (var index = 0; index < _bridges.length; index++) {
       final existing = _bridges[index];
       _bridges[index] = SipBridgeRoom(
@@ -477,7 +507,41 @@ class SipBridgesWebSocketService extends ChangeNotifier {
       );
     }
 
-    _applyBridgePatch(activeRooms);
+    // Patch with extra fallback from snapshot
+    for (final patchRoom in activeRooms) {
+      final existingIndex = _bridges.indexWhere((room) => room.bridge == patchRoom.bridge);
+      final snapshotParticipants = extraByBridgeAndChannel[patchRoom.bridge] ?? {};
+
+      final mergedParticipants = patchRoom.participants.map((p) {
+        if (p.extra != null) {
+          return p;
+        }
+        final snapshot = snapshotParticipants[p.channel];
+        if (snapshot == null) {
+          return p;
+        }
+        return SipBridgeParticipant(
+          user: p.user,
+          channel: p.channel,
+          talking: p.talking,
+          extra: snapshot.extra,
+          extraB64: snapshot.extraB64,
+        );
+      }).toList();
+
+      final mergedRoom = SipBridgeRoom(
+        bridge: patchRoom.bridge,
+        talking: patchRoom.talking,
+        participants: mergedParticipants,
+        displayName: patchRoom.displayName ?? _bridges.elementAtOrNull(existingIndex)?.displayName,
+      );
+
+      if (existingIndex == -1) {
+        _bridges.add(mergedRoom);
+      } else {
+        _bridges[existingIndex] = mergedRoom;
+      }
+    }
   }
 
   void _applyBridgeCreated(String bridgeId) {

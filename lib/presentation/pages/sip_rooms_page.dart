@@ -415,11 +415,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
               ]
             : const [BoxShadow(offset: Offset(0, 5), color: Colors.transparent, blurRadius: 18, spreadRadius: 1)],
       ),
-      child: CircleAvatar(
-        radius: radius,
-        backgroundColor: Colors.transparent,
-        child: _buildParticipantAvatar(context, participant, radius: radius, isTalking: isTalking),
-      ),
+      child: _buildParticipantAvatar(context, participant, radius: radius, isTalking: isTalking),
     );
   }
 
@@ -473,7 +469,14 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
   }) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final avatarProvider = _participantAvatarProvider(participant);
 
+    // Prefer server-provided avatar for any participant when available.
+    if (avatarProvider != null && avatarProvider is NetworkImage) {
+      return SizedBox(width: radius * 2, height: radius * 2, child: Image.network(avatarProvider.url));
+    }
+
+    // Current user with no server avatar → use locally generated DiceBear.
     if (_isCurrentUserParticipant(participant)) {
       return DiceBearAvatarService.toCircularAvatar(
         _avatarProvider.generateAvatarWithFeatures(
@@ -484,10 +487,10 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
       );
     }
 
+    // Other participants with no avatar → initials fallback.
     return CircleAvatar(
       radius: radius,
       backgroundColor: isTalking ? colorScheme.primary : colorScheme.secondaryContainer,
-      foregroundImage: _participantAvatarProvider(participant),
       child: Text(
         _participantInitials(participant.user),
         style: textTheme.labelMedium?.copyWith(
