@@ -15,8 +15,6 @@ class AvatarConfigProvider extends ChangeNotifier {
 
   final AuthService _authService = AuthService();
 
-  bool _isLoaded = false;
-
   AvatarConfigProvider._internal() {
     _loadFromLocalStorage();
   }
@@ -186,12 +184,6 @@ class AvatarConfigProvider extends ChangeNotifier {
     _saveToLocalStorage();
   }
 
-  void setBackgroundColor(Color value) {
-    _backgroundColor = value;
-    notifyListeners();
-    _saveToLocalStorage();
-  }
-
   void setEyes(AvataaarsEyes value) {
     _eyes = value;
     notifyListeners();
@@ -279,10 +271,8 @@ class AvatarConfigProvider extends ChangeNotifier {
             ? _hexToColor(clothesColorValue)
             : Color(clothesColorValue ?? 0xFF3C4F5C);
 
-        final backgroundColorValue = config['backgroundColor'];
-        _backgroundColor = backgroundColorValue is String
-            ? _hexToColor(backgroundColorValue)
-            : (backgroundColorValue != null ? Color(backgroundColorValue as int) : null);
+        // backgroundColor is intentionally NOT loaded from prefs.
+        // It is always theme-driven at runtime via notifyThemeChanged().
 
         _eyes = AvataaarsEyes.values.firstWhere(
           (e) => e.value == config['eyes'],
@@ -291,7 +281,6 @@ class AvatarConfigProvider extends ChangeNotifier {
 
         notifyListeners();
       }
-      _isLoaded = true;
     } catch (e, stackTrace) {
       print('Error loading avatar config: $e');
       await Sentry.captureException(
@@ -303,17 +292,11 @@ class AvatarConfigProvider extends ChangeNotifier {
   }
 
   /// Called whenever the app theme changes.
-  /// Updates [_backgroundColor] in memory and re-syncs the avatar URL to the
-  /// server only when the color has actually changed, and only once the config
-  /// has finished loading from prefs (guards against corrupting the stored config
-  /// by saving null fields during the async init window).
-  Future<void> notifyThemeChanged(Color primaryContainer) async {
-    if (!_isLoaded) return; // prefs not ready yet — skip
-    if (_backgroundColor?.value == primaryContainer.value) return;
+  /// Updates [_backgroundColor] in-memory only — synchronously, no server call.
+  /// The new color will be included automatically the next time any avatar
+  /// feature is edited (which triggers _saveToLocalStorage → _syncToServer).
+  void notifyThemeChanged(Color primaryContainer) {
     _backgroundColor = primaryContainer;
-    // Only re-sync to server — do NOT call _saveToLocalStorage because the
-    // background is theme-driven and should not be persisted as a user preference.
-    await _syncToServer();
   }
 
   // Save avatar configuration to local storage
@@ -334,7 +317,6 @@ class AvatarConfigProvider extends ChangeNotifier {
         'clothing': _clothing?.value,
         'clothingGraphic': _clothingGraphic?.value,
         'clothesColor': _clothesColor != null ? _colorToHex(_clothesColor!) : null,
-        'backgroundColor': _backgroundColor != null ? _colorToHex(_backgroundColor!) : null,
         'eyes': _eyes?.value,
       };
 
@@ -520,7 +502,6 @@ class AvatarConfigProvider extends ChangeNotifier {
       'clothing': _clothing?.value,
       'clothingGraphic': _clothingGraphic?.value,
       'clothesColor': _clothesColor != null ? _colorToHex(_clothesColor!) : null,
-      'backgroundColor': _backgroundColor != null ? _colorToHex(_backgroundColor!) : null,
       'eyes': _eyes?.value,
     };
     await prefs!.setString(_storageKey, jsonEncode(config));
@@ -734,17 +715,8 @@ class AvatarConfigProvider extends ChangeNotifier {
             _clothesColor = value is String ? _hexToColor(value) : Color(value);
           }
 
-          if (config['backgroundColor'] != null) {
-            final value = config['backgroundColor'];
-            if (value is List && value.isNotEmpty) {
-              final colorHex = value[0];
-              _backgroundColor = colorHex is String ? _hexToColor(colorHex) : Color(colorHex);
-            } else if (value is String) {
-              _backgroundColor = _hexToColor(value);
-            } else if (value is int) {
-              _backgroundColor = Color(value);
-            }
-          }
+          // backgroundColor is intentionally not loaded from server — it is
+          // always theme-driven at runtime via notifyThemeChanged().
 
           _eyes = AvataaarsEyes.values.firstWhere(
             (e) => e.value == config['eyes'],
