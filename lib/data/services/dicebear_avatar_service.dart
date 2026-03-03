@@ -167,7 +167,6 @@ enum AvataaarsClothing {
 enum AvataaarsClothingGraphic {
   bat('bat'),
   bear('bear'),
-  continuum('continuum'),
   cumbia('cumbia'),
   deer('deer'),
   diamond('diamond'),
