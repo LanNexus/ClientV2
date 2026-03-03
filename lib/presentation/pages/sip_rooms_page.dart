@@ -419,7 +419,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
     );
   }
 
-  ImageProvider<Object>? _participantAvatarProvider(SipBridgeParticipant participant) {
+  String? _participantAvatarProvider(SipBridgeParticipant participant) {
     final avatarUrl = participant.avatar?.trim();
     if (avatarUrl == null || avatarUrl.isEmpty) {
       return null;
@@ -431,7 +431,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
       return null;
     }
 
-    return NetworkImage(avatarUrl);
+    return avatarUrl;
   }
 
   bool _isCurrentUserParticipant(SipBridgeParticipant participant) {
@@ -485,19 +485,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
 
     // Other participants: prefer server-provided avatar when available.
     if (avatarProvider != null) {
-      return CircleAvatar(
-        radius: radius,
-        backgroundColor: isTalking ? colorScheme.primary : colorScheme.secondaryContainer,
-        foregroundImage: avatarProvider,
-        onForegroundImageError: (_, __) {},
-        child: Text(
-          _participantInitials(participant.user),
-          style: textTheme.labelMedium?.copyWith(
-            color: isTalking ? colorScheme.onPrimary : colorScheme.onSecondaryContainer,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      );
+      return SizedBox(width: radius * 2, height: radius * 2, child: Image.network(avatarProvider));
     }
 
     // No avatar → initials fallback.
