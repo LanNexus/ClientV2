@@ -28,6 +28,7 @@ import 'presentation/bloc/game/game_state.dart';
 import 'presentation/bloc/game_schedule/game_schedule_bloc.dart';
 import 'presentation/bloc/game_schedule/game_schedule_event.dart';
 import 'presentation/pages/server_discovery_page.dart';
+import 'presentation/providers/avatar_config_provider.dart';
 import 'presentation/pages/dashboard_page.dart';
 import 'presentation/pages/settings_page.dart';
 import 'presentation/pages/game_detail_page.dart';
@@ -514,6 +515,9 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
             debugShowCheckedModeBanner: false,
             routerConfig: router,
             builder: (context, child) {
+              // Keep avatar background colour in sync with the current theme so
+              // the server-side URL always reflects the user's primaryContainer.
+              AvatarConfigProvider().notifyThemeChanged(Theme.of(context).colorScheme.primaryContainer);
               // Add UpdateDialogListener
               return Stack(
                 children: [

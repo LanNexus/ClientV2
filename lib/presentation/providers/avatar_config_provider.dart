@@ -29,8 +29,11 @@ class AvatarConfigProvider extends ChangeNotifier {
   }
 
   // Helper function to parse hex string to Color
+  // Stored as 6-char RGB hex (no alpha), so prepend 'ff' for full opacity.
   Color _hexToColor(String hex) {
-    return Color(int.parse(hex, radix: 16));
+    final normalized = hex.startsWith('#') ? hex.substring(1) : hex;
+    final argbHex = normalized.length == 6 ? 'ff$normalized' : normalized;
+    return Color(int.parse(argbHex, radix: 16));
   }
 
   // Current avatar configuration
@@ -277,7 +280,7 @@ class AvatarConfigProvider extends ChangeNotifier {
         final backgroundColorValue = config['backgroundColor'];
         _backgroundColor = backgroundColorValue is String
             ? _hexToColor(backgroundColorValue)
-            : Color(backgroundColorValue ?? 0xFFFF69B4);
+            : (backgroundColorValue != null ? Color(backgroundColorValue as int) : null);
 
         _eyes = AvataaarsEyes.values.firstWhere(
           (e) => e.value == config['eyes'],
@@ -294,6 +297,15 @@ class AvatarConfigProvider extends ChangeNotifier {
         hint: Hint.withMap({'context': 'Loading avatar config'}),
       );
     }
+  }
+
+  /// Called whenever the app theme changes.
+  /// Updates [_backgroundColor] to [primaryContainer] and re-syncs the avatar
+  /// URL to the server only when the color has actually changed.
+  Future<void> notifyThemeChanged(Color primaryContainer) async {
+    if (_backgroundColor?.value == primaryContainer.value) return;
+    _backgroundColor = primaryContainer;
+    await _saveToLocalStorage();
   }
 
   // Save avatar configuration to local storage
@@ -314,6 +326,7 @@ class AvatarConfigProvider extends ChangeNotifier {
         'clothing': _clothing?.value,
         'clothingGraphic': _clothingGraphic?.value,
         'clothesColor': _clothesColor != null ? _colorToHex(_clothesColor!) : null,
+        'backgroundColor': _backgroundColor != null ? _colorToHex(_backgroundColor!) : null,
         'eyes': _eyes?.value,
       };
 

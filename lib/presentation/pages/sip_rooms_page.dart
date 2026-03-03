@@ -471,23 +471,36 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
     final textTheme = Theme.of(context).textTheme;
     final avatarProvider = _participantAvatarProvider(participant);
 
-    // Prefer server-provided avatar for any participant when available.
-    if (avatarProvider != null && avatarProvider is NetworkImage) {
-      return SizedBox(width: radius * 2, height: radius * 2, child: Image.network(avatarProvider.url));
-    }
-
-    // Current user with no server avatar → use locally generated DiceBear.
+    // Current user: always render locally with theme-based background.
+    // Background is a local rendering concern — not baked into the server URL.
     if (_isCurrentUserParticipant(participant)) {
       return DiceBearAvatarService.toCircularAvatar(
         _avatarProvider.generateAvatarWithFeatures(
           size: (radius * 100).round(),
-          backgroundColor: colorScheme.onSurfaceVariant,
+          backgroundColor: colorScheme.primaryContainer,
         ),
         radius: radius,
       );
     }
 
-    // Other participants with no avatar → initials fallback.
+    // Other participants: prefer server-provided avatar when available.
+    if (avatarProvider != null) {
+      return CircleAvatar(
+        radius: radius,
+        backgroundColor: isTalking ? colorScheme.primary : colorScheme.secondaryContainer,
+        foregroundImage: avatarProvider,
+        onForegroundImageError: (_, __) {},
+        child: Text(
+          _participantInitials(participant.user),
+          style: textTheme.labelMedium?.copyWith(
+            color: isTalking ? colorScheme.onPrimary : colorScheme.onSecondaryContainer,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      );
+    }
+
+    // No avatar → initials fallback.
     return CircleAvatar(
       radius: radius,
       backgroundColor: isTalking ? colorScheme.primary : colorScheme.secondaryContainer,
@@ -504,11 +517,9 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
   Widget _buildActionBarUserAvatar(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
 
-    return Container(
-      child: DiceBearAvatarService.toCircularAvatar(
-        _avatarProvider.generateAvatarWithFeatures(size: 32, backgroundColor: colorScheme.surfaceContainerHighest),
-        radius: 25,
-      ),
+    return DiceBearAvatarService.toCircularAvatar(
+      _avatarProvider.generateAvatarWithFeatures(size: 50, backgroundColor: colorScheme.primaryContainer),
+      radius: 25,
     );
   }
 

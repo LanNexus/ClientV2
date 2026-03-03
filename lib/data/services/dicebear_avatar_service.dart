@@ -556,6 +556,42 @@ class DiceBearAvatarService {
     return _generatePublicUrl(avatar);
   }
 
+  /// Injects (or replaces) the backgroundColor param in a local avatar URL.
+  /// The local service uses a base64url-encoded JSON `q` param.
+  /// Returns the original URL unchanged if it is not a local avatar URL or
+  /// if the `q` param cannot be decoded.
+  static String injectBackgroundColor(String avatarUrl, Color color) {
+    try {
+      final uri = Uri.tryParse(avatarUrl);
+      if (uri == null) return avatarUrl;
+
+      // Only modify local avatar-lannexus URLs.
+      if (!avatarUrl.startsWith(_localAvatarUrl)) return avatarUrl;
+
+      final qParam = uri.queryParameters['q'];
+      if (qParam == null || qParam.isEmpty) return avatarUrl;
+
+      // Decode base64url → JSON.
+      final base64Standard = qParam.replaceAll('-', '+').replaceAll('_', '/');
+      final padded = base64Standard.padRight((base64Standard.length + 3) ~/ 4 * 4, '=');
+      final decoded = utf8.decode(base64Decode(padded));
+      final Map<String, dynamic> json = jsonDecode(decoded);
+
+      // Inject background color (6-char hex, no alpha prefix).
+      json['backgroundColor'] = [_toHex(color)];
+
+      // Re-encode.
+      final newJsonStr = jsonEncode(json);
+      final newBytes = utf8.encode(newJsonStr);
+      final newBase64 = base64Encode(newBytes);
+      final newBase64url = newBase64.replaceAll('+', '-').replaceAll('/', '_').replaceAll(RegExp(r'=+$'), '');
+
+      return uri.replace(queryParameters: {'q': newBase64url}).toString();
+    } catch (_) {
+      return avatarUrl;
+    }
+  }
+
   /// Generate fallback URL for when local service fails
   static String generateFallbackUrl(DiceBearAvatar avatar) {
     return _generatePublicUrl(avatar);
