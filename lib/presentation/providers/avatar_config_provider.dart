@@ -15,6 +15,8 @@ class AvatarConfigProvider extends ChangeNotifier {
 
   final AuthService _authService = AuthService();
 
+  bool _isLoaded = false;
+
   AvatarConfigProvider._internal() {
     _loadFromLocalStorage();
   }
@@ -289,6 +291,7 @@ class AvatarConfigProvider extends ChangeNotifier {
 
         notifyListeners();
       }
+      _isLoaded = true;
     } catch (e, stackTrace) {
       print('Error loading avatar config: $e');
       await Sentry.captureException(
@@ -300,12 +303,17 @@ class AvatarConfigProvider extends ChangeNotifier {
   }
 
   /// Called whenever the app theme changes.
-  /// Updates [_backgroundColor] to [primaryContainer] and re-syncs the avatar
-  /// URL to the server only when the color has actually changed.
+  /// Updates [_backgroundColor] in memory and re-syncs the avatar URL to the
+  /// server only when the color has actually changed, and only once the config
+  /// has finished loading from prefs (guards against corrupting the stored config
+  /// by saving null fields during the async init window).
   Future<void> notifyThemeChanged(Color primaryContainer) async {
+    if (!_isLoaded) return; // prefs not ready yet — skip
     if (_backgroundColor?.value == primaryContainer.value) return;
     _backgroundColor = primaryContainer;
-    await _saveToLocalStorage();
+    // Only re-sync to server — do NOT call _saveToLocalStorage because the
+    // background is theme-driven and should not be persisted as a user preference.
+    await _syncToServer();
   }
 
   // Save avatar configuration to local storage
