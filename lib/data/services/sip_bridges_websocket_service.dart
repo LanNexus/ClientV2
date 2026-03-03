@@ -75,7 +75,6 @@ class SipBridgeRoom {
           )
           .toList(),
     );
-    debugPrint(sipBridgeRoom.participants[0].avatar);
     return sipBridgeRoom;
   }
 }
