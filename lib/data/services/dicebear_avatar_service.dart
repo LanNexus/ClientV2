@@ -642,9 +642,9 @@ class _CachedCircularAvatarState extends State<_CachedCircularAvatar> {
   @override
   void didUpdateWidget(_CachedCircularAvatar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // Check if parameters changed by comparing URLs
+    // Check if parameters changed by comparing URLs or radius
     final newUrl = DiceBearAvatarService.generateUrl(widget.avatar);
-    if (newUrl != _currentUrl) {
+    if (newUrl != _currentUrl || oldWidget.radius != widget.radius) {
       setState(() {
         _currentUrl = newUrl;
         _avatarWidget = _buildAvatar(_currentUrl, widget.radius * 2, widget.radius * 2);

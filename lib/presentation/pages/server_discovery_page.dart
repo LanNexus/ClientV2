@@ -526,6 +526,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
             else if (_filteredServers.isEmpty)
               // Show loading/empty state or offline option
               SliverFillRemaining(
+                hasScrollBody: false,
                 child: _isLocalStorageInitialized && _localStorage != null
                     ? FutureBuilder<List<Map<String, dynamic>>>(
                         future: _localStorage!.getCachedGames(),

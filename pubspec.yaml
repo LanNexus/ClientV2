@@ -97,6 +97,8 @@ flutter:
   assets:
     - assets/logo.png
     - assets/logo-white.png
+    - assets/logo-text.png
+    - assets/logo-text-white.png
     - assets/icons/48x48.png
     - assets/icons/icon.png
     - assets/icons/icon-white.png
