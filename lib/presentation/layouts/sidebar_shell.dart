@@ -192,9 +192,12 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
                     onTap: () => context.push('/avatar-editor'),
                     child: Stack(
                       children: [
-                        DiceBearAvatarService.toCircularAvatar(
-                          avatarProvider.generateAvatarWithFeatures(backgroundColor: colorScheme.primaryContainer),
-                          radius: 18,
+                        Hero(
+                          tag: 'avatar-hero',
+                          child: DiceBearAvatarService.toCircularAvatar(
+                            avatarProvider.generateAvatarWithFeatures(backgroundColor: colorScheme.primaryContainer),
+                            radius: 18,
+                          ),
                         ),
                         Positioned(
                           bottom: 0,
