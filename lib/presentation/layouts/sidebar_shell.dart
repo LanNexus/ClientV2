@@ -47,8 +47,15 @@ class _AnimatedSidebarItem extends StatelessWidget {
 class _PersistentNavSidebar extends StatefulWidget {
   final String location;
   final bool isPermanent;
+  final bool isCollapsed;
+  final VoidCallback? onToggleCollapsed;
 
-  const _PersistentNavSidebar({required this.location, required this.isPermanent});
+  const _PersistentNavSidebar({
+    required this.location,
+    required this.isPermanent,
+    this.isCollapsed = false,
+    this.onToggleCollapsed,
+  });
 
   @override
   State<_PersistentNavSidebar> createState() => _PersistentNavSidebarState();
@@ -62,6 +69,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
   late final DeveloperToolsState _devToolsState;
   final AppSettingsService _settingsService = AppSettingsService();
   bool _showInstalledOnly = false;
+  bool _isAvatarHovered = false;
 
   @override
   void initState() {
@@ -109,6 +117,216 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
     }
   }
 
+  Widget _buildCollapsedItem({
+    required IconData icon,
+    required String tooltip,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: tooltip,
+      preferBelow: false,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 2.0),
+        child: Material(
+          color: isSelected ? colorScheme.primaryContainer.withValues(alpha: 0.6) : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onTap,
+            child: SizedBox(
+              height: 44,
+              child: Center(child: Icon(icon, color: isSelected ? colorScheme.primary : colorScheme.onSurfaceVariant)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCollapsed(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final location = widget.location;
+
+    final isOnDiscovery = location == '/';
+    final isOnDashboard = location == '/dashboard';
+    final isOnSchedules = location == '/schedules';
+    final isOnSipRooms = location == '/sip-rooms';
+    final isOnSettings = location.startsWith('/settings');
+
+    final hasSelectedServer = SelectedServer.server != null;
+    final canShowDashboard = hasSelectedServer || _showInstalledOnly;
+    final isSipRegistered = _sipBackend.registrationState.state == RegistrationStateEnum.REGISTERED;
+    final canShowVoiceRooms = hasSelectedServer && isSipRegistered;
+    final avatarProvider = AvatarConfigProvider();
+
+    return Column(
+      children: [
+        // Collapsed header with small icon, avatar, and expand button
+        Container(
+          decoration: BoxDecoration(color: colorScheme.primary),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12.0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Image.asset(
+                  _shouldUseWhiteLogo(colorScheme.primaryContainer)
+                      ? 'assets/icons/icon-white.png'
+                      : 'assets/icons/icon.png',
+                  width: 32,
+                  height: 32,
+                  fit: BoxFit.contain,
+                ),
+                const SizedBox(height: 10),
+                MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  onEnter: (_) => WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) setState(() => _isAvatarHovered = true);
+                  }),
+                  onExit: (_) => WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) setState(() => _isAvatarHovered = false);
+                  }),
+                  child: GestureDetector(
+                    onTap: () => context.push('/avatar-editor'),
+                    child: Stack(
+                      children: [
+                        DiceBearAvatarService.toCircularAvatar(
+                          avatarProvider.generateAvatarWithFeatures(backgroundColor: colorScheme.primaryContainer),
+                          radius: 18,
+                        ),
+                        Positioned(
+                          bottom: 0,
+                          right: 0,
+                          child: AnimatedOpacity(
+                            opacity: _isAvatarHovered ? 1.0 : 0.0,
+                            duration: const Duration(milliseconds: 200),
+                            child: Container(
+                              padding: const EdgeInsets.all(2),
+                              decoration: BoxDecoration(
+                                color: colorScheme.primaryContainer,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: colorScheme.primary, width: 1.5),
+                              ),
+                              child: Icon(Icons.edit, size: 10, color: colorScheme.onPrimaryContainer),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Tooltip(
+                  message: 'Expand sidebar',
+                  child: SizedBox(
+                    child: Material(
+                      color: colorScheme.primaryContainer.withValues(alpha: 0.3),
+                      borderRadius: BorderRadius.circular(8),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: widget.onToggleCollapsed,
+                        child: Center(
+                          child: SizedBox(
+                            height: 25,
+                            width: 25,
+                            child: Icon(Icons.chevron_right, size: 18, color: colorScheme.onPrimary),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            children: [
+              if (canShowDashboard)
+                _buildCollapsedItem(
+                  icon: Icons.dashboard,
+                  tooltip: 'Game Library',
+                  isSelected: isOnDashboard,
+                  onTap: () {
+                    if (!isOnDashboard) context.go('/dashboard');
+                  },
+                ),
+              if (canShowVoiceRooms)
+                _buildCollapsedItem(
+                  icon: Icons.call,
+                  tooltip: 'Voice Rooms',
+                  isSelected: isOnSipRooms,
+                  onTap: () {
+                    if (!isOnSipRooms) context.go('/sip-rooms');
+                  },
+                ),
+              if (hasSelectedServer)
+                _buildCollapsedItem(
+                  icon: Icons.calendar_month,
+                  tooltip: 'Game Schedules',
+                  isSelected: isOnSchedules,
+                  onTap: () {
+                    if (!isOnSchedules) context.go('/schedules');
+                  },
+                ),
+              _buildCollapsedItem(
+                icon: Icons.settings,
+                tooltip: 'Settings',
+                isSelected: isOnSettings,
+                onTap: () {
+                  if (!isOnSettings) context.go('/settings/general');
+                },
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        _buildCollapsedItem(
+          icon: Icons.router,
+          tooltip: 'Server Discovery',
+          isSelected: isOnDiscovery,
+          onTap: () async {
+            if (!isOnDiscovery) {
+              final gameBloc = context.read<GameBloc>();
+              if (gameBloc.repository is GameRepositoryImpl) {
+                final repository = gameBloc.repository as GameRepositoryImpl;
+                repository.apiDataSource?.dispose();
+              }
+              if (gameBloc.launcherService?.sessionTracker != null) {
+                await gameBloc.launcherService!.sessionTracker!.dispose();
+              }
+              try {
+                final authService = AuthService();
+                await authService.dispose(_sipBackend);
+                final bridgesService = SipBridgesWebSocketService.instance;
+                await bridgesService.disconnect();
+              } catch (e) {
+                debugPrint('Error during SIP/user cleanup: \$e');
+              }
+              if (gameBloc.repository is GameRepositoryImpl) {
+                (gameBloc.repository as GameRepositoryImpl).dispose();
+              }
+              final dataSource = GameDataSource();
+              final storageService = GameStorageService();
+              final imageCacheService = ImageCacheService();
+              imageCacheService.initialize();
+              final offlineRepository = GameRepositoryImpl(dataSource, storageService, imageCacheService);
+              gameBloc.updateRepository(offlineRepository);
+              SelectedServer.server = null;
+              gameBloc.add(const ClearGames());
+              context.go('/');
+            }
+          },
+        ),
+        const SizedBox(height: 4),
+      ],
+    );
+  }
+
   bool _shouldUseWhiteLogo(Color backgroundColor) {
     final HSLColor hsl = HSLColor.fromColor(backgroundColor);
     final isHotPink = hsl.hue >= 250 && hsl.hue <= 360 || hsl.hue <= 40 && hsl.saturation >= 0.5;
@@ -119,6 +337,19 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
   Widget build(BuildContext context) {
     super.build(context); // Required for AutomaticKeepAliveClientMixin
 
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Show collapsed view when explicitly collapsed OR during the expand
+        // animation when the container is still too narrow for ListTile leading widgets
+        if (widget.isCollapsed || constraints.maxWidth < 150) {
+          return _buildCollapsed(context);
+        }
+        return _buildExpanded(context);
+      },
+    );
+  }
+
+  Widget _buildExpanded(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final selectedTileColor = colorScheme.primaryContainer.withValues(alpha: 0.6);
     final selectedTileShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
@@ -151,7 +382,6 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
     final isSipRegistered = _sipBackend.registrationState.state == RegistrationStateEnum.REGISTERED;
     final canShowVoiceRooms = hasSelectedServer && isSipRegistered;
     final avatarProvider = AvatarConfigProvider();
-    bool isAvatarHovered = false;
 
     return Column(
       children: [
@@ -162,68 +392,91 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
               DrawerHeader(
                 margin: EdgeInsets.zero,
                 decoration: BoxDecoration(color: colorScheme.primary),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                child: Stack(
                   children: [
-                    Image.asset(
-                      _shouldUseWhiteLogo(colorScheme.primaryContainer) ? 'assets/logo-white.png' : 'assets/logo.png',
-                      width: 150,
-                      fit: BoxFit.contain,
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8.0),
-                      child: StatefulBuilder(
-                        builder: (context, setState) {
-                          return MouseRegion(
-                            cursor: SystemMouseCursors.click,
-                            onEnter: (_) => setState(() => isAvatarHovered = true),
-                            onExit: (_) => setState(() => isAvatarHovered = false),
-                            child: GestureDetector(
-                              onTap: () {
-                                if (!widget.isPermanent) {
-                                  Navigator.pop(context);
-                                }
-                                context.push('/avatar-editor');
-                              },
-                              child: Stack(
-                                children: [
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 6.0),
-                                    child: Hero(
-                                      tag: 'avatar-hero',
-                                      child: DiceBearAvatarService.toCircularAvatar(
-                                        avatarProvider.generateAvatarWithFeatures(
-                                          backgroundColor: colorScheme.primaryContainer,
+                    Positioned.fill(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Image.asset(
+                            _shouldUseWhiteLogo(colorScheme.primaryContainer)
+                                ? 'assets/logo-white.png'
+                                : 'assets/logo.png',
+                            width: 150,
+                            fit: BoxFit.contain,
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8.0),
+                            child: MouseRegion(
+                              cursor: SystemMouseCursors.click,
+                              onEnter: (_) => WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (mounted) setState(() => _isAvatarHovered = true);
+                              }),
+                              onExit: (_) => WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (mounted) setState(() => _isAvatarHovered = false);
+                              }),
+                              child: GestureDetector(
+                                onTap: () {
+                                  if (!widget.isPermanent) {
+                                    Navigator.pop(context);
+                                  }
+                                  context.push('/avatar-editor');
+                                },
+                                child: Stack(
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 6.0),
+                                      child: Hero(
+                                        tag: 'avatar-hero',
+                                        child: DiceBearAvatarService.toCircularAvatar(
+                                          avatarProvider.generateAvatarWithFeatures(
+                                            backgroundColor: colorScheme.primaryContainer,
+                                          ),
+                                          radius: 35,
                                         ),
-                                        radius: 35,
                                       ),
                                     ),
-                                  ),
-                                  Positioned(
-                                    bottom: 0,
-                                    right: 0,
-                                    child: AnimatedOpacity(
-                                      opacity: isAvatarHovered ? 1.0 : 0.0,
-                                      duration: const Duration(milliseconds: 200),
-                                      child: Container(
-                                        padding: const EdgeInsets.all(4),
-                                        decoration: BoxDecoration(
-                                          color: colorScheme.primaryContainer,
-                                          shape: BoxShape.circle,
-                                          border: Border.all(color: colorScheme.primary, width: 2),
+                                    Positioned(
+                                      bottom: 0,
+                                      right: 0,
+                                      child: AnimatedOpacity(
+                                        opacity: _isAvatarHovered ? 1.0 : 0.0,
+                                        duration: const Duration(milliseconds: 200),
+                                        child: Container(
+                                          padding: const EdgeInsets.all(4),
+                                          decoration: BoxDecoration(
+                                            color: colorScheme.primaryContainer,
+                                            shape: BoxShape.circle,
+                                            border: Border.all(color: colorScheme.primary, width: 2),
+                                          ),
+                                          child: Icon(Icons.edit, size: 16, color: colorScheme.onPrimaryContainer),
                                         ),
-                                        child: Icon(Icons.edit, size: 16, color: colorScheme.onPrimaryContainer),
                                       ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
-                          );
-                        },
+                          ),
+                        ],
                       ),
                     ),
+                    // Collapse button top-right (permanent sidebar only)
+                    if (widget.isPermanent)
+                      Positioned(
+                        top: 0,
+                        right: 0,
+                        child: Tooltip(
+                          message: 'Collapse sidebar',
+                          child: IconButton(
+                            icon: const Icon(Icons.chevron_left),
+                            iconSize: 20,
+                            color: colorScheme.onPrimary.withValues(alpha: 0.8),
+                            onPressed: widget.onToggleCollapsed,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -435,7 +688,9 @@ class SidebarShell extends StatefulWidget {
 
 class SidebarShellState extends State<SidebarShell> with SingleTickerProviderStateMixin {
   bool drawerOpen = false;
+  bool _sidebarCollapsed = false;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final AppSettingsService _settingsService = AppSettingsService();
   late AnimationController _animationController;
   String _previousLocation = '';
 
@@ -444,6 +699,9 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
     super.initState();
     _animationController = AnimationController(vsync: this, duration: const Duration(milliseconds: 300));
     _previousLocation = widget.state.uri.path;
+    _settingsService.getSidebarCollapsed().then((collapsed) {
+      if (mounted) setState(() => _sidebarCollapsed = collapsed);
+    });
 
     // Set initial state without animation for detail pages (back button pages)
     final isDetailPage =
@@ -638,13 +896,23 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
                   // Permanent sidebar on large screens
                   RepaintBoundary(
                     key: const ValueKey('permanent_sidebar'),
-                    child: Container(
-                      width: 280,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 250),
+                      curve: Curves.easeInOut,
+                      width: _sidebarCollapsed ? 68.0 : 280.0,
                       decoration: BoxDecoration(
                         color: colorScheme.surfaceContainerLow,
                         border: Border(right: BorderSide(color: colorScheme.outlineVariant, width: 1)),
                       ),
-                      child: _PersistentNavSidebar(location: location, isPermanent: true),
+                      child: _PersistentNavSidebar(
+                        location: location,
+                        isPermanent: true,
+                        isCollapsed: _sidebarCollapsed,
+                        onToggleCollapsed: () {
+                          setState(() => _sidebarCollapsed = !_sidebarCollapsed);
+                          _settingsService.setSidebarCollapsed(_sidebarCollapsed);
+                        },
+                      ),
                     ),
                   ),
                   // Main content area

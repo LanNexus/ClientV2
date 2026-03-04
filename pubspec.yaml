@@ -99,6 +99,7 @@ flutter:
     - assets/logo-white.png
     - assets/icons/48x48.png
     - assets/icons/icon.png
+    - assets/icons/icon-white.png
     - assets/icons/icon.ico
     - assets/scripts/game_context_helpers.js
   # An image asset can refer to one or more resolution-specific "variants", see

@@ -36,6 +36,7 @@ class AppSettingsService {
   static const String _sipDomainKey = 'sip_domain';
   static const String _sipPortKey = 'sip_port';
   static const String _sipUseSecureWebSocketKey = 'sip_use_secure_websocket';
+  static const String _sidebarCollapsedKey = 'sidebar_collapsed';
 
   Future<bool> getSetupCompleted() async {
     final prefs = await SharedPreferences.getInstance();
@@ -85,6 +86,16 @@ class AppSettingsService {
   Future<void> setSentryErrorReporting(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_sentryErrorReportingKey, value);
+  }
+
+  Future<bool> getSidebarCollapsed() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_sidebarCollapsedKey) ?? false;
+  }
+
+  Future<void> setSidebarCollapsed(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_sidebarCollapsedKey, value);
   }
 
   Future<SipSettings> getSipSettings() async {

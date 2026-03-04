@@ -635,11 +635,7 @@ class _WindowButtonState extends State<_WindowButton> {
             width: 46,
             height: 40,
             color: hoverColor,
-            child: Icon(
-              widget.icon,
-              size: 16,
-              color: widget.isClose && _isHovered ? Colors.white : widget.foregroundColor,
-            ),
+            child: Icon(widget.icon, size: 16, color: Colors.white),
           ),
         ),
       ),
