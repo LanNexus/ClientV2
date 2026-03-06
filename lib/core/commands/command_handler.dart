@@ -32,6 +32,9 @@ Future<void> handleCommand(List<String> args) async {
     case 'removeFolder':
       await handleRemoveFolder(args);
       break;
+    case 'findReplaceInFile':
+      await handleFindReplaceInFile(args);
+      break;
     default:
       print('Error: Unknown command: $commandName');
       exit(ExitCode.unknownCommand);
@@ -317,6 +320,61 @@ Future<void> handleRemoveFolder(List<String> args) async {
   } catch (e) {
     print('Error removing folder: $e');
     exit(ExitCode.folderRemoveFailed);
+  }
+}
+
+/// Handle findReplaceInFile command
+/// Expected args: --command findReplaceInFile <jsonArgs>
+/// Base64 decoding is handled in main before dispatching.
+/// jsonArgs contains: {"filePath": "...", "find": "...", "replace": "..."}
+Future<void> handleFindReplaceInFile(List<String> args) async {
+  if (args.length < 3) {
+    print('Error: Missing arguments for findReplaceInFile');
+    exit(ExitCode.missingArguments);
+  }
+
+  try {
+    final jsonArgs = args[2];
+    final Map<String, dynamic> params = jsonDecode(jsonArgs);
+
+    final filePath = params['filePath'] as String?;
+    final find = params['find'] as String?;
+    final replace = params['replace'] as String?;
+
+    if (filePath == null || filePath.trim().isEmpty) {
+      print('Error: Missing required parameter (filePath)');
+      exit(ExitCode.missingRequiredParameters);
+    }
+    if (find == null) {
+      print('Error: Missing required parameter (find)');
+      exit(ExitCode.missingRequiredParameters);
+    }
+    if (replace == null) {
+      print('Error: Missing required parameter (replace)');
+      exit(ExitCode.missingRequiredParameters);
+    }
+
+    final expandedPath = _expandEnvironmentVariables(filePath.trim());
+    final normalizedPath = Platform.isWindows ? expandedPath.replaceAll('/', '\\') : expandedPath;
+
+    final file = File(normalizedPath);
+    if (!await file.exists()) {
+      print('Error: File does not exist: $normalizedPath');
+      exit(ExitCode.findReplaceInFileFailed);
+    }
+
+    final content = await file.readAsString();
+    final updated = content.replaceAll(find, replace);
+    await file.writeAsString(updated, mode: FileMode.write);
+
+    print('File updated successfully: $normalizedPath');
+    exit(ExitCode.success);
+  } on FormatException catch (e) {
+    print('Error: Invalid JSON format: $e');
+    exit(ExitCode.jsonParseError);
+  } catch (e) {
+    print('Error in findReplaceInFile: $e');
+    exit(ExitCode.findReplaceInFileFailed);
   }
 }
 

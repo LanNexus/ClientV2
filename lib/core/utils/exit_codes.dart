@@ -14,4 +14,5 @@ class ExitCode {
   static const int folderCreateFailed = 11;
   static const int fileRemoveFailed = 12;
   static const int folderRemoveFailed = 13;
+  static const int findReplaceInFileFailed = 14;
 }

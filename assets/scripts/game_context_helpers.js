@@ -362,6 +362,46 @@ async function removeFile(pathOrFilePath, name) {
     return result;
 }
 
+// findReplaceInFile - reads a text file, replaces all occurrences of `find`
+// with `replace`, and writes the result back to the same file.
+//
+// Overload A: findReplaceInFile(fullFilePath, find, replace)
+// Overload B: findReplaceInFile(dir, fileName, find, replace)
+async function findReplaceInFile(pathOrFilePath, nameOrFind, findOrReplace, replaceOrUndefined) {
+    var filePath;
+    var find;
+    var replace;
+
+    if (typeof replaceOrUndefined === 'undefined') {
+        // Overload A
+        filePath = pathOrFilePath;
+        find = nameOrFind;
+        replace = findOrReplace;
+    } else {
+        // Overload B
+        filePath = _joinPath(pathOrFilePath, nameOrFind);
+        find = findOrReplace;
+        replace = replaceOrUndefined;
+    }
+
+    var message = JSON.stringify({
+        filePath: filePath,
+        find: find,
+        replace: replace
+    });
+
+    var result = await sendMessage('findReplaceInFile', message);
+
+    if (result && result.startsWith && result.startsWith('error:')) {
+        var parts = result.split(':');
+        var exitCode = parts[1];
+        var errorMessage = parts.slice(2).join(':');
+        throw new Error('Find/replace in file failed (Exit code ' + exitCode + '): ' + errorMessage);
+    }
+
+    return result;
+}
+
 async function removeFolder(path, name) {
     var folderPath = [path, name]
         .map((segment) => (segment == null ? '' : String(segment)).replace(/^[\\/]+|[\\/]+$/g, ''))

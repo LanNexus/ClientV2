@@ -182,4 +182,42 @@ void registerFileSystemHandlers(JsBridgeHandlerContext ctx) {
       return 'error:0:$e';
     }
   });
+
+  ctx.runtime.onMessage('findReplaceInFile', (dynamic message) async {
+    try {
+      final args = ctx.parseArgs(message);
+      print('Received findReplaceInFile message: $args');
+
+      final filePath = args['filePath'] as String?;
+      final find = args['find'] as String?;
+      final replace = args['replace'] as String?;
+
+      if (filePath == null || filePath.trim().isEmpty) {
+        throw Exception('Missing required parameter: filePath');
+      }
+      if (find == null) {
+        throw Exception('Missing required parameter: find');
+      }
+      if (replace == null) {
+        throw Exception('Missing required parameter: replace');
+      }
+
+      final normalizedPath = ctx.normalizePath(filePath.trim());
+      final file = File(normalizedPath);
+
+      if (!await file.exists()) {
+        throw Exception('File does not exist: $normalizedPath');
+      }
+
+      final content = await file.readAsString();
+      final updated = content.replaceAll(find, replace);
+      await file.writeAsString(updated, mode: FileMode.write);
+
+      print('File updated successfully: $normalizedPath');
+      return 'success';
+    } catch (e) {
+      print('Error handling message findReplaceInFile: $e');
+      return 'error:0:$e';
+    }
+  });
 }
