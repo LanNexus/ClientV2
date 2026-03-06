@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
@@ -104,7 +105,23 @@ class GameLauncherService {
   List<String> _extractLaunchArgs(Map<String, dynamic> args) {
     final rawLaunchArgs = args['launchArgs'];
     if (rawLaunchArgs is List) {
-      return rawLaunchArgs.where((item) => item != null).map((item) => item.toString()).toList();
+      // Array is structured as [key, value, key, value, ...] where
+      // 0-based even indices are keys/flags and odd indices are values.
+      // Keys like "+set name" containing a space need tokenizing into separate
+      // args, but values must be kept as-is so Process.start can quote them
+      // correctly (e.g. a name with a space stays one argument).
+      final items = rawLaunchArgs.where((item) => item != null).map((item) => item.toString()).toList();
+      final result = <String>[];
+      for (int i = 0; i < items.length; i++) {
+        final s = items[i];
+        final isKey = i.isEven;
+        if (isKey && s.contains(' ')) {
+          result.addAll(_tokenizeLaunchCommand(s));
+        } else {
+          result.add(s);
+        }
+      }
+      return result;
     }
 
     final rawLaunchParams = args['launchParams'];
@@ -148,7 +165,12 @@ class GameLauncherService {
       final normalizedKey = key?.toString().trim() ?? '';
       if (normalizedKey.isEmpty) return;
 
-      launchArgs.add(normalizedKey);
+      // A key like "+set name" should be two tokens, not one quoted arg.
+      if (normalizedKey.contains(' ')) {
+        launchArgs.addAll(_tokenizeLaunchCommand(normalizedKey));
+      } else {
+        launchArgs.add(normalizedKey);
+      }
 
       if (value != null) {
         final normalizedValue = value.toString();
@@ -352,14 +374,20 @@ class GameLauncherService {
     List<String> launchArguments = const [],
   }) async {
     try {
-      // Resolve the full path to the executable
-      final exeFile = File(exePath);
-      final fullExePath = workingDirectory != null
-          ? '$workingDirectory${Platform.pathSeparator}$exePath'
-          : exeFile.absolute.path;
+      // Resolve the full path to the executable.
+      // If exePath is already absolute, use it as-is to avoid path doubling.
+      // If relative, join with workingDirectory.
+      final String fullExePath;
+      if (p.isAbsolute(exePath)) {
+        fullExePath = exePath;
+      } else if (workingDirectory != null) {
+        fullExePath = p.join(workingDirectory, exePath);
+      } else {
+        fullExePath = File(exePath).absolute.path;
+      }
 
       // Use exe directory as working directory if not specified
-      final finalWorkingDir = workingDirectory ?? exeFile.parent.path;
+      final finalWorkingDir = workingDirectory ?? File(fullExePath).parent.path;
 
       print('Running: $fullExePath');
       print('Working directory: $finalWorkingDir');

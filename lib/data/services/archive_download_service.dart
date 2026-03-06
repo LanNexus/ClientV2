@@ -218,9 +218,12 @@ class ArchiveDownloadService {
     ExtractProgressCallback? onExtractProgress,
     StatusUpdateCallback? onStatusUpdate,
   }) async {
+    // Sanitize game name for use in file/directory names (colons and other chars are invalid on Windows)
+    final safeGameName = gameName.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+
     // Create temporary download path
     final tempDir = Directory.systemTemp;
-    final downloadFileName = '${gameName}_${DateTime.now().millisecondsSinceEpoch}.zip';
+    final downloadFileName = '${safeGameName}_${DateTime.now().millisecondsSinceEpoch}.zip';
     final downloadPath = path.join(tempDir.path, downloadFileName);
 
     try {
@@ -236,7 +239,7 @@ class ArchiveDownloadService {
       await downloadFile(url, downloadPath, onProgress: onDownloadProgress);
 
       // Extract to install directory
-      final extractPath = path.join(installDirectory, gameName);
+      final extractPath = path.join(installDirectory, safeGameName);
       onStatusUpdate?.call('Download complete! Extracting to: $extractPath');
       await extractZip(downloadPath, extractPath, onExtractProgress: onExtractProgress, onStatusUpdate: onStatusUpdate);
 

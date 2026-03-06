@@ -136,6 +136,7 @@ msix_config:
   identity_name: online.lan-nexus
   msix_version: 1.0.0.0
   logo_path: assets/icons/icon.png
+  capabilities: microphone, internetClient, privateNetworkClientServer
 sentry:
   upload_debug_symbols: true
   upload_source_maps: true
