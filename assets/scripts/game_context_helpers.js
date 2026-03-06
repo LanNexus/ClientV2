@@ -105,6 +105,91 @@ async function deleteRegistry(hive, key, nameVar) {
     return result;
 }
 
+// Helper: encode a string to a UTF-16LE hex string.
+// Each character becomes two hex bytes in little-endian order (e.g. 'A' → "4100").
+// The result can be passed directly as the `data` field in createHexFile patches.
+function toUtf16LE(str) {
+    var result = '';
+    for (var i = 0; i < str.length; i++) {
+        var code = str.charCodeAt(i);
+        result += (code & 0xff).toString(16).padStart(2, '0') + ((code >> 8) & 0xff).toString(16).padStart(2, '0');
+    }
+    return result;
+}
+
+// Helper: encode a string to an ANSI (Windows-1252 / Latin-1) hex string.
+// Each character becomes one hex byte (e.g. 'A' → "41").
+// The result can be passed directly as the `data` field in createHexFile patches.
+function toANSI(str) {
+    var result = '';
+    for (var i = 0; i < str.length; i++) {
+        var code = str.charCodeAt(i);
+        result += (code & 0xff).toString(16).padStart(2, '0');
+    }
+    return result;
+}
+
+// createHexFile - creates a zero-filled binary file of `size` bytes, then writes
+// each patch entry at the given byte address.
+//
+// Overload A: createHexFile(fullFilePath, size, patches)
+// Overload B: createHexFile(dir, fileName, size, patches)
+//
+// patches: Array of { address, data } where
+//   address - byte offset as a number or hex string (e.g. 0x118 or "0x118")
+//   data    - hex bytes as a string, with or without leading "0x"
+//             (e.g. "0x01", "03", or the result of toUtf16LE())
+async function createHexFile(pathOrFilePath, nameOrSize, sizeOrPatches, patchesOrUndefined) {
+    var filePath;
+    var size;
+    var patches;
+
+    if (typeof patchesOrUndefined === 'undefined') {
+        // Overload A
+        filePath = pathOrFilePath;
+        size = nameOrSize;
+        patches = sizeOrPatches;
+    } else {
+        // Overload B
+        filePath = _joinPath(pathOrFilePath, nameOrSize);
+        size = sizeOrPatches;
+        patches = patchesOrUndefined;
+    }
+
+    var normalizedPatches = (patches || []).map(function (patch) {
+        // Normalise address to a plain integer
+        var address = patch.address;
+        if (typeof address === 'string') {
+            address = parseInt(address, address.toLowerCase().startsWith('0x') ? 16 : 10);
+        }
+
+        // Normalise data to a lowercase hex string without a "0x" prefix and
+        // with an even number of digits (each pair = one byte)
+        var data = patch.data == null ? '' : String(patch.data);
+        data = data.replace(/^0x/i, '');
+        if (data.length % 2 !== 0) data = '0' + data;
+
+        return { address: address, data: data };
+    });
+
+    var message = JSON.stringify({
+        filePath: filePath,
+        size: size,
+        patches: normalizedPatches,
+    });
+
+    var result = await sendMessage('createHexFile', message);
+
+    if (result && result.startsWith && result.startsWith('error:')) {
+        var parts = result.split(':');
+        var exitCode = parts[1];
+        var errorMessage = parts.slice(2).join(':');
+        throw new Error('Create hex file failed (Exit code ' + exitCode + '): ' + errorMessage);
+    }
+
+    return result;
+}
+
 async function createFile(pathOrFilePath, nameOrContent, contentOrLines) {
     var filePath;
     var rawContent;
@@ -151,7 +236,7 @@ async function createFolder(path, name) {
     var folderPath = [path, name]
         .map((segment) => (segment == null ? '' : String(segment)).replace(/^[\\/]+|[\\/]+$/g, ''))
         .filter((segment) => segment.length > 0)
-        .join('/');
+        .join('\\');
 
     var message = JSON.stringify({
         folderPath: folderPath

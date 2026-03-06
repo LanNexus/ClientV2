@@ -22,7 +22,7 @@ class _AvatarEditorWidgetState extends State<AvatarEditorWidget> {
     'eyebrows',
     'eyes',
     'mouth',
-    'top',
+    'hair',
     'headwear',
     'facialHair',
     'accessories',
@@ -121,7 +121,7 @@ class _AvatarEditorWidgetState extends State<AvatarEditorWidget> {
       listenable: widget.avatarProvider,
       builder: (context, _) {
         switch (_selectedSection) {
-          case 'top':
+          case 'hair':
             return _buildTopOptionsWithColor();
           case 'headwear':
             return _buildHeadwearOptionsWithColor();
