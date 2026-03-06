@@ -6,6 +6,8 @@ import 'package:snap_layouts/snap_layouts.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:yaru/yaru.dart';
 import '../providers/download_state_provider.dart';
+import '../providers/download_queue_provider.dart';
+import '../../domain/entities/download_queue_item.dart';
 
 class CustomTitleBar extends StatefulWidget {
   final String title;
@@ -218,10 +220,16 @@ class _WindowsTitleBarState extends State<WindowsTitleBar> implements WindowList
                       style: TextStyle(color: widget.foregroundColor, fontSize: 13, fontWeight: FontWeight.w500),
                     ),
                     ListenableBuilder(
-                      listenable: DownloadStateProvider(),
+                      listenable: DownloadQueueProvider(),
                       builder: (context, child) {
-                        final downloadState = DownloadStateProvider();
-                        if (!downloadState.hasActiveDownloads) return const SizedBox.shrink();
+                        final q = DownloadQueueProvider();
+                        final active = q.activeItem;
+                        final queued = q.queue.where((i) => i.status == DownloadStatus.queued).length;
+                        if (active == null && queued == 0) return const SizedBox.shrink();
+                        final phase = active?.status == DownloadStatus.extracting ? 'Extracting' : 'Downloading';
+                        final label = active != null
+                            ? (queued > 0 ? '$phase · $queued queued' : phase)
+                            : '$queued queued';
                         return Padding(
                           padding: const EdgeInsets.only(left: 16),
                           child: Row(
@@ -237,7 +245,7 @@ class _WindowsTitleBarState extends State<WindowsTitleBar> implements WindowList
                               ),
                               const SizedBox(width: 8),
                               Text(
-                                '${downloadState.activeDownloadCount} downloading',
+                                label,
                                 style: TextStyle(color: widget.foregroundColor.withValues(alpha: 0.7), fontSize: 11),
                               ),
                             ],
@@ -354,10 +362,16 @@ class MacOSTitleBar extends StatelessWidget {
                         style: TextStyle(color: foregroundColor, fontSize: 13, fontWeight: FontWeight.w500),
                       ),
                       ListenableBuilder(
-                        listenable: DownloadStateProvider(),
+                        listenable: DownloadQueueProvider(),
                         builder: (context, child) {
-                          final downloadState = DownloadStateProvider();
-                          if (!downloadState.hasActiveDownloads) return const SizedBox.shrink();
+                          final q = DownloadQueueProvider();
+                          final active = q.activeItem;
+                          final queued = q.queue.where((i) => i.status == DownloadStatus.queued).length;
+                          if (active == null && queued == 0) return const SizedBox.shrink();
+                          final phase = active?.status == DownloadStatus.extracting ? 'Extracting' : 'Downloading';
+                          final label = active != null
+                              ? (queued > 0 ? '$phase · $queued queued' : phase)
+                              : '$queued queued';
                           return Padding(
                             padding: const EdgeInsets.only(left: 16),
                             child: Row(
@@ -373,7 +387,7 @@ class MacOSTitleBar extends StatelessWidget {
                                 ),
                                 const SizedBox(width: 8),
                                 Text(
-                                  '${downloadState.activeDownloadCount} downloading',
+                                  label,
                                   style: TextStyle(color: foregroundColor.withValues(alpha: 0.7), fontSize: 11),
                                 ),
                               ],
@@ -486,10 +500,16 @@ class LinuxTitleBar extends StatelessWidget {
                       style: TextStyle(color: foregroundColor, fontSize: 13, fontWeight: FontWeight.w500),
                     ),
                     ListenableBuilder(
-                      listenable: DownloadStateProvider(),
+                      listenable: DownloadQueueProvider(),
                       builder: (context, child) {
-                        final downloadState = DownloadStateProvider();
-                        if (!downloadState.hasActiveDownloads) return const SizedBox.shrink();
+                        final q = DownloadQueueProvider();
+                        final active = q.activeItem;
+                        final queued = q.queue.where((i) => i.status == DownloadStatus.queued).length;
+                        if (active == null && queued == 0) return const SizedBox.shrink();
+                        final phase = active?.status == DownloadStatus.extracting ? 'Extracting' : 'Downloading';
+                        final label = active != null
+                            ? (queued > 0 ? '$phase · $queued queued' : phase)
+                            : '$queued queued';
                         return Padding(
                           padding: const EdgeInsets.only(left: 16),
                           child: Row(
@@ -505,7 +525,7 @@ class LinuxTitleBar extends StatelessWidget {
                               ),
                               const SizedBox(width: 8),
                               Text(
-                                '${downloadState.activeDownloadCount} downloading',
+                                label,
                                 style: TextStyle(color: foregroundColor.withValues(alpha: 0.7), fontSize: 11),
                               ),
                             ],

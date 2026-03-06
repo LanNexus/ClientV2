@@ -40,6 +40,7 @@ import 'presentation/pages/sip_call_page.dart';
 import 'presentation/pages/sip_rooms_page.dart';
 import 'presentation/pages/sip_test_page.dart';
 import 'presentation/pages/licenses_page.dart';
+import 'presentation/pages/downloads_page.dart';
 import 'data/datasources/game_schedule_datasource.dart';
 import 'data/repositories/game_schedule_repository_impl.dart';
 import 'presentation/layouts/title_bar_shell.dart';
@@ -647,6 +648,7 @@ final GoRouter router = GoRouter(
           routes: [
             GoRoute(path: '/', builder: (context, state) => const ServerDiscoveryPage()),
             GoRoute(path: '/dashboard', builder: (context, state) => const DashboardPage()),
+            GoRoute(path: '/downloads', builder: (context, state) => const DownloadsPage()),
             GoRoute(path: '/schedules', builder: (context, state) => const GameSchedulesPage()),
             GoRoute(path: '/settings', redirect: (context, state) => '/settings/general'),
             GoRoute(

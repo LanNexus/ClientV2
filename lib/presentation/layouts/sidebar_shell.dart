@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:sip_ua/sip_ua.dart';
 import '../providers/server_provider.dart';
 import '../providers/avatar_config_provider.dart';
+import '../providers/download_queue_provider.dart';
 import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
 
@@ -70,6 +71,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
   late final SipBackendService _sipBackend;
   late final DeveloperToolsState _devToolsState;
   final AppSettingsService _settingsService = AppSettingsService();
+  final DownloadQueueProvider _downloadQueue = DownloadQueueProvider();
   bool _showInstalledOnly = false;
   bool _isAvatarHovered = false;
   final GlobalKey _settingsButtonKey = GlobalKey();
@@ -100,6 +102,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
     _sipBackend.addListener(_onSipBackendChanged);
     _devToolsState = DeveloperToolsState();
     _devToolsState.addListener(_onDevToolsStateChanged);
+    _downloadQueue.addListener(_onDownloadQueueChanged);
     _loadSettings();
   }
 
@@ -132,10 +135,17 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
     _sidebarController.dispose();
     _sipBackend.removeListener(_onSipBackendChanged);
     _devToolsState.removeListener(_onDevToolsStateChanged);
+    _downloadQueue.removeListener(_onDownloadQueueChanged);
     super.dispose();
   }
 
   void _onDevToolsStateChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  void _onDownloadQueueChanged() {
     if (mounted) {
       setState(() {});
     }
@@ -168,6 +178,44 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
             child: SizedBox(
               height: 44,
               child: Center(child: Icon(icon, color: isSelected ? colorScheme.primary : colorScheme.onSurfaceVariant)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCollapsedItemWithBadge({
+    required IconData icon,
+    required String tooltip,
+    required bool isSelected,
+    required int badgeCount,
+    required VoidCallback onTap,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: tooltip,
+      preferBelow: false,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 2.0),
+        child: Material(
+          color: isSelected ? colorScheme.primaryContainer.withValues(alpha: 0.6) : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onTap,
+            child: SizedBox(
+              height: 44,
+              child: Center(
+                child: badgeCount > 0
+                    ? Badge(
+                        label: Text('$badgeCount'),
+                        backgroundColor: colorScheme.primary,
+                        textColor: colorScheme.onPrimary,
+                        child: Icon(icon, color: isSelected ? colorScheme.primary : colorScheme.onSurfaceVariant),
+                      )
+                    : Icon(icon, color: isSelected ? colorScheme.primary : colorScheme.onSurfaceVariant),
+              ),
             ),
           ),
         ),
@@ -305,19 +353,19 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
   }
 
   Widget _buildCollapsedNav(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     final location = widget.location;
 
     final isOnDiscovery = location == '/';
     final isOnDashboard = location == '/dashboard';
+    final isOnDownloads = location == '/downloads';
     final isOnSchedules = location == '/schedules';
     final isOnSipRooms = location == '/sip-rooms';
-    final isOnSettings = location.startsWith('/settings');
 
     final hasSelectedServer = SelectedServer.server != null;
     final canShowDashboard = hasSelectedServer || _showInstalledOnly;
     final isSipRegistered = _sipBackend.registrationState.state == RegistrationStateEnum.REGISTERED;
     final canShowVoiceRooms = hasSelectedServer && isSipRegistered;
+    final downloadBadge = _downloadQueue.badgeCount;
 
     return Column(
       children: [
@@ -332,6 +380,16 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
                   isSelected: isOnDashboard,
                   onTap: () {
                     if (!isOnDashboard) context.go('/dashboard');
+                  },
+                ),
+              if (canShowDashboard)
+                _buildCollapsedItemWithBadge(
+                  icon: Icons.download_rounded,
+                  tooltip: 'Downloads',
+                  isSelected: isOnDownloads,
+                  badgeCount: downloadBadge,
+                  onTap: () {
+                    if (!isOnDownloads) context.go('/downloads');
                   },
                 ),
               if (canShowVoiceRooms)
@@ -645,6 +703,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
 
     final isOnDiscovery = widget.location == '/';
     final isOnDashboard = widget.location == '/dashboard';
+    final isOnDownloads = widget.location == '/downloads';
     final isOnSchedules = widget.location == '/schedules';
     final isOnSipRooms = widget.location == '/sip-rooms';
     final isOnSettings = widget.location.startsWith('/settings');
@@ -657,6 +716,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
     final canShowDashboard = hasSelectedServer || _showInstalledOnly;
     final isSipRegistered = _sipBackend.registrationState.state == RegistrationStateEnum.REGISTERED;
     final canShowVoiceRooms = hasSelectedServer && isSipRegistered;
+    final downloadBadge = _downloadQueue.badgeCount;
 
     return Column(
       children: [
@@ -680,6 +740,24 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
                       if (!isOnDashboard) {
                         context.go('/dashboard');
                       }
+                    },
+                  ),
+                ),
+              ),
+              _AnimatedSidebarItem(
+                show: canShowDashboard,
+                child: withTopHighlight(
+                  isSelected: isOnDownloads,
+                  child: ListTile(
+                    leading: downloadBadge > 0
+                        ? Badge(label: Text('$downloadBadge'), child: const Icon(Icons.download_rounded))
+                        : const Icon(Icons.download_rounded),
+                    title: const Text('Downloads'),
+                    selected: isOnDownloads,
+                    shape: selectedTileShape,
+                    onTap: () {
+                      if (!widget.isPermanent) Navigator.pop(context);
+                      if (!isOnDownloads) context.go('/downloads');
                     },
                   ),
                 ),
@@ -908,16 +986,18 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
     if (oldLocation != newLocation) {
       _previousLocation = newLocation;
 
-      // Top-level pages: Server Discovery, Game Library, Schedules, Settings, Voice Rooms
+      // Top-level pages: Server Discovery, Game Library, Downloads, Schedules, Settings, Voice Rooms
       final oldIsMenu =
           oldLocation == '/' ||
           oldLocation == '/dashboard' ||
+          oldLocation == '/downloads' ||
           oldLocation == '/schedules' ||
           oldLocation.startsWith('/settings') ||
           oldLocation == '/sip-rooms';
       final newIsMenu =
           newLocation == '/' ||
           newLocation == '/dashboard' ||
+          newLocation == '/downloads' ||
           newLocation == '/schedules' ||
           newLocation.startsWith('/settings') ||
           newLocation == '/sip-rooms';
@@ -967,6 +1047,7 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
     final isTopLevel =
         location == '/' ||
         location == '/dashboard' ||
+        location == '/downloads' ||
         location == '/schedules' ||
         location.startsWith('/settings') ||
         location == '/sip-rooms';
@@ -1036,6 +1117,7 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
     final isTopLevel =
         location == '/' ||
         location == '/dashboard' ||
+        location == '/downloads' ||
         location == '/schedules' ||
         location.startsWith('/settings') ||
         location == '/sip-rooms';
@@ -1050,14 +1132,6 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
   Widget build(BuildContext context) {
     final location = widget.state.uri.path;
     final colorScheme = Theme.of(context).colorScheme;
-
-    // Determine if current route should show sidebar
-    final isTopLevel =
-        location == '/' ||
-        location == '/dashboard' ||
-        location == '/schedules' ||
-        location.startsWith('/settings') ||
-        location == '/sip-rooms';
 
     return LayoutBuilder(
       builder: (context, constraints) {

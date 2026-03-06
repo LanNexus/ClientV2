@@ -1,8 +1,71 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as path;
 import 'package:archive/archive.dart';
 import 'auth_service.dart';
+
+// ─── Isolate entry point (must be top-level) ───────────────────────────────
+
+/// Runs inside a spawned isolate.
+/// [args] is [zipPath, destinationPath, sendPort].
+/// Messages sent back: Map with 'type' == 'progress' | 'done' | 'error'.
+Future<void> _extractZipIsolateEntry(List<dynamic> args) async {
+  final zipPath = args[0] as String;
+  final destinationPath = args[1] as String;
+  final sendPort = args[2] as SendPort;
+
+  try {
+    final file = File(zipPath);
+    if (!file.existsSync()) {
+      sendPort.send({'type': 'error', 'message': 'Archive not found: $zipPath'});
+      return;
+    }
+
+    final bytes = await file.readAsBytes();
+
+    // Validate zip signature
+    if (bytes.length < 4 || !(bytes[0] == 0x50 && bytes[1] == 0x4B && bytes[2] == 0x03 && bytes[3] == 0x04)) {
+      sendPort.send({'type': 'error', 'message': 'File does not have a valid ZIP signature'});
+      return;
+    }
+
+    Archive archive;
+    try {
+      archive = ZipDecoder().decodeBytes(bytes);
+    } catch (e) {
+      sendPort.send({'type': 'error', 'message': 'Failed to decode archive: $e'});
+      return;
+    }
+
+    if (archive.isEmpty) {
+      sendPort.send({'type': 'error', 'message': 'Archive is empty or corrupted'});
+      return;
+    }
+
+    final totalBytes = archive.where((e) => e.isFile).fold<int>(0, (sum, e) => sum + e.size);
+
+    int processedBytes = 0;
+
+    for (final entry in archive) {
+      final entryPath = path.join(destinationPath, entry.name);
+      if (entry.isFile) {
+        final outFile = File(entryPath);
+        await outFile.parent.create(recursive: true);
+        await outFile.writeAsBytes(entry.content as List<int>);
+        processedBytes += entry.size;
+        sendPort.send({'type': 'progress', 'processed': processedBytes, 'total': totalBytes});
+      } else {
+        await Directory(entryPath).create(recursive: true);
+      }
+    }
+
+    sendPort.send({'type': 'done'});
+  } catch (e) {
+    sendPort.send({'type': 'error', 'message': e.toString()});
+  }
+}
 
 /// Download progress callback (bytesReceived, totalBytes)
 typedef ProgressCallback = void Function(int bytesReceived, int totalBytes);
@@ -13,15 +76,28 @@ typedef ExtractProgressCallback = void Function(int processedBytes, int totalByt
 /// Status update callback
 typedef StatusUpdateCallback = void Function(String message);
 
+/// Thrown when a download is cancelled via the isCancelled callback
+class DownloadCancelledException implements Exception {
+  const DownloadCancelledException();
+  @override
+  String toString() => 'DownloadCancelledException';
+}
+
 /// Service for downloading and extracting game archives
 class ArchiveDownloadService {
   final AuthService _authService;
 
   ArchiveDownloadService([AuthService? authService]) : _authService = authService ?? AuthService();
 
-  /// Downloads a file from a URL and saves it to the specified path
-  /// Returns the path to the downloaded file
-  Future<String> downloadFile(String url, String destinationPath, {ProgressCallback? onProgress}) async {
+  /// Downloads a file from a URL and saves it to the specified path.
+  /// [isCancelled] is polled each chunk; throws [DownloadCancelledException] when true.
+  /// Returns the path to the downloaded file.
+  Future<String> downloadFile(
+    String url,
+    String destinationPath, {
+    ProgressCallback? onProgress,
+    bool Function()? isCancelled,
+  }) async {
     try {
       print('[DOWNLOAD] Starting download from: $url');
       print('[DOWNLOAD] Destination: $destinationPath');
@@ -59,6 +135,7 @@ class ArchiveDownloadService {
       try {
         // Use addStream to properly handle backpressure and ensure all data is written
         final stream = response.stream.map((chunk) {
+          if (isCancelled?.call() == true) throw const DownloadCancelledException();
           bytesReceived += chunk.length;
           if (onProgress != null && totalBytes > 0) {
             onProgress(bytesReceived, totalBytes);
@@ -67,6 +144,8 @@ class ArchiveDownloadService {
         });
 
         await fileSink.addStream(stream);
+      } on DownloadCancelledException {
+        rethrow; // Don't wrap cancellation
       } finally {
         await fileSink.close();
       }
@@ -81,135 +160,63 @@ class ArchiveDownloadService {
       }
 
       return destinationPath;
+    } on DownloadCancelledException {
+      rethrow; // Propagate without wrapping
     } catch (e) {
       throw Exception('Error downloading from $url: $e');
     }
   }
 
-  /// Extracts a zip archive to the specified destination directory
+  /// Extracts a zip archive to the specified destination directory.
+  /// All CPU-bound work (decoding + decompressing + writing) runs in a
+  /// dedicated Dart isolate so the UI thread stays responsive.
   Future<void> extractZip(
     String zipPath,
     String destinationPath, {
     ExtractProgressCallback? onExtractProgress,
     StatusUpdateCallback? onStatusUpdate,
   }) async {
-    print('[EXTRACT] Starting extraction...');
+    print('[EXTRACT] Starting extraction (isolate)...');
     print('[EXTRACT] Archive path: $zipPath');
 
-    final file = File(zipPath);
-    if (!await file.exists()) {
-      print('[EXTRACT] ❌ Archive file not found!');
-      throw Exception('Archive file not found: $zipPath');
-    }
+    final receivePort = ReceivePort();
+    final completer = Completer<void>();
 
-    final fileSize = await file.length();
-    print('[EXTRACT] Archive file size: $fileSize bytes');
-
-    // Read the zip file
-    print('[EXTRACT] Reading archive bytes...');
-    final bytes = await file.readAsBytes();
-    print('[EXTRACT] Read ${bytes.length} bytes from file');
-
-    print('[EXTRACT] Decoding archive...');
-
-    // Check if the file might be HTML instead of a zip
-    if (bytes.length < 100) {
-      print('[EXTRACT] ⚠️ File is suspiciously small (${bytes.length} bytes)');
-    }
-
-    final fileHeader = bytes.take(100).toList();
-    final headerString = String.fromCharCodes(fileHeader.where((b) => b >= 32 && b < 127));
-    print('[EXTRACT] File header preview: $headerString');
-
-    // Check for zip signature (PK\x03\x04)
-    if (bytes.length >= 4) {
-      final isZip = bytes[0] == 0x50 && bytes[1] == 0x4B && bytes[2] == 0x03 && bytes[3] == 0x04;
-      print('[EXTRACT] Has valid ZIP signature: $isZip');
-      if (!isZip) {
-        print(
-          '[EXTRACT] ❌ File does not have ZIP signature! First 4 bytes: [${bytes[0]}, ${bytes[1]}, ${bytes[2]}, ${bytes[3]}]',
-        );
-      }
-    }
-
-    Archive archive;
-    try {
-      archive = ZipDecoder().decodeBytes(bytes);
-      print('[EXTRACT] ✓ Archive decoded successfully');
-    } catch (e) {
-      print('[EXTRACT] ❌ Failed to decode archive: $e');
-      print(
-        '[EXTRACT] Full content (first 500 chars): ${String.fromCharCodes(bytes.take(500).where((b) => b >= 32 && b < 127))}',
-      );
-      rethrow;
-    }
-
-    if (archive.isEmpty) {
-      print('[EXTRACT] ❌ Archive is empty (0 files found)');
-      print('[EXTRACT] Full file content: ${String.fromCharCodes(bytes.where((b) => b >= 32 && b < 127))}');
-      throw Exception('Archive is empty or corrupted');
-    }
-
-    print('[EXTRACT] Archive contains ${archive.length} entries');
     onStatusUpdate?.call('Preparing extraction...');
 
-    // Create destination directory
-    final destDir = Directory(destinationPath);
-    if (!await destDir.exists()) {
-      await destDir.create(recursive: true);
-    }
+    await Isolate.spawn(_extractZipIsolateEntry, [zipPath, destinationPath, receivePort.sendPort]);
 
-    print('[EXTRACT] Extracting ${archive.length} files to: $destinationPath');
+    receivePort.listen((message) {
+      if (message is! Map) return;
+      final type = message['type'] as String?;
 
-    final totalExtractBytes = archive.where((entry) => entry.isFile).fold<int>(0, (sum, entry) => sum + entry.size);
-
-    // Extract files
-    int extractedCount = 0;
-    int dirCount = 0;
-    int processedEntries = 0;
-    int processedBytes = 0;
-    final totalEntries = archive.length;
-
-    for (final file in archive) {
-      final filename = path.join(destinationPath, file.name);
-
-      if (file.isFile) {
-        final outFile = File(filename);
-        await outFile.parent.create(recursive: true);
-        await outFile.writeAsBytes(file.content as List<int>);
-        extractedCount++;
-        processedBytes += file.size;
-        if (extractedCount <= 5) {
-          print('[EXTRACT]   File: ${file.name} (${file.size} bytes)');
+      if (type == 'progress') {
+        final processed = message['processed'] as int;
+        final total = message['total'] as int;
+        onExtractProgress?.call(processed, total);
+        if (total > 0) {
+          final pMb = processed / (1024 * 1024);
+          final tMb = total / (1024 * 1024);
+          onStatusUpdate?.call('Extracting files... (${pMb.toStringAsFixed(1)} MB / ${tMb.toStringAsFixed(1)} MB)');
         }
-      } else {
-        final dir = Directory(filename);
-        await dir.create(recursive: true);
-        dirCount++;
+      } else if (type == 'done') {
+        print('[EXTRACT] ✓ Extraction complete');
+        receivePort.close();
+        if (!completer.isCompleted) completer.complete();
+      } else if (type == 'error') {
+        final msg = message['message'] as String? ?? 'Unknown extraction error';
+        print('[EXTRACT] ❌ $msg');
+        receivePort.close();
+        if (!completer.isCompleted) completer.completeError(Exception(msg));
       }
+    });
 
-      processedEntries++;
-      onExtractProgress?.call(processedBytes, totalExtractBytes);
-
-      if (processedEntries % 25 == 0 || processedEntries == totalEntries) {
-        if (totalExtractBytes > 0) {
-          final extractedMb = processedBytes / (1024 * 1024);
-          final totalMb = totalExtractBytes / (1024 * 1024);
-          onStatusUpdate?.call(
-            'Extracting files... (${extractedMb.toStringAsFixed(1)} MB / ${totalMb.toStringAsFixed(1)} MB)',
-          );
-        } else {
-          onStatusUpdate?.call('Extracting files... ($processedEntries/$totalEntries)');
-        }
-      }
-    }
-
-    print('[EXTRACT] ✓ Successfully extracted $extractedCount files and $dirCount directories');
-    print('[EXTRACT] Destination: $destinationPath');
+    return completer.future;
   }
 
-  /// Downloads and extracts an archive in one operation
-  /// Returns the extraction path
+  /// Downloads and extracts an archive in one operation.
+  /// [isCancelled] is polled during download; throws [DownloadCancelledException] when true.
+  /// Returns the extraction path.
   Future<String> downloadAndExtract(
     String url,
     String installDirectory,
@@ -217,6 +224,7 @@ class ArchiveDownloadService {
     ProgressCallback? onDownloadProgress,
     ExtractProgressCallback? onExtractProgress,
     StatusUpdateCallback? onStatusUpdate,
+    bool Function()? isCancelled,
   }) async {
     // Sanitize game name for use in file/directory names (colons and other chars are invalid on Windows)
     final safeGameName = gameName.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
@@ -236,7 +244,7 @@ class ArchiveDownloadService {
 
       // Download the archive
       onStatusUpdate?.call('Starting download from server...');
-      await downloadFile(url, downloadPath, onProgress: onDownloadProgress);
+      await downloadFile(url, downloadPath, onProgress: onDownloadProgress, isCancelled: isCancelled);
 
       // Extract to install directory
       final extractPath = path.join(installDirectory, safeGameName);
@@ -252,6 +260,13 @@ class ArchiveDownloadService {
 
       onStatusUpdate?.call('Installation complete!');
       return extractPath;
+    } on DownloadCancelledException {
+      // Clean up partial file and rethrow
+      final archiveFile = File(downloadPath);
+      if (await archiveFile.exists()) {
+        await archiveFile.delete();
+      }
+      rethrow;
     } catch (e) {
       onStatusUpdate?.call('Error: $e');
       // Clean up on error

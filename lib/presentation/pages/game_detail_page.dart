@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_html/flutter_html.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import '../../domain/entities/game.dart';
 import '../widgets/cached_network_image.dart';
@@ -11,8 +12,9 @@ import '../../data/services/game_storage_service.dart';
 import '../../data/services/game_session_tracking_service.dart';
 import '../providers/install_directories_provider.dart';
 import '../providers/game_operations_provider.dart';
+import '../../domain/entities/download_queue_item.dart';
+import '../providers/download_queue_provider.dart';
 import '../widgets/install_location_picker_dialog.dart';
-import '../widgets/install_progress_dialog.dart';
 import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
 import '../bloc/game/game_state.dart';
@@ -32,6 +34,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
   late InstallDirectoriesProvider _provider;
   late GameOperationsProvider _opsProvider;
   late GameStorageService _storageService;
+  final _downloadQueue = DownloadQueueProvider();
   GameSessionTrackingService? _sessionTracker;
   bool _isInstalled = false;
   bool _isGameRunning = false;
@@ -54,6 +57,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     _provider = InstallDirectoriesProvider();
     _opsProvider = GameOperationsProvider.create();
     _storageService = GameStorageService();
+    _downloadQueue.addListener(_onDownloadQueueChanged);
     _initializeProvider();
     _scrollController.addListener(_onScroll);
     _initializeLogoImage();
@@ -233,6 +237,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
   void dispose() {
     _runningCheckTimer?.cancel();
     _lastPlayedUpdateTimer?.cancel();
+    _downloadQueue.removeListener(_onDownloadQueueChanged);
     WidgetsBinding.instance.removeObserver(this);
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
@@ -289,6 +294,26 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     }
   }
 
+  void _onDownloadQueueChanged() {
+    if (!mounted) return;
+    // Re-check installation whenever this game's download transitions to complete.
+    final completed = _downloadQueue.queue.any(
+      (i) => i.game.id == widget.game.id && i.status == DownloadStatus.complete,
+    );
+    if (completed) {
+      _checkInstallation();
+    }
+    setState(() {});
+  }
+
+  bool get _isGameQueued => _downloadQueue.queue.any(
+    (i) =>
+        i.game.id == widget.game.id &&
+        (i.status == DownloadStatus.queued ||
+            i.status == DownloadStatus.downloading ||
+            i.status == DownloadStatus.extracting),
+  );
+
   bool _shouldShowPlayButton() {
     // Show Play button for non-custom games (like Steam) or installed custom games
     final gameType = widget.game.type?.toLowerCase();
@@ -340,56 +365,32 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
       return;
     }
 
-    // Step 1: Ask user to select install location
+    // Ask user to select install location
     final selectedPath = await InstallLocationPickerDialog.show(context, _provider, widget.game.name);
 
     if (selectedPath == null || !mounted) {
       return; // User cancelled
     }
 
-    // Step 2: Show progress dialog and start installation
-    final progressController = StreamController<InstallProgress>.broadcast();
+    // Enqueue the download instead of launching a blocking dialog
+    DownloadQueueProvider().enqueue(widget.game, selectedPath);
 
-    // Start the installation in the background
-    final installFuture = _opsProvider.installGameWithProgress(widget.game, selectedPath, progressController);
+    if (!mounted) return;
 
-    // Show progress dialog
-    final success = await InstallProgressDialog.show(context, widget.game.name, progressController.stream);
-
-    // Wait for installation to complete
-    final result = await installFuture;
-
-    if (mounted) {
-      if (result.success) {
-        // Save install path to persistent storage
-        if (result.installPath != null) {
-          await _storageService.saveGameInstallPath(widget.game.id, result.installPath!);
-          // Update local state immediately
-          setState(() {
-            _currentInstallPath = result.installPath;
-          });
-        }
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('${widget.game.name} installed successfully!'),
-            backgroundColor: Colors.green,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-
-        // Re-check installation status
-        await _checkInstallation();
-      } else if (success == false) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to install ${widget.game.name}'),
-            backgroundColor: Colors.red,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-    }
+    // Brief confirmation snackbar
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('${widget.game.name} added to download queue'),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 3),
+        action: SnackBarAction(
+          label: 'View',
+          onPressed: () {
+            if (mounted) context.go('/downloads');
+          },
+        ),
+      ),
+    );
   }
 
   void _handlePlay() {
@@ -689,15 +690,15 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                             ),
                           )
                         : FilledButton.icon(
-                            key: const ValueKey('install-appbar'),
-                            onPressed: _handleInstall,
-                            icon: const Icon(Icons.download_rounded, size: 20),
-                            label: const Text('Install'),
+                            key: ValueKey(_isGameQueued ? 'queued-appbar' : 'install-appbar'),
+                            onPressed: _isGameQueued ? () => context.go('/downloads') : _handleInstall,
+                            icon: Icon(_isGameQueued ? Icons.queue_rounded : Icons.download_rounded, size: 20),
+                            label: Text(_isGameQueued ? 'In Queue' : 'Install'),
                             style: FilledButton.styleFrom(
                               padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 12),
                               textStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
-                              backgroundColor: colorScheme.secondary,
-                              foregroundColor: colorScheme.onSecondary,
+                              backgroundColor: _isGameQueued ? colorScheme.secondary : colorScheme.secondary,
+                              foregroundColor: _isGameQueued ? colorScheme.onSecondary : colorScheme.onSecondary,
                             ),
                           ),
                   ),
@@ -825,12 +826,16 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                   ? 'stop'
                                   : _shouldShowPlayButton()
                                   ? 'play'
+                                  : _isGameQueued
+                                  ? 'queued'
                                   : 'install',
                             ),
                             onPressed: _isGameRunning
                                 ? _handleStopGame
                                 : _shouldShowPlayButton()
                                 ? (_isLaunching ? null : _handlePlay)
+                                : _isGameQueued
+                                ? () => context.go('/downloads')
                                 : _handleInstall,
                             icon: _isLaunching && _shouldShowPlayButton()
                                 ? const SizedBox(
@@ -843,6 +848,8 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                         ? Icons.stop_rounded
                                         : _shouldShowPlayButton()
                                         ? Icons.play_arrow_rounded
+                                        : _isGameQueued
+                                        ? Icons.queue_rounded
                                         : Icons.download_rounded,
                                   ),
                             label: Text(
@@ -850,6 +857,8 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                   ? 'Stop'
                                   : _shouldShowPlayButton()
                                   ? (_isLaunching ? 'Launching...' : 'Play')
+                                  : _isGameQueued
+                                  ? 'In Queue'
                                   : 'Install',
                             ),
                             style: FilledButton.styleFrom(
@@ -860,11 +869,15 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                   ? colorScheme.error
                                   : _shouldShowPlayButton()
                                   ? null
+                                  : _isGameQueued
+                                  ? colorScheme.secondary
                                   : colorScheme.primary,
                               foregroundColor: _isGameRunning
                                   ? colorScheme.onError
                                   : _shouldShowPlayButton()
                                   ? null
+                                  : _isGameQueued
+                                  ? colorScheme.onSecondary
                                   : colorScheme.onPrimary,
                             ),
                           ),

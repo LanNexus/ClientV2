@@ -13,15 +13,17 @@ class GameOperationsService {
   GameOperationsService(this._scriptExecutor, {ArchiveDownloadService? archiveDownloader, AuthService? authService})
     : _archiveDownloader = archiveDownloader ?? ArchiveDownloadService(authService ?? AuthService());
 
-  /// Install a game using its install script
-  /// For archive type games, downloads and extracts the archive first
-  /// For Steam games, this is a no-op (games are handled via Steam protocol)
+  /// Install a game using its install script.
+  /// For archive type games, downloads and extracts the archive first.
+  /// For Steam games, this is a no-op (games are handled via Steam protocol).
+  /// [isCancelled] is polled during download; throws [DownloadCancelledException] to cancel.
   Future<GameOperationResult> installGame(
     Game game,
     String installDirectory, {
     void Function(int, int)? onDownloadProgress,
     void Function(int, int)? onExtractProgress,
     void Function(String)? onStatusUpdate,
+    bool Function()? isCancelled,
   }) async {
     // Handle Steam games differently
     if (game.type == 'steam') {
@@ -41,6 +43,7 @@ class GameOperationsService {
           onDownloadProgress: onDownloadProgress,
           onExtractProgress: onExtractProgress,
           onStatusUpdate: onStatusUpdate,
+          isCancelled: isCancelled,
         );
 
         // Execute custom install script if provided
@@ -57,6 +60,8 @@ class GameOperationsService {
           message: 'Successfully installed ${game.name}',
           installPath: extractPath,
         );
+      } on DownloadCancelledException {
+        rethrow; // Let the queue provider handle this specifically
       } catch (e) {
         return GameOperationResult(success: false, message: 'Error installing ${game.name}: $e');
       }
