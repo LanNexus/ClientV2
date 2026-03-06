@@ -72,6 +72,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
   final AppSettingsService _settingsService = AppSettingsService();
   bool _showInstalledOnly = false;
   bool _isAvatarHovered = false;
+  final GlobalKey _settingsButtonKey = GlobalKey();
 
   // Animation: 0.0 = fully expanded, 1.0 = fully collapsed
   late final AnimationController _sidebarController;
@@ -174,6 +175,135 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
     );
   }
 
+  Widget _buildCollapsedSettingsItem(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final location = widget.location;
+    final isOnSettings = location.startsWith('/settings');
+    final isOnSettingsGeneral = location == '/settings/general';
+    final isOnSettingsDirectories = location == '/settings/directories';
+    final isOnSettingsAbout = location == '/settings/about';
+    final isOnSettingsDeveloper = location == '/settings/developer';
+
+    return Tooltip(
+      message: 'Settings',
+      preferBelow: false,
+      child: Padding(
+        key: _settingsButtonKey,
+        padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 2.0),
+        child: Material(
+          color: isOnSettings ? colorScheme.primaryContainer.withValues(alpha: 0.6) : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () async {
+              final renderBox = _settingsButtonKey.currentContext?.findRenderObject() as RenderBox?;
+              if (renderBox == null) return;
+              final offset = renderBox.localToGlobal(Offset.zero);
+              final size = renderBox.size;
+
+              // Position the menu to the right of the button
+              final position = RelativeRect.fromLTRB(
+                offset.dx + size.width,
+                offset.dy,
+                offset.dx + size.width + 1,
+                offset.dy + size.height,
+              );
+
+              // Capture router before the async gap to avoid stale context
+              final router = GoRouter.of(context);
+
+              final selected = await showMenu<String>(
+                context: context,
+                position: position,
+                items: [
+                  PopupMenuItem<String>(
+                    value: '/settings/general',
+                    child: ListTile(
+                      leading: Icon(
+                        Icons.tune_rounded,
+                        color: isOnSettingsGeneral ? colorScheme.primary : null,
+                        size: 20,
+                      ),
+                      title: Text(
+                        'General',
+                        style: isOnSettingsGeneral
+                            ? TextStyle(color: colorScheme.primary, fontWeight: FontWeight.bold)
+                            : null,
+                      ),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                  PopupMenuItem<String>(
+                    value: '/settings/directories',
+                    child: ListTile(
+                      leading: Icon(
+                        Icons.folder,
+                        color: isOnSettingsDirectories ? colorScheme.primary : null,
+                        size: 20,
+                      ),
+                      title: Text(
+                        'Install Directories',
+                        style: isOnSettingsDirectories
+                            ? TextStyle(color: colorScheme.primary, fontWeight: FontWeight.bold)
+                            : null,
+                      ),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                  PopupMenuItem<String>(
+                    value: '/settings/about',
+                    child: ListTile(
+                      leading: Icon(Icons.info, color: isOnSettingsAbout ? colorScheme.primary : null, size: 20),
+                      title: Text(
+                        'About',
+                        style: isOnSettingsAbout
+                            ? TextStyle(color: colorScheme.primary, fontWeight: FontWeight.bold)
+                            : null,
+                      ),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                  if (_devToolsState.isUnlocked || kDebugMode)
+                    PopupMenuItem<String>(
+                      value: '/settings/developer',
+                      child: ListTile(
+                        leading: Icon(
+                          Icons.developer_board,
+                          color: isOnSettingsDeveloper ? colorScheme.primary : null,
+                          size: 20,
+                        ),
+                        title: Text(
+                          'Developer',
+                          style: isOnSettingsDeveloper
+                              ? TextStyle(color: colorScheme.primary, fontWeight: FontWeight.bold)
+                              : null,
+                        ),
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                ],
+              );
+
+              if (selected != null && mounted) {
+                router.go(selected);
+              }
+            },
+            child: SizedBox(
+              height: 44,
+              child: Center(
+                child: Icon(Icons.settings, color: isOnSettings ? colorScheme.primary : colorScheme.onSurfaceVariant),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildCollapsedNav(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final location = widget.location;
@@ -222,14 +352,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
                     if (!isOnSchedules) context.go('/schedules');
                   },
                 ),
-              _buildCollapsedItem(
-                icon: Icons.settings,
-                tooltip: 'Settings',
-                isSelected: isOnSettings,
-                onTap: () {
-                  if (!isOnSettings) context.go('/settings/general');
-                },
-              ),
+              _buildCollapsedSettingsItem(context),
             ],
           ),
         ),
@@ -769,6 +892,7 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
         _previousLocation == '/avatar-sync' ||
         _previousLocation == '/sip-test' ||
         _previousLocation == '/sip-call' ||
+        _previousLocation == '/licenses' ||
         _previousLocation.startsWith('/game/');
     if (isDetailPage) {
       _animationController.value = 1.0;
@@ -803,12 +927,14 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
           oldLocation == '/avatar-sync' ||
           oldLocation == '/sip-test' ||
           oldLocation == '/sip-call' ||
+          oldLocation == '/licenses' ||
           oldLocation.startsWith('/game/');
       final newIsBack =
           newLocation == '/avatar-editor' ||
           newLocation == '/avatar-sync' ||
           newLocation == '/sip-test' ||
           newLocation == '/sip-call' ||
+          newLocation == '/licenses' ||
           newLocation.startsWith('/game/');
 
       // Animate forward when going from menu page to back page
@@ -866,6 +992,7 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
         location == '/avatar-sync' ||
         location == '/sip-test' ||
         location == '/sip-call' ||
+        location == '/licenses' ||
         location.startsWith('/game/')) {
       return IconButton(
         padding: const EdgeInsets.all(0),
@@ -882,7 +1009,7 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
             return;
           }
 
-          if (location == '/sip-test' || location == '/avatar-editor') {
+          if (location == '/sip-test' || location == '/avatar-editor' || location == '/licenses') {
             context.go('/settings');
             return;
           }

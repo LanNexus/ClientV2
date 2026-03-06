@@ -361,6 +361,8 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
       return 'LAN Nexus - Voice Rooms';
     } else if (location == '/avatar-editor') {
       return 'LAN Nexus - Avatar Editor';
+    } else if (location == '/licenses') {
+      return 'LAN Nexus - Open Source Licenses';
     } else if (location == '/avatar-sync') {
       return 'LAN Nexus - Avatar Sync';
     } else if (location.startsWith('/game/')) {
@@ -394,10 +396,10 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
     final showFullCallOverlay = hasActiveCall && !_sipBackend.isCallUiMinimized && !_sipBackend.isInGroupRoom;
     const overlayAnimationDuration = Duration(milliseconds: 240);
 
-    // Add back button for avatar-editor if _leadingWidget is null
+    // Add back button for detail pages if _leadingWidget is null
     final leading =
         _leadingWidget ??
-        (location == '/avatar-editor'
+        (location == '/avatar-editor' || location == '/licenses'
             ? IconButton(
                 padding: const EdgeInsets.all(0),
                 icon: const Icon(Icons.arrow_back),

@@ -39,6 +39,7 @@ import 'presentation/pages/welcome_setup_page.dart';
 import 'presentation/pages/sip_call_page.dart';
 import 'presentation/pages/sip_rooms_page.dart';
 import 'presentation/pages/sip_test_page.dart';
+import 'presentation/pages/licenses_page.dart';
 import 'data/datasources/game_schedule_datasource.dart';
 import 'data/repositories/game_schedule_repository_impl.dart';
 import 'presentation/layouts/title_bar_shell.dart';
@@ -652,9 +653,10 @@ final GoRouter router = GoRouter(
               path: '/settings/:section',
               builder: (context, state) {
                 final section = state.pathParameters['section'] ?? 'general';
-                return SettingsPage(section: section);
+                return SettingsPage(key: ValueKey(section), section: section);
               },
             ),
+            GoRoute(path: '/licenses', builder: (context, state) => const LicensesPage()),
             GoRoute(path: '/sip-call', builder: (context, state) => const SipCallPage()),
             GoRoute(
               path: '/sip-rooms',

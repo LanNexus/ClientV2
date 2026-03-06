@@ -657,7 +657,7 @@ class _SettingsPageState extends State<SettingsPage> {
               Center(
                 child: FilledButton.tonal(
                   onPressed: () {
-                    Navigator.push(context, MaterialPageRoute(builder: (context) => const LicensesPage()));
+                    context.push('/licenses');
                   },
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,

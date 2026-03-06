@@ -21,7 +21,6 @@ class _LicensesPageState extends State<LicensesPage> {
     return Scaffold(
       body: Column(
         children: [
-          // Custom header without back button
           Container(
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
