@@ -123,7 +123,8 @@ class _SpeedGraphPainter extends CustomPainter {
 /// Compact speed label used alongside the graph, e.g. "12.3 MB/s"
 class SpeedLabel extends StatelessWidget {
   final double speedBps;
-  const SpeedLabel({super.key, required this.speedBps});
+  final Color? color;
+  const SpeedLabel({super.key, required this.speedBps, this.color});
 
   @override
   Widget build(BuildContext context) {
@@ -142,7 +143,7 @@ class SpeedLabel extends StatelessWidget {
     return Text(
       label,
       style: tt.labelMedium?.copyWith(
-        color: cs.primary,
+        color: color ?? cs.primary,
         fontWeight: FontWeight.w600,
         fontFeatures: const [ui.FontFeature.tabularFigures()],
       ),

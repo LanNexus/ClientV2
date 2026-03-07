@@ -1,3 +1,5 @@
+import 'game_package.dart';
+
 class Game {
   final String id;
   final String? gameID;
@@ -24,6 +26,7 @@ class Game {
   final String? executable; // Main binary
   final List<String>? executables; // For process monitoring
   final String? status;
+  final List<GamePackage>? packages;
 
   // Cached image paths (local file system)
   final String? cachedIconPath;
@@ -56,6 +59,7 @@ class Game {
     this.executable,
     this.executables,
     this.status,
+    this.packages,
     this.cachedIconPath,
     this.cachedLogoPath,
     this.cachedHeaderImagePath,
@@ -87,6 +91,7 @@ class Game {
     String? executable,
     List<String>? executables,
     String? status,
+    List<GamePackage>? packages,
     String? cachedIconPath,
     String? cachedLogoPath,
     String? cachedHeaderImagePath,
@@ -117,6 +122,7 @@ class Game {
       executable: executable ?? this.executable,
       executables: executables ?? this.executables,
       status: status ?? this.status,
+      packages: packages ?? this.packages,
       cachedIconPath: cachedIconPath ?? this.cachedIconPath,
       cachedLogoPath: cachedLogoPath ?? this.cachedLogoPath,
       cachedHeaderImagePath: cachedHeaderImagePath ?? this.cachedHeaderImagePath,

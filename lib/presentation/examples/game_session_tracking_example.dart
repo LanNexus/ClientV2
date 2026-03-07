@@ -1,5 +1,5 @@
-import 'package:lan_nexus/data/services/game_session_tracking_service.dart';
-import 'package:lan_nexus/domain/entities/game.dart';
+import '../../data/services/game_session_tracking_service.dart';
+import '../../domain/entities/game.dart';
 
 /// Example demonstrating how to use GameSessionTrackingService
 ///

@@ -92,9 +92,9 @@ BEGIN
             VALUE "CompanyName", "online.lan-nexus" "\0"
             VALUE "FileDescription", "Lan Nexus" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "lan_nexus" "\0"
+            VALUE "InternalName", "LanNexus" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 Lan Nexus. All rights reserved." "\0"
-            VALUE "OriginalFilename", "lan_nexus.exe" "\0"
+            VALUE "OriginalFilename", "LanNexus.exe" "\0"
             VALUE "ProductName", "Lan Nexus" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END

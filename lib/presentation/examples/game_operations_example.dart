@@ -5,19 +5,15 @@
 library;
 
 import 'package:flutter/material.dart';
-import 'package:lan_nexus/domain/entities/game.dart';
-import 'package:lan_nexus/presentation/providers/game_operations_provider.dart';
+import '../../domain/entities/game.dart';
+import '../providers/game_operations_provider.dart';
 
 // EXAMPLE 1: Using GameOperationsProvider in a widget
 class GameActionsWidget extends StatefulWidget {
   final Game game;
   final String installDirectory;
 
-  const GameActionsWidget({
-    super.key,
-    required this.game,
-    required this.installDirectory,
-  });
+  const GameActionsWidget({super.key, required this.game, required this.installDirectory});
 
   @override
   State<GameActionsWidget> createState() => _GameActionsWidgetState();
@@ -62,11 +58,7 @@ class _GameActionsWidgetState extends State<GameActionsWidget> {
             if (isInstalling)
               const Row(
                 children: [
-                  SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
+                  SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
                   SizedBox(width: 8),
                   Text('Installing...'),
                 ],
@@ -94,21 +86,13 @@ class _GameActionsWidgetState extends State<GameActionsWidget> {
 
             // Uninstall button
             if (widget.game.installPath != null && !isUninstalling)
-              IconButton(
-                onPressed: () => _handleUninstall(),
-                icon: const Icon(Icons.delete),
-                tooltip: 'Uninstall',
-              ),
+              IconButton(onPressed: () => _handleUninstall(), icon: const Icon(Icons.delete), tooltip: 'Uninstall'),
 
             // Uninstalling indicator
             if (isUninstalling)
               const Row(
                 children: [
-                  SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
+                  SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
                   SizedBox(width: 8),
                   Text('Uninstalling...'),
                 ],
@@ -120,10 +104,7 @@ class _GameActionsWidgetState extends State<GameActionsWidget> {
   }
 
   Future<void> _handleInstall() async {
-    final result = await _opsProvider.installGame(
-      widget.game,
-      widget.installDirectory,
-    );
+    final result = await _opsProvider.installGame(widget.game, widget.installDirectory);
 
     if (mounted) {
       _showResultSnackBar(result);
@@ -136,10 +117,7 @@ class _GameActionsWidgetState extends State<GameActionsWidget> {
       return;
     }
 
-    final result = await _opsProvider.playGame(
-      widget.game,
-      widget.game.installPath!,
-    );
+    final result = await _opsProvider.playGame(widget.game, widget.game.installPath!);
 
     if (mounted) {
       _showResultSnackBar(result);
@@ -157,28 +135,17 @@ class _GameActionsWidgetState extends State<GameActionsWidget> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Confirm Uninstall'),
-        content: Text(
-          'Are you sure you want to uninstall ${widget.game.name}?',
-        ),
+        content: Text('Are you sure you want to uninstall ${widget.game.name}?'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Uninstall'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Uninstall')),
         ],
       ),
     );
 
     if (confirmed != true) return;
 
-    final result = await _opsProvider.uninstallGame(
-      widget.game,
-      widget.game.installPath!,
-    );
+    final result = await _opsProvider.uninstallGame(widget.game, widget.game.installPath!);
 
     if (mounted) {
       _showResultSnackBar(result);
@@ -186,21 +153,14 @@ class _GameActionsWidgetState extends State<GameActionsWidget> {
   }
 
   void _showResultSnackBar(dynamic result) {
-    final message = result.success
-        ? result.message
-        : 'Error: ${result.message}';
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: result.success ? Colors.green : Colors.red,
-      ),
-    );
+    final message = result.success ? result.message : 'Error: ${result.message}';
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message), backgroundColor: result.success ? Colors.green : Colors.red));
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: Colors.red),
-    );
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message), backgroundColor: Colors.red));
   }
 }
 
@@ -209,18 +169,11 @@ class DirectGameOperationsExample extends StatelessWidget {
   final Game game;
   final String installDirectory;
 
-  const DirectGameOperationsExample({
-    super.key,
-    required this.game,
-    required this.installDirectory,
-  });
+  const DirectGameOperationsExample({super.key, required this.game, required this.installDirectory});
 
   @override
   Widget build(BuildContext context) {
-    return ElevatedButton(
-      onPressed: () => _installGame(context),
-      child: const Text('Install Game'),
-    );
+    return ElevatedButton(onPressed: () => _installGame(context), child: const Text('Install Game'));
   }
 
   Future<void> _installGame(BuildContext context) async {
@@ -248,12 +201,7 @@ class DirectGameOperationsExample extends StatelessWidget {
           builder: (context) => AlertDialog(
             title: Text(result.success ? 'Success' : 'Error'),
             content: Text(result.message),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('OK'),
-              ),
-            ],
+            actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))],
           ),
         );
       }
@@ -312,15 +260,8 @@ class _GameStatusExampleState extends State<GameStatusExample> {
             title: Text(widget.game.name),
             subtitle: Text(isRunning ? 'Running' : 'Not running'),
             trailing: _isChecking
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : IconButton(
-                    icon: const Icon(Icons.refresh),
-                    onPressed: _checkStatus,
-                  ),
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : IconButton(icon: const Icon(Icons.refresh), onPressed: _checkStatus),
           ),
         );
       },

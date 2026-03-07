@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import '../../domain/entities/game.dart';
+import '../../domain/entities/game_package.dart';
 import '../services/auth_service.dart';
 import '../services/reverb_websocket_service.dart';
 import '../../core/utils/dio_client.dart';
@@ -327,6 +328,9 @@ class ApiGameDataSource {
       executable: json['executable']?.toString(),
       executables: (json['executables'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
       status: json['status']?.toString(),
+      packages: (json['packages'] as List<dynamic>?)
+          ?.map((p) => GamePackage.fromJson(p as Map<String, dynamic>))
+          .toList(),
     );
   }
 

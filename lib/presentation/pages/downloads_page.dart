@@ -88,7 +88,14 @@ class _DownloadsPageState extends State<DownloadsPage> {
     // Build a concise status string
     String? statusText;
     if (activeItem != null) {
-      final phase = activeItem.status == DownloadStatus.extracting ? 'Extracting' : 'Downloading';
+      String phase;
+      if (activeItem.status == DownloadStatus.extracting) {
+        phase = activeItem.isInstallingPackages ? 'Extracting · Packages' : 'Extracting';
+      } else if (activeItem.extractedBytes > 0) {
+        phase = activeItem.isInstallingPackages ? 'Downloading & Extracting · Packages' : 'Downloading & Extracting';
+      } else {
+        phase = activeItem.isInstallingPackages ? 'Downloading · Packages' : 'Downloading';
+      }
       statusText = queuedCount > 0 ? '$phase · $queuedCount queued' : phase;
     } else if (queuedCount > 0) {
       statusText = '$queuedCount queued';
@@ -151,8 +158,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
   // ── Active download hero banner ──────────────────────────────────────────
 
   Widget _buildActiveHero(BuildContext context, DownloadQueueItem item) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
     final game = item.game;
 
     // Resolve banner image
@@ -190,6 +195,28 @@ class _DownloadsPageState extends State<DownloadsPage> {
     } else {
       bannerImage = _heroPlaceholder(context);
     }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // ── Hero image + overlays ─────────────────────────────────────
+        _buildActiveHeroImage(context, item, bannerImage),
+
+        // ── Package progress strip (visible when packages are active) ─
+        AnimatedSize(
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeInOut,
+          child: item.isInstallingPackages ? _buildPackageStrip(context, item) : const SizedBox.shrink(),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildActiveHeroImage(BuildContext context, DownloadQueueItem item, Widget bannerImage) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final game = item.game;
 
     return Stack(
       children: [
@@ -253,7 +280,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
             child: AnimatedOpacity(
               duration: const Duration(milliseconds: 600),
               curve: Curves.easeInOut,
-              opacity: item.status == DownloadStatus.extracting ? 1.0 : 0.0,
+              opacity: (item.isActive && item.extractSamples.length >= 2) ? 1.0 : 0.0,
               child: DownloadSpeedGraph(samples: item.extractSamples, color: Colors.amberAccent),
             ),
           ),
@@ -282,7 +309,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
                   _GraphLabel(
                     icon: Icons.archive_outlined,
                     label: 'Extracting',
-                    color: item.status == DownloadStatus.extracting
+                    color: (item.isActive && item.extractSamples.length >= 2)
                         ? Colors.amberAccent
                         : Colors.amberAccent.withValues(alpha: 0.4),
                   ),
@@ -348,6 +375,75 @@ class _DownloadsPageState extends State<DownloadsPage> {
           ),
         ),
       ],
+    );
+  }
+
+  // ── Package progress strip ───────────────────────────────────────────────
+
+  Widget _buildPackageStrip(BuildContext context, DownloadQueueItem item) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.3))),
+      ),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // ── Header row: spinner + label + speed ─────────────────────
+          Row(
+            children: [
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.greenAccent),
+              ),
+              const SizedBox(width: 8),
+              Icon(Icons.extension_outlined, size: 14, color: Colors.greenAccent),
+              const SizedBox(width: 5),
+              Text(
+                'Packages',
+                style: tt.labelSmall?.copyWith(color: Colors.greenAccent, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  item.packageStatusMessage,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ),
+              if (item.packageSpeedBps > 0) ...[
+                const SizedBox(width: 8),
+                SpeedLabel(speedBps: item.packageSpeedBps, color: Colors.greenAccent),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8),
+
+          // ── Speed graph or indeterminate progress bar ─────────────
+          if (item.packageSpeedSamples.length >= 2)
+            SizedBox(
+              height: 42,
+              child: DownloadSpeedGraph(samples: item.packageSpeedSamples, color: Colors.greenAccent),
+            )
+          else
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: item.packageProgress > 0 ? item.packageProgress : null,
+                minHeight: 5,
+                backgroundColor: cs.surfaceContainerHighest,
+                valueColor: const AlwaysStoppedAnimation<Color>(Colors.greenAccent),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -643,6 +739,70 @@ class _DownloadItemCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                 child: SizedBox(height: 56, child: DownloadSpeedGraph(samples: item.speedSamples)),
+              ),
+            ],
+
+            // ── Package progress (active only) ────────────────────────────
+            if (isActive && item.isInstallingPackages) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Divider + header
+                    Divider(height: 8, color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.4)),
+                    Row(
+                      children: [
+                        SizedBox(
+                          width: 11,
+                          height: 11,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.greenAccent),
+                        ),
+                        const SizedBox(width: 6),
+                        Icon(Icons.extension_outlined, size: 12, color: Colors.greenAccent),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Packages',
+                          style: Theme.of(
+                            context,
+                          ).textTheme.labelSmall?.copyWith(color: Colors.greenAccent, fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            item.packageStatusMessage,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(
+                              context,
+                            ).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                          ),
+                        ),
+                        if (item.packageSpeedBps > 0) ...[
+                          const SizedBox(width: 6),
+                          SpeedLabel(speedBps: item.packageSpeedBps, color: Colors.greenAccent),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    // Graph or progress bar
+                    if (item.packageSpeedSamples.length >= 2)
+                      SizedBox(
+                        height: 36,
+                        child: DownloadSpeedGraph(samples: item.packageSpeedSamples, color: Colors.greenAccent),
+                      )
+                    else
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: LinearProgressIndicator(
+                          value: item.packageProgress > 0 ? item.packageProgress : null,
+                          minHeight: 4,
+                          backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+                          valueColor: const AlwaysStoppedAnimation<Color>(Colors.greenAccent),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ],
 

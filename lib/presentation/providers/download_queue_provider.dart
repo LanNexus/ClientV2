@@ -32,6 +32,7 @@ class DownloadQueueProvider extends ChangeNotifier {
   // Speed tracking state (reset each time a new item starts)
   int _prevBytesSnapshot = 0;
   int _prevExtractBytesSnapshot = 0;
+  int _prevPackageBytesSnapshot = 0;
   DateTime? _prevSampleTime;
   Timer? _speedTimer;
 
@@ -122,6 +123,14 @@ class DownloadQueueProvider extends ChangeNotifier {
       speedSamples: [],
       extractSamples: [],
       clearErrorMessage: true,
+      isInstallingPackages: false,
+      packageProgress: 0.0,
+      packageStatusMessage: '',
+      packageSpeedBps: 0,
+      packageSpeedSamples: [],
+      packageBytesReceived: 0,
+      packageTotalBytes: 0,
+      clearCurrentPackageName: true,
     );
     notifyListeners();
     _processQueue();
@@ -187,6 +196,7 @@ class DownloadQueueProvider extends ChangeNotifier {
     // Reset speed tracking.
     _prevBytesSnapshot = 0;
     _prevExtractBytesSnapshot = 0;
+    _prevPackageBytesSnapshot = 0;
     _prevSampleTime = DateTime.now();
     _lastProgressUpdate = DateTime(0); // reset throttle for new item
     _speedTimer?.cancel();
@@ -201,6 +211,24 @@ class DownloadQueueProvider extends ChangeNotifier {
         game,
         installDir,
         isCancelled: () => _cancelActive,
+        onPackageProgress: (received, total, packageName, packageIndex, totalPackages) {
+          final combinedProgress = totalPackages > 0
+              ? (packageIndex + (total > 0 ? received / total : 0.0)) / totalPackages
+              : 0.0;
+          _updateItem(
+            itemId,
+            (i) => i.copyWith(
+              isInstallingPackages: true,
+              packageBytesReceived: received,
+              packageTotalBytes: total,
+              packageProgress: combinedProgress.clamp(0.0, 1.0),
+              currentPackageName: packageName,
+              packageStatusMessage:
+                  '${packageName}${totalPackages > 1 ? " (${packageIndex + 1}/$totalPackages)" : ""}'
+                  '${total > 0 ? "  ${(received / (1024 * 1024)).toStringAsFixed(1)} / ${(total / (1024 * 1024)).toStringAsFixed(1)} MB" : ""}',
+            ),
+          );
+        },
         onDownloadProgress: (received, total) {
           final isFinal = total > 0 && received >= total;
           final now = DateTime.now();
@@ -208,9 +236,19 @@ class DownloadQueueProvider extends ChangeNotifier {
             return;
           }
           _lastProgressUpdate = now;
-          final progress = total > 0 ? (received / total) * 0.80 : 0.0; // 0–80 % for download
+
+          // When extraction is running alongside download (streaming tar),
+          // the entire 0–98 % range maps to download progress (there is no
+          // separate extraction phase). Otherwise use 0–80 % for download.
+          final item = _itemById(itemId);
+          final isStreamingExtract = item != null && item.extractedBytes > 0;
+          final progressCap = isStreamingExtract ? 0.98 : 0.80;
+          final progress = total > 0 ? (received / total) * progressCap : 0.0;
           final mbR = received / (1024 * 1024);
           final mbT = total / (1024 * 1024);
+          final statusMsg = isStreamingExtract
+              ? 'Downloading & extracting  ${mbR.toStringAsFixed(1)} / ${mbT.toStringAsFixed(1)} MB'
+              : 'Downloading  ${mbR.toStringAsFixed(1)} MB / ${mbT.toStringAsFixed(1)} MB';
           _updateItem(
             itemId,
             (i) => i.copyWith(
@@ -218,11 +256,24 @@ class DownloadQueueProvider extends ChangeNotifier {
               progress: progress,
               bytesReceived: received,
               totalBytes: total,
-              statusMessage: 'Downloading  ${mbR.toStringAsFixed(1)} MB / ${mbT.toStringAsFixed(1)} MB',
+              statusMessage: statusMsg,
             ),
           );
         },
         onExtractProgress: (processed, total) {
+          // During streaming tar the status is still `downloading` and
+          // extraction runs in a background isolate. We silently update
+          // extractedBytes so the speed sampler can build the extraction
+          // graph — but we don't change status / progress (download
+          // progress already drives 0–98 %).
+          final idx = _queue.indexWhere((i) => i.id == itemId);
+          if (idx == -1) return;
+          if (_queue[idx].status == DownloadStatus.downloading) {
+            _queue[idx] = _queue[idx].copyWith(extractedBytes: processed);
+            return;
+          }
+
+          // Sequential extraction (ZIP): full UI update, 80–98 %.
           final isFinal = total > 0 && processed >= total;
           final now = DateTime.now();
           if (!isFinal && now.difference(_lastProgressUpdate).inMilliseconds < _progressThrottleMs) {
@@ -257,6 +308,9 @@ class DownloadQueueProvider extends ChangeNotifier {
           errorMessage: result.success ? null : result.message,
           completedAt: DateTime.now(),
           currentSpeedBps: 0,
+          isInstallingPackages: false,
+          packageSpeedBps: 0,
+          clearCurrentPackageName: true,
         ),
       );
 
@@ -314,8 +368,22 @@ class DownloadQueueProvider extends ChangeNotifier {
       _prevSampleTime = now;
 
       _queue[idx] = item.copyWith(currentSpeedBps: speedBps.clamp(0, double.infinity), speedSamples: newSamples);
+
+      // ── Extraction speed (streaming tar: runs alongside download) ───
+      if (item.extractedBytes > 0) {
+        final deltaExtract = item.extractedBytes - _prevExtractBytesSnapshot;
+        final extractSpeedBps = (elapsed > 0 && deltaExtract >= 0) ? deltaExtract / elapsed : 0.0;
+        final extractSpeedMBps = extractSpeedBps / (1024 * 1024);
+
+        final newExtractSamples = List<double>.from(_queue[idx].extractSamples)
+          ..add(extractSpeedMBps.clamp(0, double.infinity));
+        if (newExtractSamples.length > _speedHistoryLength) newExtractSamples.removeAt(0);
+
+        _prevExtractBytesSnapshot = item.extractedBytes;
+        _queue[idx] = _queue[idx].copyWith(extractSamples: newExtractSamples);
+      }
     } else if (item.status == DownloadStatus.extracting) {
-      // ── Extraction speed ──────────────────────────────────────────────
+      // ── Extraction speed (sequential, e.g. ZIP) ───────────────────────
       final deltaBytes = item.extractedBytes - _prevExtractBytesSnapshot;
       final speedBps = (elapsed > 0 && deltaBytes >= 0) ? deltaBytes / elapsed : 0.0;
       final speedMBps = speedBps / (1024 * 1024);
@@ -329,6 +397,24 @@ class DownloadQueueProvider extends ChangeNotifier {
       _queue[idx] = item.copyWith(
         currentSpeedBps: speedBps.clamp(0, double.infinity),
         extractSamples: newExtractSamples,
+      );
+    }
+
+    // ── Package download speed (sampled independently) ────────────────────
+    if (item.isInstallingPackages && item.packageBytesReceived > 0) {
+      final pkgDeltaBytes = item.packageBytesReceived - _prevPackageBytesSnapshot;
+      final pkgSpeedBps = (elapsed > 0 && pkgDeltaBytes >= 0) ? pkgDeltaBytes / elapsed : 0.0;
+      final pkgSpeedMBps = pkgSpeedBps / (1024 * 1024);
+
+      final newPkgSamples = List<double>.from(_queue[idx].packageSpeedSamples)
+        ..add(pkgSpeedMBps.clamp(0, double.infinity));
+      if (newPkgSamples.length > _speedHistoryLength) newPkgSamples.removeAt(0);
+
+      _prevPackageBytesSnapshot = item.packageBytesReceived;
+
+      _queue[idx] = _queue[idx].copyWith(
+        packageSpeedBps: pkgSpeedBps.clamp(0, double.infinity),
+        packageSpeedSamples: newPkgSamples,
       );
     }
 

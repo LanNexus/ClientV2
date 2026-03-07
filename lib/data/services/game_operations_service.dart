@@ -1,17 +1,25 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../domain/entities/game.dart';
 import '../services/js_script_executor_service.dart';
 import '../services/archive_download_service.dart';
 import '../services/auth_service.dart';
+import '../services/package_install_service.dart';
 
 /// Service for managing game lifecycle operations (install, uninstall, play)
 class GameOperationsService {
   final JsScriptExecutorService _scriptExecutor;
   final ArchiveDownloadService _archiveDownloader;
+  final PackageInstallService _packageInstaller;
 
-  GameOperationsService(this._scriptExecutor, {ArchiveDownloadService? archiveDownloader, AuthService? authService})
-    : _archiveDownloader = archiveDownloader ?? ArchiveDownloadService(authService ?? AuthService());
+  GameOperationsService(
+    this._scriptExecutor, {
+    ArchiveDownloadService? archiveDownloader,
+    PackageInstallService? packageInstaller,
+    AuthService? authService,
+  }) : _archiveDownloader = archiveDownloader ?? ArchiveDownloadService(authService ?? AuthService()),
+       _packageInstaller = packageInstaller ?? PackageInstallService(authService: authService);
 
   /// Install a game using its install script.
   /// For archive type games, downloads and extracts the archive first.
@@ -24,6 +32,7 @@ class GameOperationsService {
     void Function(int, int)? onExtractProgress,
     void Function(String)? onStatusUpdate,
     bool Function()? isCancelled,
+    void Function(int received, int total, String packageName, int packageIndex, int totalPackages)? onPackageProgress,
   }) async {
     // Handle Steam games differently
     if (game.type == 'steam') {
@@ -32,19 +41,53 @@ class GameOperationsService {
 
     // For archive type games, download and extract first
     if (game.type == 'Custom' && game.archives != null && game.archives!.isNotEmpty) {
+      // Shared cancellation flag so a failure in either concurrent task
+      // signals the other to stop as soon as it next checks.
+      // Declared outside try so the catch block can inspect it.
+      var parallelCancelled = false;
+
       try {
         onStatusUpdate?.call('Connecting to server...');
 
-        // Download and extract the archive
-        final extractPath = await _archiveDownloader.downloadAndExtract(
-          game.archives!,
-          installDirectory,
-          game.name,
-          onDownloadProgress: onDownloadProgress,
-          onExtractProgress: onExtractProgress,
-          onStatusUpdate: onStatusUpdate,
-          isCancelled: isCancelled,
-        );
+        // Packages (if any) are downloaded and installed concurrently with the
+        // main archive download so total installation time stays minimal.
+        final hasPackages = game.packages != null && game.packages!.isNotEmpty;
+        if (hasPackages) {
+          onStatusUpdate?.call('Downloading packages and game archive in parallel...');
+          print('[INSTALL] Installing ${game.packages!.length} package(s) in parallel with archive download');
+        }
+
+        bool combinedIsCancelled() => parallelCancelled || (isCancelled?.call() ?? false);
+
+        final archiveFuture = _archiveDownloader
+            .downloadAndExtract(
+              game.archives!,
+              installDirectory,
+              game.name,
+              onDownloadProgress: onDownloadProgress,
+              onExtractProgress: onExtractProgress,
+              onStatusUpdate: onStatusUpdate,
+              isCancelled: combinedIsCancelled,
+            )
+            .catchError((Object e) {
+              parallelCancelled = true; // cancel packages if archive fails
+              throw e;
+            });
+
+        final packageFuture = hasPackages
+            ? _packageInstaller
+                  .installPackages(game.packages!, onStatusUpdate: onStatusUpdate, onPackageProgress: onPackageProgress)
+                  .catchError((Object e) {
+                    parallelCancelled = true; // cancel archive if packages fail
+                    throw e;
+                  })
+            : Future<void>.value();
+
+        // Run archive download and package installs concurrently.  If either
+        // side fails it sets parallelCancelled so the other side aborts at its
+        // next cancellation-check point rather than running to completion.
+        final results = await Future.wait<dynamic>([archiveFuture, packageFuture]);
+        final extractPath = results[0] as String;
 
         // Execute custom install script if provided
         if (game.installScript != null && game.installScript!.isNotEmpty) {
@@ -61,7 +104,14 @@ class GameOperationsService {
           installPath: extractPath,
         );
       } on DownloadCancelledException {
-        rethrow; // Let the queue provider handle this specifically
+        // Only propagate as a user cancellation when the user actually cancelled.
+        // If parallelCancelled is set it means a package install error caused the
+        // abort — report it as a regular install failure instead.
+        if (!parallelCancelled && (isCancelled?.call() ?? false)) rethrow;
+        return GameOperationResult(
+          success: false,
+          message: 'Package install failed, aborting ${game.name} installation',
+        );
       } catch (e) {
         return GameOperationResult(success: false, message: 'Error installing ${game.name}: $e');
       }

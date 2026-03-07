@@ -402,6 +402,77 @@ async function findReplaceInFile(pathOrFilePath, nameOrFind, findOrReplace, repl
     return result;
 }
 
+// extractArchive - extracts a zip archive to a destination directory.
+//
+// Parameters:
+//   sourceZip - full path to the zip file to extract (use the packageFile variable)
+//   label     - human-readable label for status messages (e.g. "DXSETUP.zip")
+//   destDir   - directory to extract into; will be created if it doesn't exist
+//
+// Example:
+//   await extractArchive(packageFile, "DXSETUP.zip", "C:\\Temp\\DX");
+async function extractArchive(sourceZip, label, destDir) {
+    var message = JSON.stringify({
+        sourceZip: sourceZip,
+        label: label,
+        destDir: destDir
+    });
+
+    var result = await sendMessage('extractArchive', message);
+
+    if (result && result.startsWith && result.startsWith('error:')) {
+        var parts = result.split(':');
+        var exitCode = parts[1];
+        var errorMessage = parts.slice(2).join(':');
+        throw new Error('Extract archive failed (Exit code ' + exitCode + '): ' + errorMessage);
+    }
+
+    return result;
+}
+
+// runInstaller - runs an installer executable and waits for it to fully exit.
+//
+// Parameters:
+//   dir        - directory that contains the executable
+//   executable - name of the executable file (e.g. "DXSETUP.exe")
+//   args       - optional args as an object or array
+//                Object: { "/S": "", "/lang": "en" } → ["/S", "/lang", "en"]
+//                Array:  ["/S", "/norestart"]        → ["/S", "/norestart"]
+//
+// Example:
+//   await runInstaller("C:\\Temp\\DX", "DXSETUP.exe", { "/S": "" });
+async function runInstaller(dir, executable, args) {
+    var flatArgs = [];
+
+    if (Array.isArray(args)) {
+        flatArgs = args.map((a) => (a == null ? '' : String(a))).filter((a) => a.length > 0);
+    } else if (args && typeof args === 'object') {
+        flatArgs = Object.entries(args).flatMap(([key, value]) => {
+            var k = key == null ? '' : String(key).trim();
+            if (!k) return [];
+            var v = value == null ? '' : String(value);
+            return v.length > 0 ? [k, v] : [k];
+        });
+    }
+
+    var message = JSON.stringify({
+        dir: dir,
+        executable: executable,
+        args: flatArgs
+    });
+
+    var result = await sendMessage('runInstaller', message);
+
+    if (result && result.startsWith && result.startsWith('error:')) {
+        var parts = result.split(':');
+        var exitCode = parts[1];
+        var errorMessage = parts.slice(2).join(':');
+        throw new Error('Run installer failed (Exit code ' + exitCode + '): ' + errorMessage);
+    }
+
+    return result;
+}
+
 async function removeFolder(path, name) {
     var folderPath = [path, name]
         .map((segment) => (segment == null ? '' : String(segment)).replace(/^[\\/]+|[\\/]+$/g, ''))

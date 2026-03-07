@@ -22,6 +22,31 @@ class DownloadQueueItem {
   final DateTime? completedAt;
   final String? errorMessage;
 
+  // ── Package installation tracking ─────────────────────────────────────────
+  /// Whether prerequisite packages are currently being downloaded/installed.
+  final bool isInstallingPackages;
+
+  /// Combined progress across all packages (0.0–1.0).
+  final double packageProgress;
+
+  /// Human-readable status for the current package step.
+  final String packageStatusMessage;
+
+  /// Current download speed for the active package in bytes/second.
+  final double packageSpeedBps;
+
+  /// Rolling MB/s samples for the package speed graph.
+  final List<double> packageSpeedSamples;
+
+  /// Bytes received for the current package download.
+  final int packageBytesReceived;
+
+  /// Total bytes for the current package download.
+  final int packageTotalBytes;
+
+  /// Name of the package currently being processed.
+  final String? currentPackageName;
+
   const DownloadQueueItem({
     required this.id,
     required this.game,
@@ -39,6 +64,14 @@ class DownloadQueueItem {
     this.startedAt,
     this.completedAt,
     this.errorMessage,
+    this.isInstallingPackages = false,
+    this.packageProgress = 0.0,
+    this.packageStatusMessage = '',
+    this.packageSpeedBps = 0,
+    this.packageSpeedSamples = const [],
+    this.packageBytesReceived = 0,
+    this.packageTotalBytes = 0,
+    this.currentPackageName,
   });
 
   /// Whether the item is actively transferring data
@@ -76,6 +109,15 @@ class DownloadQueueItem {
     DateTime? completedAt,
     String? errorMessage,
     bool clearErrorMessage = false,
+    bool? isInstallingPackages,
+    double? packageProgress,
+    String? packageStatusMessage,
+    double? packageSpeedBps,
+    List<double>? packageSpeedSamples,
+    int? packageBytesReceived,
+    int? packageTotalBytes,
+    String? currentPackageName,
+    bool clearCurrentPackageName = false,
   }) {
     return DownloadQueueItem(
       id: id,
@@ -94,6 +136,14 @@ class DownloadQueueItem {
       startedAt: startedAt ?? this.startedAt,
       completedAt: completedAt ?? this.completedAt,
       errorMessage: clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
+      isInstallingPackages: isInstallingPackages ?? this.isInstallingPackages,
+      packageProgress: packageProgress ?? this.packageProgress,
+      packageStatusMessage: packageStatusMessage ?? this.packageStatusMessage,
+      packageSpeedBps: packageSpeedBps ?? this.packageSpeedBps,
+      packageSpeedSamples: packageSpeedSamples ?? this.packageSpeedSamples,
+      packageBytesReceived: packageBytesReceived ?? this.packageBytesReceived,
+      packageTotalBytes: packageTotalBytes ?? this.packageTotalBytes,
+      currentPackageName: clearCurrentPackageName ? null : (currentPackageName ?? this.currentPackageName),
     );
   }
 }

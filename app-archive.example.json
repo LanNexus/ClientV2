@@ -1,85 +1,86 @@
-"appName": "LAN Nexus",
-"description": "Game launcher for LAN parties and retro multiplayer gaming",
-"items": [
-    {
-        "version": "1.0.1",
-        "shortVersion": 2,
-        "changes": [
-            {
-                "type": "feat",
-                "message": "Added automatic update support"
-            },
-            {
-                "type": "feat",
-                "message": "Improved game discovery performance"
-            },
-            {
-                "type": "fix",
-                "message": "Fixed UDP broadcast timeout issues"
-            },
-            {
-                "type": "fix",
-                "message": "Resolved game installation path detection"
-            }
-        ],
-        "date": "2026-01-20",
-        "mandatory": false,
-        "url": "https://yoursite.com/updates/lan_nexus/1.0.1+2-windows",
-        "platform": "windows"
-    },
-    {
-        "version": "1.0.1",
-        "shortVersion": 2,
-        "changes": [
-            {
-                "type": "feat",
-                "message": "Added automatic update support"
-            },
-            {
-                "type": "feat",
-                "message": "Improved game discovery performance"
-            },
-            {
-                "type": "fix",
-                "message": "Fixed UDP broadcast timeout issues"
-            }
-        ],
-        "date": "2026-01-20",
-        "mandatory": false,
-        "url": "https://yoursite.com/updates/lan_nexus/1.0.1+2-macos",
-        "platform": "macos"
-    },
-    {
-        "version": "1.0.1",
-        "shortVersion": 2,
-        "changes": [
-            {
-                "type": "feat",
-                "message": "Added automatic update support"
-            },
-            {
-                "type": "feat",
-                "message": "Improved game discovery performance"
-            }
-        ],
-        "date": "2026-01-20",
-        "mandatory": false,
-        "url": "https://yoursite.com/updates/lan_nexus/1.0.1+2-linux",
-        "platform": "linux"
-    },
-    {
-        "version": "1.0.0",
-        "shortVersion": 1,
-        "changes": [
-            {
-                "type": "feat",
-                "message": "Initial release"
-            }
-        ],
-        "date": "2026-01-15",
-        "mandatory": false,
-        "url": "https://yoursite.com/updates/lan_nexus/1.0.0+1-windows",
-        "platform": "windows"
-    }
-]
+{
+    "appName": "LAN Nexus",
+    "description": "Game launcher for LAN parties and retro multiplayer gaming",
+    "items": [
+        {
+            "version": "1.0.1",
+            "shortVersion": 2,
+            "changes": [
+                {
+                    "type": "feat",
+                    "message": "Added automatic update support"
+                },
+                {
+                    "type": "feat",
+                    "message": "Improved game discovery performance"
+                },
+                {
+                    "type": "fix",
+                    "message": "Fixed UDP broadcast timeout issues"
+                },
+                {
+                    "type": "fix",
+                    "message": "Resolved game installation path detection"
+                }
+            ],
+            "date": "2026-01-20",
+            "mandatory": false,
+            "url": "https://yoursite.com/updates/lan_nexus/1.0.1+2-windows",
+            "platform": "windows"
+        },
+        {
+            "version": "1.0.1",
+            "shortVersion": 2,
+            "changes": [
+                {
+                    "type": "feat",
+                    "message": "Added automatic update support"
+                },
+                {
+                    "type": "feat",
+                    "message": "Improved game discovery performance"
+                },
+                {
+                    "type": "fix",
+                    "message": "Fixed UDP broadcast timeout issues"
+                }
+            ],
+            "date": "2026-01-20",
+            "mandatory": false,
+            "url": "https://yoursite.com/updates/lan_nexus/1.0.1+2-macos",
+            "platform": "macos"
+        },
+        {
+            "version": "1.0.1",
+            "shortVersion": 2,
+            "changes": [
+                {
+                    "type": "feat",
+                    "message": "Added automatic update support"
+                },
+                {
+                    "type": "feat",
+                    "message": "Improved game discovery performance"
+                }
+            ],
+            "date": "2026-01-20",
+            "mandatory": false,
+            "url": "https://yoursite.com/updates/lan_nexus/1.0.1+2-linux",
+            "platform": "linux"
+        },
+        {
+            "version": "1.0.0",
+            "shortVersion": 1,
+            "changes": [
+                {
+                    "type": "feat",
+                    "message": "Initial release"
+                }
+            ],
+            "date": "2026-01-15",
+            "mandatory": false,
+            "url": "https://yoursite.com/updates/lan_nexus/1.0.0+1-windows",
+            "platform": "windows"
+        }
+    ]
 }

@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:pusher_reverb_flutter/pusher_reverb_flutter.dart';
 import 'package:dio/dio.dart';
 import '../../domain/entities/game.dart';
+import '../../domain/entities/game_package.dart';
 import '../../core/utils/dio_client.dart';
 import '../../presentation/providers/server_provider.dart';
 
@@ -287,6 +288,9 @@ class ReverbWebSocketService {
       executable: json['executable']?.toString(),
       executables: (json['executables'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
       status: json['status']?.toString(),
+      packages: (json['packages'] as List<dynamic>?)
+          ?.map((p) => GamePackage.fromJson(p as Map<String, dynamic>))
+          .toList(),
     );
   }
 

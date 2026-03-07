@@ -6,6 +6,7 @@ import 'package:flutter_js/flutter_js.dart';
 import 'handlers/js_file_system_handlers.dart';
 import 'handlers/js_folder_operation_handlers.dart';
 import 'handlers/js_game_handlers.dart';
+import 'handlers/js_package_handlers.dart';
 import 'handlers/js_registry_handlers.dart';
 import 'js_bridge_handler_context.dart';
 
@@ -44,6 +45,7 @@ class JsScriptExecutorService {
     registerRegistryHandlers(ctx);
     registerFileSystemHandlers(ctx);
     registerFolderOperationHandlers(ctx);
+    registerPackageHandlers(ctx);
   }
 
   /// Register a Dart callback that can be called from JS

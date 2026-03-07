@@ -1,5 +1,21 @@
-name: lan_nexus
+name: LanNexus
 description: "A new Flutter project."
+
+scripts:
+  release:
+    $description: Build release packages for Windows
+    exe:
+      $script: dart pub global run flutter_distributor:main package --platform windows --targets exe
+      $description: Build EXE installer (requires flutter_distributor - run "dart pub global activate flutter_distributor")
+      $before: flutter build windows --release
+    msix:
+      $description: Build MSIX package for sideloading (config in pubspec.yaml msix_config)
+      $before: flutter build windows --release
+      $script: dart run msix:create
+    msix-store:
+      $description: Build MSIX package for Microsoft Store submission
+      $before: flutter build windows --release
+      $script: dart run msix:create --store
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
