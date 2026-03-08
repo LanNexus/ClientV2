@@ -136,6 +136,19 @@ class DownloadQueueProvider extends ChangeNotifier {
     _processQueue();
   }
 
+  /// Reorder queue items by item reference rather than list index.
+  /// Use this when the drag-and-drop list is a filtered subset of the full queue.
+  void reorderItems(DownloadQueueItem from, DownloadQueueItem to) {
+    final oldIndex = _queue.indexOf(from);
+    final newIndex = _queue.indexOf(to);
+    if (oldIndex == -1 || newIndex == -1 || oldIndex == newIndex) return;
+    final activeIdx = _findActiveIndex();
+    if (oldIndex == activeIdx || newIndex == activeIdx) return;
+    final item = _queue.removeAt(oldIndex);
+    _queue.insert(newIndex, item);
+    notifyListeners();
+  }
+
   /// Reorder queue items via drag-and-drop indices.
   /// The active item (if any) cannot be moved and cannot be the target.
   void reorder(int oldIndex, int newIndex) {

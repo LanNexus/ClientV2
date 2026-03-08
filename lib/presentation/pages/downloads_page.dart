@@ -497,7 +497,10 @@ class _DownloadsPageState extends State<DownloadsPage> {
       buildDefaultDragHandles: false,
       proxyDecorator: (child, index, animation) =>
           Material(elevation: 6, shadowColor: Colors.black38, borderRadius: BorderRadius.circular(16), child: child),
-      onReorder: (oldIndex, newIndex) => _queue.reorder(oldIndex, newIndex),
+      onReorder: (oldIndex, newIndex) {
+        if (oldIndex < newIndex) newIndex -= 1;
+        _queue.reorderItems(queue[oldIndex], queue[newIndex]);
+      },
       itemBuilder: (context, index) {
         final item = queue[index];
         return _DownloadItemCard(
@@ -739,7 +742,8 @@ class _DownloadItemCard extends StatelessWidget {
               ),
             ],
 
-            const SizedBox(height: 10),
+            // Bottom padding only for non-queued cards (queued row is self-contained)
+            if (item.status != DownloadStatus.queued) const SizedBox(height: 10),
           ],
         ),
       ),
@@ -755,22 +759,22 @@ class _DownloadItemCard extends StatelessWidget {
 
     return SizedBox(
       height: 96,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Stack(
         children: [
-          // ── Portrait card image ──────────────────────────────────────
-          SizedBox(width: 72, child: _buildCardImage(context)),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // ── Portrait card image ────────────────────────────────────
+              SizedBox(width: 72, child: _buildCardImage(context)),
 
-          // ── Info + controls ──────────────────────────────────────────
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Top row: queue badge + drag handle
-                  Row(
+              // ── Info + controls ────────────────────────────────────────
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // Top row: queue badge only
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                         decoration: BoxDecoration(
@@ -789,36 +793,48 @@ class _DownloadItemCard extends StatelessWidget {
                           ],
                         ),
                       ),
-                      const Spacer(),
-                      if (isDraggable)
-                        ReorderableDragStartListener(
-                          index: index,
-                          child: Padding(
-                            padding: const EdgeInsets.all(4),
-                            child: Icon(Icons.drag_handle, size: 18, color: cs.onSurfaceVariant.withValues(alpha: 0.5)),
-                          ),
+
+                      const SizedBox(height: 4),
+
+                      // Game name + actions share a row so the title has full vertical room
+                      Expanded(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                game.name,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            _buildActions(context),
+                          ],
                         ),
+                      ),
                     ],
                   ),
+                ),
+              ),
+            ],
+          ),
 
-                  const SizedBox(height: 6),
-
-                  // Game name
-                  Expanded(
-                    child: Text(
-                      game.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                    ),
+          // ── Drag handle (center-center overlay) ─────────────────────
+          if (isDraggable)
+            Center(
+              child: ReorderableDragStartListener(
+                index: index,
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-
-                  // Bottom row: actions
-                  Align(alignment: Alignment.centerRight, child: _buildActions(context)),
-                ],
+                  child: Icon(Icons.drag_handle, size: 32, color: cs.onSurfaceVariant.withValues(alpha: 0.5)),
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -984,11 +1000,7 @@ class _GraphLabel extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (isLoading)
-            SizedBox(
-              width: 11,
-              height: 11,
-              child: CircularProgressIndicator(strokeWidth: 1.5, color: color),
-            )
+            SizedBox(width: 11, height: 11, child: CircularProgressIndicator(strokeWidth: 1.5, color: color))
           else
             Icon(icon, size: 11, color: color),
           const SizedBox(width: 4),
