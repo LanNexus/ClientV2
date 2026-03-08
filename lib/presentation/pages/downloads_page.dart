@@ -196,21 +196,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
       bannerImage = _heroPlaceholder(context);
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // ── Hero image + overlays ─────────────────────────────────────
-        _buildActiveHeroImage(context, item, bannerImage),
-
-        // ── Package progress strip (visible when packages are active) ─
-        AnimatedSize(
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeInOut,
-          child: item.isInstallingPackages ? _buildPackageStrip(context, item) : const SizedBox.shrink(),
-        ),
-      ],
-    );
+    return _buildActiveHeroImage(context, item, bannerImage);
   }
 
   Widget _buildActiveHeroImage(BuildContext context, DownloadQueueItem item, Widget bannerImage) {
@@ -327,14 +313,13 @@ class _DownloadsPageState extends State<DownloadsPage> {
                         : Colors.amberAccent.withValues(alpha: 0.4),
                   ),
                 ],
-                if (item.packageSpeedSamples.length >= 2) ...[
+                if (item.isInstallingPackages) ...[
                   const SizedBox(width: 6),
                   _GraphLabel(
                     icon: Icons.extension_outlined,
                     label: 'Packages',
-                    color: (item.isActive && item.packageSpeedSamples.length >= 2)
-                        ? Colors.greenAccent
-                        : Colors.greenAccent.withValues(alpha: 0.4),
+                    color: Colors.greenAccent,
+                    isLoading: true,
                   ),
                 ],
               ],
@@ -398,75 +383,6 @@ class _DownloadsPageState extends State<DownloadsPage> {
           ),
         ),
       ],
-    );
-  }
-
-  // ── Package progress strip ───────────────────────────────────────────────
-
-  Widget _buildPackageStrip(BuildContext context, DownloadQueueItem item) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
-        border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.3))),
-      ),
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // ── Header row: spinner + label + speed ─────────────────────
-          Row(
-            children: [
-              SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.greenAccent),
-              ),
-              const SizedBox(width: 8),
-              Icon(Icons.extension_outlined, size: 14, color: Colors.greenAccent),
-              const SizedBox(width: 5),
-              Text(
-                'Packages',
-                style: tt.labelSmall?.copyWith(color: Colors.greenAccent, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  item.packageStatusMessage,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
-                ),
-              ),
-              if (item.packageSpeedBps > 0) ...[
-                const SizedBox(width: 8),
-                SpeedLabel(speedBps: item.packageSpeedBps, color: Colors.greenAccent),
-              ],
-            ],
-          ),
-          const SizedBox(height: 8),
-
-          // ── Speed graph or indeterminate progress bar ─────────────
-          if (item.packageSpeedSamples.length >= 2)
-            SizedBox(
-              height: 42,
-              child: DownloadSpeedGraph(samples: item.packageSpeedSamples, color: Colors.greenAccent),
-            )
-          else
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(
-                value: item.packageProgress > 0 ? item.packageProgress : null,
-                minHeight: 5,
-                backgroundColor: cs.surfaceContainerHighest,
-                valueColor: const AlwaysStoppedAnimation<Color>(Colors.greenAccent),
-              ),
-            ),
-        ],
-      ),
     );
   }
 
@@ -808,22 +724,16 @@ class _DownloadItemCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 5),
-                    // Graph or progress bar
-                    if (item.packageSpeedSamples.length >= 2)
-                      SizedBox(
-                        height: 36,
-                        child: DownloadSpeedGraph(samples: item.packageSpeedSamples, color: Colors.greenAccent),
-                      )
-                    else
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(3),
-                        child: LinearProgressIndicator(
-                          value: item.packageProgress > 0 ? item.packageProgress : null,
-                          minHeight: 4,
-                          backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-                          valueColor: const AlwaysStoppedAnimation<Color>(Colors.greenAccent),
-                        ),
+                    // Progress bar
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(3),
+                      child: LinearProgressIndicator(
+                        value: item.packageProgress > 0 ? item.packageProgress : null,
+                        minHeight: 4,
+                        backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+                        valueColor: const AlwaysStoppedAnimation<Color>(Colors.greenAccent),
                       ),
+                    ),
                   ],
                 ),
               ),
@@ -1061,8 +971,9 @@ class _GraphLabel extends StatelessWidget {
   final IconData icon;
   final String label;
   final Color color;
+  final bool isLoading;
 
-  const _GraphLabel({required this.icon, required this.label, required this.color});
+  const _GraphLabel({required this.icon, required this.label, required this.color, this.isLoading = false});
 
   @override
   Widget build(BuildContext context) {
@@ -1072,7 +983,14 @@ class _GraphLabel extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 11, color: color),
+          if (isLoading)
+            SizedBox(
+              width: 11,
+              height: 11,
+              child: CircularProgressIndicator(strokeWidth: 1.5, color: color),
+            )
+          else
+            Icon(icon, size: 11, color: color),
           const SizedBox(width: 4),
           Text(
             label,
