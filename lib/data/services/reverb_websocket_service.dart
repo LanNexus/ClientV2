@@ -39,6 +39,11 @@ class ReverbConfig {
 class ReverbWebSocketService {
   ReverbClient? _client;
   Channel? _gamesChannel;
+  // Stream subscriptions for the games channel — cancelled before each re-subscribe.
+  StreamSubscription<dynamic>? _gameUpdatedSub;
+  StreamSubscription<dynamic>? _gameCreatedSub;
+  StreamSubscription<dynamic>? _gameDeletedSub;
+  StreamSubscription<dynamic>? _channelStreamSub;
   late final StreamController<Game> _gameUpdateController;
   late final StreamController<String> _gameDeletionController;
   final String baseUrl;
@@ -98,6 +103,8 @@ class ReverbWebSocketService {
       if (config == null) {
         print('Cannot connect: Failed to fetch Reverb config');
         _isConnecting = false;
+        // Server may still be starting up — schedule a retry.
+        _scheduleReconnect();
         return;
       }
 
@@ -127,6 +134,11 @@ class ReverbWebSocketService {
         onDisconnected: () {
           _isInitialized = false;
           _isConnecting = false;
+          _cancelChannelSubscriptions();
+          _gamesChannel = null;
+          // Null the client so .instance() creates a fresh one on the next
+          // connect() call with the correct callbacks registered.
+          _client = null;
           print('Reverb disconnected');
           _scheduleReconnect();
         },
@@ -134,16 +146,15 @@ class ReverbWebSocketService {
           print('Reverb connection error: $error');
           _isInitialized = false;
           _isConnecting = false;
+          _cancelChannelSubscriptions();
+          _gamesChannel = null;
+          _client = null;
           _scheduleReconnect();
         },
       );
 
+      // onConnected callback handles _isInitialized and subscribe('games').
       await _client!.connect();
-      if (!_isInitialized) {
-        _isInitialized = true;
-        print('Reverb connected successfully');
-        await subscribe('games');
-      }
       _isConnecting = false;
     } catch (e) {
       print('Failed to initialize Reverb: $e');
@@ -173,6 +184,18 @@ class ReverbWebSocketService {
     });
   }
 
+  /// Cancel any existing channel stream subscriptions before re-subscribing.
+  void _cancelChannelSubscriptions() {
+    _channelStreamSub?.cancel();
+    _gameUpdatedSub?.cancel();
+    _gameCreatedSub?.cancel();
+    _gameDeletedSub?.cancel();
+    _channelStreamSub = null;
+    _gameUpdatedSub = null;
+    _gameCreatedSub = null;
+    _gameDeletedSub = null;
+  }
+
   /// Subscribe to the games channel
   Future<void> subscribe(String channelName) async {
     if (!_isInitialized || _client == null) {
@@ -181,27 +204,28 @@ class ReverbWebSocketService {
     }
 
     try {
+      // Cancel stale listeners before creating new ones so reconnects don't
+      // pile up duplicate event handlers.
+      _cancelChannelSubscriptions();
+
       print('Subscribing to channel: $channelName');
       _gamesChannel = _client!.subscribeToChannel(channelName);
-      _gamesChannel!.stream.listen((event) {
-        print('Received event: ${event.eventName} with data: ${event.data}');
-        if (event.eventName == 'games.created' || event.eventName == 'games.updated') {
-          print('Received event: ${event.eventName} with data: ${event.data}');
-        }
 
+      _channelStreamSub = _gamesChannel!.stream.listen((event) {
         print('Event on channel $channelName: ${event.eventName}');
       });
+
       // Listen to events on this channel
-      _gamesChannel!.on('game.updated').listen((event) {
+      _gameUpdatedSub = _gamesChannel!.on('game.updated').listen((event) {
         print('Game updated event received: ${event.data}');
         _handleGameEvent(event.data, 'updated');
       });
 
-      _gamesChannel!.on('game.created').listen((event) {
+      _gameCreatedSub = _gamesChannel!.on('game.created').listen((event) {
         _handleGameEvent(event.data, 'created');
       });
 
-      _gamesChannel!.on('game.deleted').listen((event) {
+      _gameDeletedSub = _gamesChannel!.on('game.deleted').listen((event) {
         print('Game deleted event received: ${event.data}');
         _handleGameDeletion(event.data);
       });
@@ -301,6 +325,8 @@ class ReverbWebSocketService {
       _reconnectTimer?.cancel();
       _reconnectTimer = null;
       _reconnectAttempts = 0;
+      _cancelChannelSubscriptions();
+      _gamesChannel = null;
       _client?.disconnect();
       _isInitialized = false;
       _isConnecting = false;

@@ -284,6 +284,19 @@ class _DownloadsPageState extends State<DownloadsPage> {
               child: DownloadSpeedGraph(samples: item.extractSamples, color: Colors.amberAccent),
             ),
           ),
+        if (item.packageSpeedSamples.length >= 2)
+          Positioned(
+            bottom: 72,
+            left: 0,
+            right: 0,
+            height: 56,
+            child: AnimatedOpacity(
+              duration: const Duration(milliseconds: 600),
+              curve: Curves.easeInOut,
+              opacity: (item.isActive && item.packageSpeedSamples.length >= 2) ? 1.0 : 0.0,
+              child: DownloadSpeedGraph(samples: item.packageSpeedSamples, color: Colors.greenAccent),
+            ),
+          ),
 
         // ── Graph legend (both labels shown when extracting) ──────────
         if (item.isActive)
@@ -312,6 +325,16 @@ class _DownloadsPageState extends State<DownloadsPage> {
                     color: (item.isActive && item.extractSamples.length >= 2)
                         ? Colors.amberAccent
                         : Colors.amberAccent.withValues(alpha: 0.4),
+                  ),
+                ],
+                if (item.packageSpeedSamples.length >= 2) ...[
+                  const SizedBox(width: 6),
+                  _GraphLabel(
+                    icon: Icons.extension_outlined,
+                    label: 'Packages',
+                    color: (item.isActive && item.packageSpeedSamples.length >= 2)
+                        ? Colors.greenAccent
+                        : Colors.greenAccent.withValues(alpha: 0.4),
                   ),
                 ],
               ],

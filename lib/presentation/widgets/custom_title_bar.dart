@@ -630,17 +630,34 @@ class _WindowButton extends StatefulWidget {
 
 class _WindowButtonState extends State<_WindowButton> {
   bool _isHovered = false;
+  bool _isPressed = false;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    Color hoverColor;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final isLinux = Platform.isLinux;
 
-    if (widget.isClose) {
-      hoverColor = _isHovered ? (isLinux ? colorScheme.errorContainer : Colors.red) : Colors.transparent;
+    // Background color
+    final Color bgColor;
+    if (widget.isClose && _isHovered) {
+      bgColor = isLinux ? colorScheme.errorContainer : Colors.red;
+    } else if (_isPressed) {
+      bgColor = isDark ? Colors.white.withValues(alpha: 0.0419) : Colors.black.withValues(alpha: 0.0241);
+    } else if (_isHovered) {
+      bgColor = isDark ? Colors.white.withValues(alpha: 0.0605) : Colors.black.withValues(alpha: 0.0373);
     } else {
-      hoverColor = _isHovered ? colorScheme.onSurface.withValues(alpha: 0.05) : Colors.transparent;
+      bgColor = Colors.transparent;
+    }
+
+    // Icon color
+    final Color iconColor;
+    if (widget.isClose && _isHovered) {
+      iconColor = Colors.white;
+    } else if (_isPressed) {
+      iconColor = isDark ? Colors.white.withValues(alpha: 0.786) : Colors.black.withValues(alpha: 0.6063);
+    } else {
+      iconColor = isDark ? Colors.white : Colors.black.withValues(alpha: 0.8956);
     }
 
     return Tooltip(
@@ -648,14 +665,20 @@ class _WindowButtonState extends State<_WindowButton> {
       waitDuration: const Duration(milliseconds: 500),
       child: MouseRegion(
         onEnter: (_) => setState(() => _isHovered = true),
-        onExit: (_) => setState(() => _isHovered = false),
+        onExit: (_) => setState(() {
+          _isHovered = false;
+          _isPressed = false;
+        }),
         child: GestureDetector(
           onTap: widget.onPressed,
+          onTapDown: (_) => setState(() => _isPressed = true),
+          onTapUp: (_) => setState(() => _isPressed = false),
+          onTapCancel: () => setState(() => _isPressed = false),
           child: Container(
             width: 46,
             height: 40,
-            color: hoverColor,
-            child: Icon(widget.icon, size: 16, color: Colors.white),
+            color: bgColor,
+            child: Icon(widget.icon, size: 16, color: iconColor),
           ),
         ),
       ),
