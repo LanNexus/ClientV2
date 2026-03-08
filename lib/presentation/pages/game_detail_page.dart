@@ -572,6 +572,22 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
             ),
           );
         }
+
+        // Navigate back if the game has been removed from the list
+        if (state is GameLoaded) {
+          final gameStillExists = state.games.any((g) => g.id == widget.game.id || g.gameID == widget.game.id);
+          if (!gameStillExists && context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: const Text('This game is no longer available.'),
+                backgroundColor: colorScheme.secondary,
+                behavior: SnackBarBehavior.floating,
+                duration: const Duration(seconds: 3),
+              ),
+            );
+            context.pop();
+          }
+        }
       },
       child: BlocBuilder<GameBloc, GameState>(
         builder: (context, state) {
