@@ -90,7 +90,7 @@ class ReverbWebSocketService {
   /// Connect to the Laravel Reverb WebSocket server
   Future<void> connect() async {
     if (_isInitialized || _isConnecting) {
-      print('Reverb already initialized');
+      print('Reverb already initialized or connecting');
       return;
     }
 
@@ -112,7 +112,12 @@ class ReverbWebSocketService {
         'Initializing Reverb with key: ${config.appKey}, host: ${config.host}, port: ${config.port}, useTls: ${config.useTls}',
       );
 
-      // Initialize ReverbClient
+      // Always reset the package singleton before creating a new client so
+      // that the fresh callbacks (onConnected, onDisconnected, etc.) are
+      // registered on the new instance instead of being silently ignored by
+      // the stale singleton that ReverbClient.instance() would otherwise return.
+      ReverbClient.resetInstance();
+
       _client = ReverbClient.instance(
         host: config.host,
         port: int.tryParse(config.port) ?? 443,
@@ -123,23 +128,26 @@ class ReverbWebSocketService {
           _isConnecting = false;
           _reconnectAttempts = 0;
           _reconnectTimer?.cancel();
-          print('Reverb connected successfully');
+          print('Reverb connected (socketId: $socketId), subscribing to channels');
+          // Re-subscribe on every connect — covers both initial connection and
+          // automatic reconnect after a server reboot.
           subscribe('games');
         },
         onReconnecting: () {
-          if (!_manualDisconnect) {
-            print('Reverb reconnecting...');
-          }
+          // Package internal reconnect — we manage reconnect ourselves so
+          // this should not fire, but log it if it does.
+          print('Reverb: package internal reconnect fired (unexpected)');
         },
         onDisconnected: () {
           _isInitialized = false;
           _isConnecting = false;
           _cancelChannelSubscriptions();
           _gamesChannel = null;
-          // Null the client so .instance() creates a fresh one on the next
-          // connect() call with the correct callbacks registered.
-          _client = null;
-          print('Reverb disconnected');
+          print('Reverb disconnected — scheduling reconnect');
+          // Take ownership of the reconnect loop. The package only auto-
+          // reconnects from onDone (clean close), not from onError (TCP drop /
+          // server reboot). Owning the loop here covers both cases and also
+          // re-fetches the Reverb config from the server on every attempt.
           _scheduleReconnect();
         },
         onError: (error) {
@@ -148,12 +156,11 @@ class ReverbWebSocketService {
           _isConnecting = false;
           _cancelChannelSubscriptions();
           _gamesChannel = null;
-          _client = null;
+          print('Reverb error — scheduling reconnect');
           _scheduleReconnect();
         },
       );
 
-      // onConnected callback handles _isInitialized and subscribe('games').
       await _client!.connect();
       _isConnecting = false;
     } catch (e) {
@@ -180,6 +187,8 @@ class ReverbWebSocketService {
         print('Server was removed, cancelling reconnect');
         return;
       }
+      // Clear connecting flag in case it got stuck so connect()'s guard passes.
+      _isConnecting = false;
       connect();
     });
   }
@@ -204,9 +213,16 @@ class ReverbWebSocketService {
     }
 
     try {
-      // Cancel stale listeners before creating new ones so reconnects don't
-      // pile up duplicate event handlers.
+      // Cancel stale Dart stream listeners.
       _cancelChannelSubscriptions();
+
+      // Evict the old Channel from the package's internal _channels map.
+      // subscribeToChannel() short-circuits and returns a stale (dead) channel
+      // if the name is already in the map — which it is after a server reboot
+      // reconnect because the package's auto-reconnect loop doesn't clear
+      // _channels.  Calling unsubscribeFromChannel first forces creation of a
+      // fresh Channel that sends a new pusher:subscribe to the server.
+      _client!.unsubscribeFromChannel(channelName);
 
       print('Subscribing to channel: $channelName');
       _gamesChannel = _client!.subscribeToChannel(channelName);
@@ -328,6 +344,10 @@ class ReverbWebSocketService {
       _cancelChannelSubscriptions();
       _gamesChannel = null;
       _client?.disconnect();
+      _client = null;
+      // Reset the package singleton so the next connect() call creates a fresh
+      // ReverbClient with up-to-date config and callbacks.
+      ReverbClient.resetInstance();
       _isInitialized = false;
       _isConnecting = false;
     } catch (e) {
