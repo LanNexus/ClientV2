@@ -57,6 +57,9 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     _provider = InstallDirectoriesProvider();
     _opsProvider = GameOperationsProvider.create();
     _storageService = GameStorageService();
+    // Synchronous initial check using the path already on the game object —
+    // same approach as GameCard, avoids any loading state on open.
+    _isInstalled = _provider.isGameInstalled(widget.game.installPath);
     _downloadQueue.addListener(_onDownloadQueueChanged);
     _initializeProvider();
     _scrollController.addListener(_onScroll);
