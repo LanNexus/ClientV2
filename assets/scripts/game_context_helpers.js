@@ -232,6 +232,47 @@ async function createFile(pathOrFilePath, nameOrContent, contentOrLines) {
     return result;
 }
 
+// appendFile - appends lines to an existing file (or creates it if absent).
+//
+// Overload A: appendFile(fullFilePath, lines)
+// Overload B: appendFile(path, fileName, lines)
+//
+// lines: Array of strings — each element becomes a new line in the file.
+async function appendFile(pathOrFilePath, nameOrLines, linesOrUndefined) {
+    var filePath;
+    var lines;
+
+    if (typeof linesOrUndefined === 'undefined') {
+        // Overload A
+        filePath = pathOrFilePath;
+        lines = nameOrLines;
+    } else {
+        // Overload B
+        filePath = _joinPath(pathOrFilePath, nameOrLines);
+        lines = linesOrUndefined;
+    }
+
+    if (!Array.isArray(lines)) {
+        lines = lines == null ? [] : [String(lines)];
+    }
+
+    var message = JSON.stringify({
+        filePath: filePath,
+        lines: lines
+    });
+
+    var result = await sendMessage('appendFile', message);
+
+    if (result && result.startsWith && result.startsWith('error:')) {
+        var parts = result.split(':');
+        var exitCode = parts[1];
+        var errorMessage = parts.slice(2).join(':');
+        throw new Error('Append file failed (Exit code ' + exitCode + '): ' + errorMessage);
+    }
+
+    return result;
+}
+
 async function createFolder(path, name) {
     var folderPath = [path, name]
         .map((segment) => (segment == null ? '' : String(segment)).replace(/^[\\/]+|[\\/]+$/g, ''))

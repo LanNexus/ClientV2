@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import '../js_bridge_handler_context.dart';
 
 /// Registers JS message handlers for file system operations:
-/// createFile, createFolder, removeFile, removeFolder, createHexFile.
+/// createFile, appendFile, createFolder, removeFile, removeFolder, createHexFile.
 void registerFileSystemHandlers(JsBridgeHandlerContext ctx) {
   ctx.runtime.onMessage('createFile', (dynamic message) async {
     try {
@@ -37,6 +37,45 @@ void registerFileSystemHandlers(JsBridgeHandlerContext ctx) {
       return 'success';
     } catch (e) {
       print('Error handling message createFile: $e');
+      return 'error:0:$e';
+    }
+  });
+
+  ctx.runtime.onMessage('appendFile', (dynamic message) async {
+    try {
+      final args = ctx.parseArgs(message);
+      print('Received appendFile message: $args');
+
+      final filePath = args['filePath'] as String?;
+      final lines = args['lines'];
+
+      if (filePath == null || filePath.trim().isEmpty) {
+        throw Exception('Missing required parameter: filePath');
+      }
+
+      final normalizedPath = ctx.normalizePath(filePath.trim());
+
+      if (normalizedPath.endsWith('\\') || normalizedPath.endsWith('/')) {
+        throw Exception(
+          'Invalid filePath: expected a file path including filename, got directory path "$normalizedPath"',
+        );
+      }
+
+      final content = ctx.normalizeFileContent(lines);
+
+      final file = File(normalizedPath);
+      await file.parent.create(recursive: true);
+
+      // If the file already has content, prepend a newline so the appended
+      // lines start on a fresh line.
+      final existingContent = await file.exists() ? await file.readAsString() : '';
+      final separator = existingContent.isNotEmpty && !existingContent.endsWith('\n') ? '\n' : '';
+      await file.writeAsString('$separator$content', mode: FileMode.append);
+
+      print('File appended successfully: $normalizedPath');
+      return 'success';
+    } catch (e) {
+      print('Error handling message appendFile: $e');
       return 'error:0:$e';
     }
   });
