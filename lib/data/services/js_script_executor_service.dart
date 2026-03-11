@@ -144,8 +144,9 @@ class JsScriptExecutorService {
           .replaceAll('\t', '\\t'); // Escape tabs
     }
 
-    // Build gameContext object
-    final contextEntries = context.entries.map((e) => 'const ${e.key} = "${jsEscape(e.value)}"').join(';\n');
+    // Build gameContext object — use `let` so JS-side helpers (e.g. getOrStartServer)
+    // can update server variables after the context is first set up.
+    final contextEntries = context.entries.map((e) => 'let ${e.key} = "${jsEscape(e.value)}"').join(';\n');
 
     final helperFunctions = await _loadHelperFunctions();
 

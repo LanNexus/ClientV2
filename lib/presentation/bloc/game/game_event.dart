@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter/material.dart';
 import '../../../domain/entities/game.dart';
+import '../../../data/services/reverb_websocket_service.dart';
 
 abstract class GameEvent extends Equatable {
   const GameEvent();
@@ -20,11 +21,12 @@ class LoadGames extends GameEvent {
 
 class LaunchGame extends GameEvent {
   final String gameId;
+  final GameServerInfo? serverInfo;
 
-  const LaunchGame(this.gameId);
+  const LaunchGame(this.gameId, {this.serverInfo});
 
   @override
-  List<Object?> get props => [gameId];
+  List<Object?> get props => [gameId, serverInfo];
 }
 
 class StopGame extends GameEvent {

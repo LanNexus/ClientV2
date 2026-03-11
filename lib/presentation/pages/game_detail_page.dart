@@ -18,6 +18,9 @@ import '../widgets/install_location_picker_dialog.dart';
 import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
 import '../bloc/game/game_state.dart';
+import '../../data/repositories/game_repository_impl.dart';
+import '../../data/services/reverb_websocket_service.dart';
+import '../widgets/server_booting_dialog.dart';
 
 class GameDetailPage extends StatefulWidget {
   final Game game;
@@ -401,13 +404,23 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     _launchGame();
   }
 
-  void _launchGame() {
+  Future<void> _launchGame() async {
     // Prevent launching if already in progress
     if (_isLaunching) return;
 
     setState(() {
       _isLaunching = true;
     });
+
+    // If the play script calls getOrStartServer(), the launcher will invoke
+    // this callback to show the booting dialog at the right moment.
+    if (widget.game.playScript?.contains('getOrStartServer') == true) {
+      final launcher = context.read<GameBloc>().launcherService;
+      launcher?.setBootingDialogCallback((future, gameName) {
+        if (!mounted) return Future.value(null);
+        return ServerBootingDialog.show(context, serverFuture: future, gameName: gameName);
+      });
+    }
 
     // Show launching message
     ScaffoldMessenger.of(context).showSnackBar(

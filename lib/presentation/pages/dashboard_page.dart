@@ -7,6 +7,7 @@ import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
 import '../bloc/game/game_state.dart';
 import '../widgets/game_card.dart';
+import '../widgets/server_booting_dialog.dart';
 
 class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key});
@@ -52,6 +53,16 @@ class _DashboardPageState extends State<DashboardPage> {
     setState(() {
       _launchingGames.add(game.id);
     });
+
+    // If the play script calls getOrStartServer(), register the booting dialog
+    // before dispatching so the launcher can show it when the handler fires.
+    if (game.playScript?.contains('getOrStartServer') == true) {
+      final launcher = context.read<GameBloc>().launcherService;
+      launcher?.setBootingDialogCallback((future, gameName) {
+        if (!mounted) return Future.value(null);
+        return ServerBootingDialog.show(context, serverFuture: future, gameName: gameName);
+      });
+    }
 
     // Show launching message
     ScaffoldMessenger.of(context).showSnackBar(

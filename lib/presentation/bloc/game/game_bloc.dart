@@ -229,9 +229,19 @@ class GameBloc extends Bloc<GameEvent, GameState> {
     }
 
     try {
-      // Always fetch game from repository to ensure install path is loaded
-      // Using fetchFromApi: false to use cache but still load install path
-      Game? game = await repository.getGameById(event.gameId, fetchFromApi: false);
+      // Prefer the game already in the current state — it came straight from
+      // the API response and has all fields (including gameServerId) intact.
+      // Only fall back to repository.getGameById when the game isn't in state,
+      // so we still pick up the locally-stored installPath via the service.
+      Game? game;
+      if (state is GameLoaded) {
+        try {
+          game = (state as GameLoaded).games.firstWhere((g) => g.id == event.gameId || g.gameID == event.gameId);
+        } catch (_) {
+          game = null;
+        }
+      }
+      game ??= await repository.getGameById(event.gameId, fetchFromApi: false);
 
       if (game == null) {
         emit(GameError('Game not found: ${event.gameId}'));
@@ -246,7 +256,7 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       // Launch the game using the launcher service if available
       if (launcherService != null) {
         try {
-          await launcherService!.launchGame(game);
+          await launcherService!.launchGame(game, serverInfo: event.serverInfo);
           print('Successfully launched game: ${game.name}');
 
           // Check if there was an error during launch (from JavaScript)

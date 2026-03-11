@@ -334,6 +334,49 @@ class ReverbWebSocketService {
     );
   }
 
+  /// Subscribes to [channelName] on the already-connected Reverb client and
+  /// completes when [eventName] fires, returning the parsed [GameServerInfo].
+  Future<GameServerInfo> waitForServerReady(String channelName, String eventName) async {
+    if (!_isInitialized || _client == null) {
+      throw StateError('Reverb not connected — cannot wait for server-ready event.');
+    }
+
+    final completer = Completer<GameServerInfo>();
+
+    // Force a fresh subscription (clears any stale entry in the package map).
+    _client!.unsubscribeFromChannel(channelName);
+    final channel = _client!.subscribeToChannel(channelName);
+
+    StreamSubscription<dynamic>? sub;
+    sub = channel.on(eventName).listen((event) {
+      if (completer.isCompleted) return;
+      try {
+        final Map<String, dynamic> payload;
+        if (event.data is String) {
+          payload = json.decode(event.data as String) as Map<String, dynamic>;
+        } else {
+          payload = event.data as Map<String, dynamic>;
+        }
+        completer.complete(
+          GameServerInfo(
+            ipAddress: payload['ip_address'].toString(),
+            serverPort: int.parse(payload['server_port'].toString()),
+            maxPlayers: int.parse(payload['max_players'].toString()),
+            gameId: payload['game_id'].toString(),
+            status: payload['status'].toString(),
+          ),
+        );
+      } catch (e) {
+        completer.completeError(e);
+      } finally {
+        sub?.cancel();
+        _client?.unsubscribeFromChannel(channelName);
+      }
+    });
+
+    return completer.future;
+  }
+
   /// Disconnect from WebSocket
   Future<void> disconnect() async {
     try {
@@ -362,4 +405,34 @@ class ReverbWebSocketService {
     _gameDeletionController.close();
     _dioClient.dispose();
   }
+}
+
+/// Information about a running (or freshly started) game server.
+class GameServerInfo {
+  final String ipAddress;
+  final int serverPort;
+  final int maxPlayers;
+  final String gameId;
+  final String status;
+
+  const GameServerInfo({
+    required this.ipAddress,
+    required this.serverPort,
+    required this.maxPlayers,
+    required this.gameId,
+    required this.status,
+  });
+
+  @override
+  String toString() =>
+      'GameServerInfo(ip: $ipAddress, port: $serverPort, maxPlayers: $maxPlayers, gameId: $gameId, status: $status)';
+}
+
+/// Thrown when the remote agent is offline and cannot start the game server.
+class GameServerOfflineException implements Exception {
+  final String message;
+  const GameServerOfflineException(this.message);
+
+  @override
+  String toString() => 'GameServerOfflineException: $message';
 }

@@ -514,6 +514,33 @@ async function runInstaller(dir, executable, args) {
     return result;
 }
 
+// getOrStartServer - stub promise that asks Dart whether the game server is
+// running. Dart either returns the details immediately (already resolved by
+// the UI dialog before the script ran) or contacts the API / waits for the
+// Reverb WebSocket event and then returns. JS simply waits for the response.
+// Once the data arrives the global variables gameServerIp, gameServerPort and
+// gameServerMaxPlayers are set so run() can use them directly.
+// Usage: await getOrStartServer();
+async function getOrStartServer() {
+    var result = await sendMessage('getOrStartServer', JSON.stringify({}));
+
+    if (result && result.startsWith && result.startsWith('error:')) {
+        var parts = result.split(':');
+        var exitCode = parts[1];
+        var errorMessage = parts.slice(2).join(':');
+        throw new Error('Get or start server failed (Exit code ' + exitCode + '): ' + errorMessage);
+    }
+
+    var server = JSON.parse(result);
+
+    // Set globals so run() can reference them without needing the return value.
+    gameServerIp = server.ipAddress;
+    gameServerPort = String(server.serverPort);
+    gameServerMaxPlayers = String(server.maxPlayers);
+
+    return server;
+}
+
 async function removeFolder(path, name) {
     var folderPath = [path, name]
         .map((segment) => (segment == null ? '' : String(segment)).replace(/^[\\/]+|[\\/]+$/g, ''))
