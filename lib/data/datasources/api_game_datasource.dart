@@ -35,9 +35,9 @@ class ApiGameDataSource {
     }
   }
 
-  /// Ensure user is authenticated - call this proactively after server connection
-  /// Returns true if authentication successful, false otherwise
-  Future<bool> ensureAuthenticated() async {
+  /// Ensure user is authenticated - call this proactively after server connection.
+  /// Returns null on success, or an error message string on failure.
+  Future<String?> ensureAuthenticated() async {
     try {
       // Check if token already exists
       final existingToken = await _authService.getToken();
@@ -45,25 +45,21 @@ class ApiGameDataSource {
         print('Auth token already exists');
         // Initialize WebSocket after confirming auth
         await _initializeWebSocket();
-        return true;
+        return null;
       }
 
       // No token exists, perform machine login
       print('No auth token found, performing machine login...');
-      final newToken = await _authService.machineLogin(baseUrl);
+      await _authService.machineLogin(baseUrl);
 
-      if (newToken != null) {
-        print('Machine login successful, token acquired');
-        // Initialize WebSocket after successful authentication
-        await _initializeWebSocket();
-        return true;
-      } else {
-        print('Machine login failed');
-        return false;
-      }
+      print('Machine login successful, token acquired');
+      // Initialize WebSocket after successful authentication
+      await _initializeWebSocket();
+      return null;
     } catch (e) {
-      print('Error during authentication: $e');
-      return false;
+      final message = e is Exception ? e.toString().replaceFirst('Exception: ', '') : e.toString();
+      print('Error during authentication: $message');
+      return message;
     }
   }
 

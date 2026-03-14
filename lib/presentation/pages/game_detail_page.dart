@@ -727,7 +727,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                     final currentHeight = constraints.maxHeight;
                     final expandedRange = expandedHeight - kToolbarHeight;
                     final shrinkRatio = ((currentHeight - kToolbarHeight) / expandedRange).clamp(0.0, 1.0);
-                    print(shrinkRatio);
+
                     // Background parallax: image drifts up at 40% of the collapse rate
                     final parallaxOffset = (1.0 - shrinkRatio) * expandedRange * 0.4;
                     // Logo fades in between shrinkRatio 0.25–0.65 to hide before full collapse

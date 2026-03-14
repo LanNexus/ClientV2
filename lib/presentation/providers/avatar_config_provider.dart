@@ -462,6 +462,37 @@ class AvatarConfigProvider extends ChangeNotifier {
     }
   }
 
+  /// Returns true if the only parameter difference between the local and server
+  /// avatar URLs is [backgroundColor]. Used to auto-push the client theme color
+  /// without surfacing a conflict dialog.
+  ///
+  /// Avatar params are base64url-encoded JSON in the `q` query parameter, so
+  /// we decode both blobs and compare them with [backgroundColor] stripped out.
+  bool _isOnlyBackgroundDifferent(String localUrl, String serverUrl) {
+    try {
+      Map<String, dynamic>? decodeQ(String url) {
+        final q = Uri.tryParse(url.trim())?.queryParameters['q'];
+        if (q == null || q.isEmpty) return null;
+        var normalized = q.replaceAll('-', '+').replaceAll('_', '/');
+        final padding = normalized.length % 4;
+        if (padding > 0) normalized = normalized.padRight(normalized.length + (4 - padding), '=');
+        final decoded = jsonDecode(utf8.decode(base64Decode(normalized)));
+        return decoded is Map<String, dynamic> ? decoded : null;
+      }
+
+      final localParams = decodeQ(localUrl);
+      final serverParams = decodeQ(serverUrl);
+      if (localParams == null || serverParams == null) return false;
+
+      localParams.remove('backgroundColor');
+      serverParams.remove('backgroundColor');
+
+      return jsonEncode(localParams) == jsonEncode(serverParams);
+    } catch (e) {
+      return false;
+    }
+  }
+
   /// Get current local avatar URL
   String getLocalAvatarUrl() {
     return _buildLocalAvatarUrl();
@@ -789,12 +820,18 @@ class AvatarConfigProvider extends ChangeNotifier {
           return AvatarSyncResult(status: AvatarSyncStatus.synced, serverAvatarUrl: serverAvatarUrl);
         }
 
-        // Avatars are different
+        // Avatars are different — check if only the background color changed
+        final localUrl = getLocalAvatarUrl();
+        if (_isOnlyBackgroundDifferent(localUrl, serverAvatarUrl!)) {
+          print('Avatar differs only in backgroundColor — pushing local background to server');
+          return AvatarSyncResult(status: AvatarSyncStatus.push, serverAvatarUrl: serverAvatarUrl);
+        }
+
         print('Avatar conflict detected');
         return AvatarSyncResult(
           status: AvatarSyncStatus.conflict,
           serverAvatarUrl: serverAvatarUrl,
-          localAvatarUrl: getLocalAvatarUrl(),
+          localAvatarUrl: localUrl,
         );
       } else {
         print('Failed to check avatar sync: ${response.statusCode}');

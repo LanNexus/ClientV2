@@ -323,10 +323,10 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
 
     // Step 1: Proactive authentication - login and get token
     print('Step 1: Authenticating with server...');
-    final authenticated = await apiDataSource.ensureAuthenticated();
-    if (!authenticated) {
+    final authError = await apiDataSource.ensureAuthenticated();
+    if (authError != null) {
       if (mounted) {
-        context.showBanner('Authentication failed. Please try again.', type: AppNotificationType.error);
+        context.showBanner('Authentication failed: $authError', type: AppNotificationType.error);
       }
       return;
     }
@@ -709,7 +709,8 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
     TextTheme textTheme,
   ) {
     final versionStatus = _getVersionStatus(server);
-    final isDisabled = versionStatus != null;
+    final isInMaintenance = server.maintenance;
+    final isDisabled = versionStatus != null || isInMaintenance;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: AnimatedContainer(
@@ -802,6 +803,10 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
                                 const SizedBox(width: 6),
                                 _buildVersionStatusChip(context, server, colorScheme, textTheme, versionStatus),
                               ],
+                              if (isInMaintenance) ...[
+                                const SizedBox(width: 6),
+                                _buildMaintenanceChip(colorScheme, textTheme),
+                              ],
                             ],
                           ),
                           const SizedBox(height: 2),
@@ -827,6 +832,31 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMaintenanceChip(ColorScheme colorScheme, TextTheme textTheme) {
+    return Tooltip(
+      message: 'This server is down for maintenance',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(color: colorScheme.secondaryContainer, borderRadius: BorderRadius.circular(6)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.build_rounded, size: 10, color: colorScheme.onSecondaryContainer),
+            const SizedBox(width: 3),
+            Text(
+              'Maintenance',
+              style: textTheme.labelSmall?.copyWith(
+                color: colorScheme.onSecondaryContainer,
+                fontWeight: FontWeight.bold,
+                fontSize: 10,
+              ),
+            ),
+          ],
         ),
       ),
     );

@@ -40,6 +40,7 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
   bool _isCheckingVersion = false;
   int _controllerKey = 0;
   bool? _sigVerified;
+  String? _activeSourceUrl;
   StreamSubscription<bool>? _sigSubscription;
   VoidCallback? _skipWatcher;
 
@@ -74,7 +75,10 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
           if (mounted) setState(() => _sigVerified = verified);
         });
         if (mounted) {
-          setState(() => _controller = controller);
+          setState(() {
+            _controller = controller;
+            _activeSourceUrl = AppUpdateService().activeSourceUrl;
+          });
           _attachSkipWatcher(controller);
           _restoreSkipFromPrefs(controller);
           _waitForVersionCheck(controller);
@@ -169,6 +173,7 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
       if (mounted) {
         setState(() {
           _controller = controller;
+          _activeSourceUrl = AppUpdateService().activeSourceUrl;
           _controllerKey++;
         });
         _attachSkipWatcher(controller);
@@ -279,6 +284,18 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
                                   : colorScheme.tertiary,
                             ),
                           ),
+                          if (_activeSourceUrl != null) ...[
+                            const SizedBox(width: 8),
+                            Icon(Icons.dns_outlined, size: 12, color: colorScheme.onSurfaceVariant),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                _activeSourceUrl!,
+                                style: textTheme.labelSmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ],

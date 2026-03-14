@@ -46,6 +46,10 @@ class TrustedUpdateProxyService {
   /// The result of the most recent Ed25519 verification (null = not yet run).
   bool? latestSigResult;
 
+  /// The URL that was last used to fetch the manifest.
+  /// Returns the LAN base URL when LAN is reachable, otherwise the cloud URL.
+  String get activeSourceUrl => (_lanReachable && lanBaseUrl != null) ? lanBaseUrl! : cloudManifestUrl;
+
   TrustedUpdateProxyService({
     this.cloudManifestUrl = 'https://deploy.lannexus.cloud/app-archive.json',
     this.lanBaseUrl,

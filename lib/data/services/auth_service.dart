@@ -163,11 +163,32 @@ class AuthService {
         }
       }
 
-      print('Machine login failed: ${response.statusCode} ${response.statusMessage}');
-      return null;
+      final statusCode = response.statusCode;
+      final statusMessage = response.statusMessage ?? 'Unknown error';
+      // Try to extract a server-provided message from the response body
+      String? serverMessage;
+      try {
+        final body = response.data;
+        if (body is Map<String, dynamic>) {
+          serverMessage = (body['message'] ?? body['error'] ?? body['detail'])?.toString();
+        }
+      } catch (_) {}
+      final detail = serverMessage != null ? '$serverMessage (HTTP $statusCode)' : 'HTTP $statusCode $statusMessage';
+      print('Machine login failed: $detail');
+      throw Exception(detail);
+    } on DioException catch (e) {
+      final msg = e.response?.data is Map
+          ? ((e.response!.data as Map)['message'] ??
+                    (e.response!.data as Map)['error'] ??
+                    (e.response!.data as Map)['detail'])
+                ?.toString()
+          : null;
+      final detail = msg ?? e.message ?? e.type.toString();
+      print('Error during machine login: $detail');
+      throw Exception(detail);
     } catch (e) {
       print('Error during machine login: $e');
-      return null;
+      rethrow;
     }
   }
 

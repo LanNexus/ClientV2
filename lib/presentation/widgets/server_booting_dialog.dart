@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import '../../data/services/reverb_websocket_service.dart';
 
@@ -86,7 +87,7 @@ class _ServerBootingDialogState extends State<ServerBootingDialog> with TickerPr
         .catchError((Object e) {
           print('ServerBootingDialog error: $e');
           if (!mounted) return;
-          final message = e is GameServerOfflineException ? e.message : 'Could not start server: $e';
+          final message = _friendlyError(e);
           setState(() {
             _hasError = true;
             _statusText = message;
@@ -107,6 +108,32 @@ class _ServerBootingDialogState extends State<ServerBootingDialog> with TickerPr
   }
 
   // ── Helpers ──────────────────────────────────────────────────────────────────
+
+  String _friendlyError(Object e) {
+    if (e is GameServerOfflineException) return e.message;
+    if (e is DioException) {
+      // Try to extract a server-provided message first
+      final data = e.response?.data;
+      if (data is Map) {
+        final msg = (data['message'] ?? data['error'] ?? data['detail'])?.toString();
+        if (msg != null && msg.isNotEmpty) return msg;
+      }
+      final status = e.response?.statusCode;
+      switch (e.type) {
+        case DioExceptionType.connectionTimeout:
+        case DioExceptionType.sendTimeout:
+        case DioExceptionType.receiveTimeout:
+          return 'Server timed out. It may still be starting — please try again in a moment.';
+        case DioExceptionType.connectionError:
+          return 'Could not reach the server. Check that it is online and reachable.';
+        case DioExceptionType.badResponse:
+          return 'Server returned an error${status != null ? ' (HTTP $status)' : ''}.';
+        default:
+          return e.message ?? 'An unexpected network error occurred.';
+      }
+    }
+    return e.toString();
+  }
 
   Widget _buildRing(AnimationController controller, Color color) {
     final scale = Tween<double>(

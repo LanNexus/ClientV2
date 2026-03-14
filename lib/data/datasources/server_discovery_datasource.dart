@@ -13,6 +13,7 @@ class DiscoveredServer {
   final String ipAddress;
   final bool isLan;
   final String? resolvedIp; // The actual IP if ipAddress is a hostname
+  final bool maintenance;
 
   DiscoveredServer({
     required this.protocol,
@@ -23,22 +24,24 @@ class DiscoveredServer {
     required this.ipAddress,
     this.isLan = true,
     this.resolvedIp,
+    this.maintenance = false,
   });
 
   factory DiscoveredServer.fromJson(Map<String, dynamic> json, String ipAddress) {
     return DiscoveredServer(
-      protocol: json['protocol'] as String,
-      port: json['port'] as int,
-      serverName: json['serverName'] as String,
-      version: json['version'] as String,
+      protocol: json['protocol'] as String? ?? 'http',
+      port: json['port'] as int? ?? 80,
+      serverName: (json['serverName'] ?? json['server_name']) as String? ?? 'LAN Nexus Server',
+      version: json['version'] as String? ?? '0.0',
       lastSeen: DateTime.now(),
       ipAddress: ipAddress,
       isLan: true,
       resolvedIp: ipAddress, // For UDP discovery, ipAddress is already the resolved IP
+      maintenance: json['maintenance'] as bool? ?? false,
     );
   }
 
-  DiscoveredServer copyWith({DateTime? lastSeen}) {
+  DiscoveredServer copyWith({DateTime? lastSeen, bool? maintenance}) {
     return DiscoveredServer(
       protocol: protocol,
       port: port,
@@ -48,6 +51,7 @@ class DiscoveredServer {
       ipAddress: ipAddress,
       isLan: isLan,
       resolvedIp: resolvedIp,
+      maintenance: maintenance ?? this.maintenance,
     );
   }
 }
@@ -138,12 +142,13 @@ class ServerDiscoveryDataSource {
           final server = DiscoveredServer(
             protocol: 'http',
             port: data['port'] as int? ?? 80,
-            serverName: data['serverName'] as String? ?? 'LAN Nexus Local',
+            serverName: (data['serverName'] ?? data['server_name']) as String? ?? 'LAN Nexus Local',
             version: data['version'] as String? ?? '2.0',
             lastSeen: DateTime.now(),
             ipAddress: 'lannexus.local',
             isLan: true,
             resolvedIp: resolvedIp,
+            maintenance: data['maintenance'] as bool? ?? false,
           );
           _controller.add(server);
           return;
@@ -166,12 +171,13 @@ class ServerDiscoveryDataSource {
             final server = DiscoveredServer(
               protocol: 'https',
               port: data['port'] as int? ?? 443,
-              serverName: data['serverName'] as String? ?? 'LAN Nexus Local',
+              serverName: (data['serverName'] ?? data['server_name']) as String? ?? 'LAN Nexus Local',
               version: data['version'] as String? ?? '2.0',
               lastSeen: DateTime.now(),
               ipAddress: 'lannexus.local',
               isLan: true,
               resolvedIp: resolvedIp,
+              maintenance: data['maintenance'] as bool? ?? false,
             );
             _controller.add(server);
           }

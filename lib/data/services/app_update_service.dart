@@ -61,6 +61,9 @@ class AppUpdateService {
   /// The result of the most recent signature verification. Null = not yet checked.
   bool? get latestSigResult => _proxyService?.latestSigResult;
 
+  /// The URL of the server being used for updates (LAN or cloud).
+  String? get activeSourceUrl => _proxyService?.activeSourceUrl;
+
   /// Creates a controller backed by a trusted localhost proxy that verifies
   /// the Ed25519 signature on hashes.json and Blake2b on every file.
   ///
