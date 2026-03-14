@@ -137,6 +137,15 @@ class GameSessionTrackingService {
           // Found a running game that's not being tracked yet!
           try {
             final pid = int.parse(pidString);
+            // Verify the process is actually from the installed location
+            final processPath = await _getProcessPath(pid);
+            if (!_isFromInstallPath(processPath, game.installPath)) {
+              print(
+                'Skipping $processName (PID $pid): path "$processPath" '
+                'is not under install path "${game.installPath}"',
+              );
+              continue;
+            }
             await _autoStartTracking(game, pid);
           } catch (e) {
             print('Failed to parse PID: $pidString');
@@ -190,7 +199,7 @@ class GameSessionTrackingService {
     }
 
     // Find the PID of the game process
-    final pid = await _findProcessPid(executableNames);
+    final pid = await _findProcessPid(executableNames, installPath: game.installPath);
     if (pid == null) {
       print('Cannot find process for game ${game.name}');
       return null;
@@ -240,17 +249,17 @@ class GameSessionTrackingService {
   }
 
   /// Find the PID of a process by executable name using win32 API
-  Future<int?> _findProcessPid(List<String> executableNames) async {
+  Future<int?> _findProcessPid(List<String> executableNames, {String? installPath}) async {
     if (!Platform.isWindows) {
       print('PID tracking only supported on Windows');
       return null;
     }
 
-    return await _findProcessPidWin32(executableNames);
+    return await _findProcessPidWin32(executableNames, installPath: installPath);
   }
 
   /// Use tasklist command to find process PID
-  Future<int?> _findProcessPidWin32(List<String> executableNames) async {
+  Future<int?> _findProcessPidWin32(List<String> executableNames, {String? installPath}) async {
     try {
       // Use tasklist with CSV format for easier parsing
       final result = await Process.run('tasklist', ['/FO', 'CSV', '/NH'], runInShell: false);
@@ -280,7 +289,16 @@ class GameSessionTrackingService {
           if (processName == targetName.toLowerCase()) {
             try {
               final pid = int.parse(pidString);
-              print('Found process $processName with PID: $pid');
+              // Verify the process is from the installed game location
+              final processPath = await _getProcessPath(pid);
+              if (!_isFromInstallPath(processPath, installPath)) {
+                print(
+                  'Skipping $processName (PID $pid): path "$processPath" '
+                  'is not under install path "$installPath"',
+                );
+                continue;
+              }
+              print('Found process $processName with PID: $pid (path verified)');
               return pid;
             } catch (e) {
               print('Failed to parse PID: $pidString');
@@ -295,6 +313,36 @@ class GameSessionTrackingService {
       print('Error finding process PID: $e');
       return null;
     }
+  }
+
+  /// Get the full executable path of a process by PID using PowerShell/WMI.
+  /// Returns null if the path cannot be determined.
+  Future<String?> _getProcessPath(int pid) async {
+    try {
+      final result = await Process.run('powershell', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        '(Get-CimInstance Win32_Process -Filter "ProcessId=$pid").ExecutablePath',
+      ], runInShell: false);
+      final path = result.stdout.toString().trim();
+      return path.isEmpty ? null : path;
+    } catch (e) {
+      print('Could not get process path for PID $pid: $e');
+      return null;
+    }
+  }
+
+  /// Returns true if [processPath] is located inside [installPath].
+  /// When either value is unknown we allow the match (fail-open) so that
+  /// games with no recorded install path are still tracked.
+  bool _isFromInstallPath(String? processPath, String? installPath) {
+    if (installPath == null || installPath.isEmpty) return true;
+    if (processPath == null || processPath.isEmpty) return true;
+    final proc = processPath.toLowerCase().replaceAll('/', '\\');
+    var inst = installPath.toLowerCase().replaceAll('/', '\\');
+    if (!inst.endsWith('\\')) inst = '$inst\\';
+    return proc.startsWith(inst);
   }
 
   /// Parse a CSV line with quoted values
