@@ -5,7 +5,12 @@
     {
       "version": "2.0.4",
       "shortVersion": 4,
-      "changes": [],
+      "changes": [
+        {
+          "type": "enhancement",
+          "message": "Enhance game session tracking, and improve server booting dialog error handling"
+        }
+      ],
       "date": "2026-03-14",
       "mandatory": false,
       "url": "https://deploy.lannexus.cloud/updates/2.0.4+4-windows",
@@ -15,9 +20,18 @@
       "version": "2.0.2",
       "shortVersion": 3,
       "changes": [
-        "- Fixed paralexs with logo and background image.",
-        "- Enhanced authentication handling, server discovery, and update services with improved error messaging and maintenance status",
-        "- Fixed snackbar overlaping sidebar"
+        {
+          "type": "fix",
+          "message": "Fixed parallax with logo and background image"
+        },
+        {
+          "type": "enhancement",
+          "message": "Enhanced authentication handling, server discovery, and update services with improved error messaging and maintenance status"
+        },
+        {
+          "type": "fix",
+          "message": "Fixed snackbar overlapping sidebar"
+        }
       ],
       "date": "2026-03-14",
       "mandatory": false,
@@ -28,7 +42,10 @@
       "version": "2.0.1",
       "shortVersion": 2,
       "changes": [
-        "- Got updating working with signed updates!"
+        {
+          "type": "enhancement",
+          "message": "Got updating working with signed updates!"
+        }
       ],
       "date": "2026-03-13",
       "mandatory": false,

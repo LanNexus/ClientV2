@@ -10,13 +10,29 @@ scripts:
     sign:
       $description: Sign dist/hashes.json after archiving (windows)
       $script: dart run scripts/sign_release.dart windows
-    release:
+  release:
+    build:
+      $description: Bump build number and release (e.g. 2.0.4+4 → 2.0.4+5)
+      $before: dart run scripts/bump_version.dart build
+      $script: rps build updater && rps build exe
+    patch:
+      $description: Bump patch version and release (e.g. 2.0.4+4 → 2.0.5+5)
+      $before: dart run scripts/bump_version.dart patch
+      $script: rps build updater && rps build exe
+    minor:
+      $description: Bump minor version and release (e.g. 2.0.4+4 → 2.1.0+5)
+      $before: dart run scripts/bump_version.dart minor
+      $script: rps build updater && rps build exe
+    major:
+      $description: Bump major version and release (e.g. 2.0.4+4 → 3.0.0+5)
+      $before: dart run scripts/bump_version.dart major
+      $script: rps build updater && rps build exe
+  build:
+    updater:
       $description: Full pipeline - build, archive and sign (windows)
       $before: dart run desktop_updater:release windows
       $script: dart run desktop_updater:archive windows
       $after: dart run scripts/sign_release.dart windows
-  release:
-    build: rps update release && rps release exe
     exe:
       $script: dart pub global run flutter_distributor:main package --platform windows --targets exe
       $after: >-
