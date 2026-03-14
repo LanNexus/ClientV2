@@ -84,13 +84,14 @@ class _ServerBootingDialogState extends State<ServerBootingDialog> with TickerPr
           });
         })
         .catchError((Object e) {
+          print('ServerBootingDialog error: $e');
           if (!mounted) return;
-          final message = e is GameServerOfflineException ? e.message : 'Could not start server.';
+          final message = e is GameServerOfflineException ? e.message : 'Could not start server: $e';
           setState(() {
             _hasError = true;
             _statusText = message;
           });
-          Future.delayed(const Duration(seconds: 2), () {
+          Future.delayed(const Duration(seconds: 3), () {
             if (mounted) Navigator.of(context).pop(null);
           });
         });

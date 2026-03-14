@@ -8,6 +8,7 @@ import '../bloc/game/game_event.dart';
 import '../bloc/game/game_state.dart';
 import '../widgets/game_card.dart';
 import '../widgets/server_booting_dialog.dart';
+import '../../core/utils/app_notification_service.dart';
 
 class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key});
@@ -65,13 +66,7 @@ class _DashboardPageState extends State<DashboardPage> {
     }
 
     // Show launching message
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Launching ${game.name}...'),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
-      ),
-    );
+    context.showBanner('Launching ${game.name}…', autoDismiss: const Duration(seconds: 2));
 
     // Dispatch launch event
     context.read<GameBloc>().add(LaunchGame(game.id));
@@ -113,13 +108,7 @@ class _DashboardPageState extends State<DashboardPage> {
     // Only stop if user confirmed
     if (confirmed == true && context.mounted) {
       // Show stopping message
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Stopping ${game.name}...'),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-        ),
-      );
+      context.showBanner('Stopping ${game.name}…', autoDismiss: const Duration(seconds: 2));
 
       // Dispatch stop event
       context.read<GameBloc>().add(StopGame(game.id));
@@ -206,18 +195,7 @@ class _DashboardPageState extends State<DashboardPage> {
       listener: (context, state) {
         // Show error snackbar when game launch fails
         if (state is GameError && state.message.contains('Failed to launch')) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(state.message),
-              backgroundColor: Theme.of(context).colorScheme.error,
-              behavior: SnackBarBehavior.floating,
-              action: SnackBarAction(
-                label: 'Dismiss',
-                textColor: Theme.of(context).colorScheme.onError,
-                onPressed: () {},
-              ),
-            ),
-          );
+          context.showBanner(state.message, actionLabel: 'Dismiss', onAction: () {}, type: AppNotificationType.error);
         }
       },
       child: BlocBuilder<GameBloc, GameState>(

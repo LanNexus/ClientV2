@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import '../providers/avatar_config_provider.dart';
 import '../../data/services/auth_service.dart';
 import '../../data/services/dicebear_avatar_service.dart';
+import '../../core/utils/app_notification_service.dart';
 
 enum _HeroAvatarPosition { local, server }
 
@@ -93,9 +94,7 @@ class _AvatarSyncPageState extends State<AvatarSyncPage> {
                             if (success && context.mounted) {
                               context.go('/dashboard?transition=slow');
                             } else if (context.mounted) {
-                              ScaffoldMessenger.of(
-                                context,
-                              ).showSnackBar(const SnackBar(content: Text('Failed to sync avatar to server')));
+                              context.showBanner('Failed to sync avatar to server', type: AppNotificationType.error);
                             }
                           },
                         ),

@@ -1,6 +1,8 @@
 import 'package:desktop_updater/desktop_updater.dart';
 import 'package:desktop_updater/updater_controller.dart';
 
+import 'trusted_update_proxy_service.dart';
+
 /// Service for managing application updates using desktop_updater
 ///
 /// CONFIGURATION INSTRUCTIONS:
@@ -50,27 +52,58 @@ class AppUpdateService {
   AppUpdateService._internal();
 
   DesktopUpdaterController? _controller;
+  TrustedUpdateProxyService? _proxyService;
 
-  /// Get or create the controller instance
+  /// Stream of Ed25519 signature results emitted each time hashes.json is fetched.
+  /// Null if no trusted controller is active.
+  Stream<bool>? get sigStatusStream => _proxyService?.sigStatusStream;
+
+  /// The result of the most recent signature verification. Null = not yet checked.
+  bool? get latestSigResult => _proxyService?.latestSigResult;
+
+  /// Creates a controller backed by a trusted localhost proxy that verifies
+  /// the Ed25519 signature on hashes.json and Blake2b on every file.
+  ///
+  /// [lanBaseUrl] is tried first (e.g. "http://lannexus.local" or a discovered
+  /// server IP). Pass null to always use [cloudManifestUrl].
+  Future<DesktopUpdaterController> getTrustedController({
+    String? lanBaseUrl,
+    String cloudManifestUrl = 'https://deploy.lannexus.cloud/app-archive.json',
+  }) async {
+    await _proxyService?.stop();
+    _proxyService = TrustedUpdateProxyService(cloudManifestUrl: cloudManifestUrl, lanBaseUrl: lanBaseUrl);
+    final proxyManifestUrl = await _proxyService!.start();
+
+    _controller = DesktopUpdaterController(appArchiveUrl: proxyManifestUrl, localization: _localization);
+    return _controller!;
+  }
+
+  Future<void> dispose() async {
+    await _proxyService?.stop();
+    _proxyService = null;
+    _controller = null;
+  }
+
+  /// Returns the controller directly (no signature verification).
+  /// Prefer [getTrustedController] for production use.
   DesktopUpdaterController getController(String appArchiveUrl) {
-    _controller ??= DesktopUpdaterController(
-      appArchiveUrl: Uri.parse(appArchiveUrl),
-      localization: const DesktopUpdateLocalization(
-        updateAvailableText: "Update Available",
-        newVersionAvailableText: "{} {} is available",
-        newVersionLongText:
-            "New version is ready to download. Click the button below to start downloading. This will download {} MB of data.",
-        restartText: "Restart to Update",
-        warningTitleText: "Restart Required",
-        restartWarningText:
-            "A restart is required to complete the update installation.\nAny unsaved changes will be lost. Would you like to restart now?",
-        warningCancelText: "Not Now",
-        warningConfirmText: "Restart",
-      ),
-    );
+    _controller ??= DesktopUpdaterController(appArchiveUrl: Uri.parse(appArchiveUrl), localization: _localization);
     return _controller!;
   }
 
   /// Check if controller is initialized
   bool get isInitialized => _controller != null;
+
+  static const _localization = DesktopUpdateLocalization(
+    updateAvailableText: "Update Available",
+    newVersionAvailableText: "{} {} is available",
+    newVersionLongText:
+        "New version is ready to download. Click the button below to start downloading. This will download {} MB of data.",
+    restartText: "Restart to Update",
+    warningTitleText: "Restart Required",
+    restartWarningText:
+        "A restart is required to complete the update installation.\nAny unsaved changes will be lost. Would you like to restart now?",
+    warningCancelText: "Not Now",
+    warningConfirmText: "Restart",
+  );
 }

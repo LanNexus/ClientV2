@@ -1,12 +1,7 @@
-import 'dart:io';
+import 'package:desktop_updater/updater_controller.dart';
 
-/// Restarts the application by launching a new instance and exiting the current one.
-Future<void> restartApp() async {
-  final executablePath = Platform.resolvedExecutable;
-
-  // Start a new instance of the app
-  await Process.start(executablePath, [], mode: ProcessStartMode.detached);
-
-  // Exit the current instance
-  exit(0);
+/// Restarts the app and applies any staged update via the plugin's native
+/// bat-file mechanism. Works because the app installs to %LOCALAPPDATA% (writable).
+void restartApp({DesktopUpdaterController? controller}) {
+  controller?.restartApp();
 }

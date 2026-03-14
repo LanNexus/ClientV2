@@ -1,6 +1,13 @@
+import 'dart:async';
+
 import 'package:desktop_updater/updater_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:desktop_updater/desktop_updater.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../data/services/app_update_service.dart';
+import '../../presentation/providers/server_provider.dart';
+import '../../core/utils/update_trust_config.dart';
 
 /// Widget that displays update status and allows checking for updates
 ///
@@ -15,21 +22,26 @@ import 'package:desktop_updater/desktop_updater.dart';
 /// )
 /// ```
 class UpdateCheckerWidget extends StatefulWidget {
-  /// URL to the app-archive.json file containing update information
-  /// If not provided, will try to use a default from environment or config
-  final String? appArchiveUrl;
+  /// URL to the app-archive.json manifest on the cloud server.
+  final String cloudManifestUrl;
 
-  const UpdateCheckerWidget({super.key, this.appArchiveUrl});
+  const UpdateCheckerWidget({super.key, this.cloudManifestUrl = 'https://deploy.lannexus.cloud/app-archive.json'});
 
   @override
   State<UpdateCheckerWidget> createState() => _UpdateCheckerWidgetState();
 }
 
 class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
+  static const _skippedVersionKey = 'update_skipped_version';
+
   DesktopUpdaterController? _controller;
   String? _errorMessage;
   bool _isManuallyChecking = false;
+  bool _isCheckingVersion = false;
   int _controllerKey = 0;
+  bool? _sigVerified;
+  StreamSubscription<bool>? _sigSubscription;
+  VoidCallback? _skipWatcher;
 
   @override
   void initState() {
@@ -37,58 +49,137 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
     _initializeController();
   }
 
-  DesktopUpdaterController _createController() {
-    // Use provided URL or a default placeholder
-    final url = widget.appArchiveUrl ?? 'http://localhost:8080/test.json'; // TODO: Replace with your actual URL
-
-    return DesktopUpdaterController(
-      appArchiveUrl: Uri.parse(url),
-      localization: const DesktopUpdateLocalization(
-        updateAvailableText: "Update Available",
-        newVersionAvailableText: "{} {} is available",
-        newVersionLongText:
-            "New version is ready to download. Click the button below to start downloading. This will download {} MB of data.",
-        restartText: "Restart to Update",
-        warningTitleText: "Restart Required",
-        restartWarningText:
-            "A restart is required to complete the update installation.\nAny unsaved changes will be lost. Would you like to restart now?",
-        warningCancelText: "Not Now",
-        warningConfirmText: "Restart",
-      ),
-    );
+  @override
+  void dispose() {
+    _sigSubscription?.cancel();
+    if (_skipWatcher != null) _controller?.removeListener(_skipWatcher!);
+    AppUpdateService().dispose();
+    super.dispose();
   }
 
   void _initializeController() {
-    try {
-      _controller = _createController();
-    } catch (e) {
-      setState(() {
-        _errorMessage = 'Failed to initialize updater: $e';
+    setState(() => _isCheckingVersion = true);
+    Future.microtask(() async {
+      try {
+        final lanBase = SelectedServer.ipAddress != null
+            ? 'http://${SelectedServer.ipAddress}'
+            : 'http://lannexus.local';
+        final service = AppUpdateService();
+        final controller = await service.getTrustedController(
+          lanBaseUrl: lanBase,
+          cloudManifestUrl: widget.cloudManifestUrl,
+        );
+        _sigSubscription?.cancel();
+        _sigSubscription = service.sigStatusStream?.listen((verified) {
+          if (mounted) setState(() => _sigVerified = verified);
+        });
+        if (mounted) {
+          setState(() => _controller = controller);
+          _attachSkipWatcher(controller);
+          _restoreSkipFromPrefs(controller);
+          _waitForVersionCheck(controller);
+        }
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _errorMessage = 'Failed to initialize updater: $e';
+            _isCheckingVersion = false;
+          });
+        }
+      }
+    });
+  }
+
+  /// Clears the checking indicator once the controller notifies (update found)
+  /// or after a 12-second timeout (no-update path never notifies).
+  void _waitForVersionCheck(DesktopUpdaterController controller) {
+    bool done = false;
+    void finish() {
+      if (!done && mounted) {
+        done = true;
+        setState(() => _isCheckingVersion = false);
+      }
+    }
+
+    late VoidCallback once;
+    once = () {
+      finish();
+      controller.removeListener(once);
+    };
+    controller.addListener(once);
+    Future.delayed(const Duration(seconds: 12), finish);
+  }
+
+  /// Watches the controller for skip changes and persists to prefs.
+  void _attachSkipWatcher(DesktopUpdaterController controller) {
+    if (_skipWatcher != null) _controller?.removeListener(_skipWatcher!);
+    _skipWatcher = () async {
+      if (controller.skipUpdate && controller.appVersion != null) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_skippedVersionKey, controller.appVersion!);
+      }
+    };
+    controller.addListener(_skipWatcher!);
+  }
+
+  /// Restores a persisted skip if the available version matches the stored one.
+  void _restoreSkipFromPrefs(DesktopUpdaterController controller) {
+    void tryRestore() {
+      if (!controller.needUpdate) return;
+      SharedPreferences.getInstance().then((prefs) {
+        final skipped = prefs.getString(_skippedVersionKey);
+        if (skipped != null && skipped == controller.appVersion && !controller.skipUpdate) {
+          controller.makeSkipUpdate();
+        }
       });
+    }
+
+    // If version check already completed, restore immediately.
+    if (controller.needUpdate || controller.appVersion != null) {
+      tryRestore();
+    } else {
+      // Otherwise wait for the first notification from checkVersion.
+      late VoidCallback once;
+      once = () {
+        tryRestore();
+        controller.removeListener(once);
+      };
+      controller.addListener(once);
     }
   }
 
   Future<void> _manuallyCheckForUpdates() async {
     setState(() {
       _isManuallyChecking = true;
+      _isCheckingVersion = true;
+      _sigVerified = null;
     });
 
     try {
-      // Create a completely new controller to force a fresh check
-      _controller = _createController();
-      _controllerKey++; // Force widget rebuild with new controller
-
-      // Wait a bit to allow the new controller to initialize and check
-      await Future.delayed(const Duration(milliseconds: 800));
+      final lanBase = SelectedServer.ipAddress != null ? 'http://${SelectedServer.ipAddress}' : 'http://lannexus.local';
+      final service = AppUpdateService();
+      final controller = await service.getTrustedController(
+        lanBaseUrl: lanBase,
+        cloudManifestUrl: widget.cloudManifestUrl,
+      );
+      _sigSubscription?.cancel();
+      _sigSubscription = service.sigStatusStream?.listen((verified) {
+        if (mounted) setState(() => _sigVerified = verified);
+      });
+      if (mounted) {
+        setState(() {
+          _controller = controller;
+          _controllerKey++;
+        });
+        _attachSkipWatcher(controller);
+        _restoreSkipFromPrefs(controller);
+        _waitForVersionCheck(controller);
+      }
     } catch (e) {
       debugPrint('Error during manual update check: $e');
     }
 
-    if (mounted) {
-      setState(() {
-        _isManuallyChecking = false;
-      });
-    }
+    if (mounted) setState(() => _isManuallyChecking = false);
   }
 
   @override
@@ -160,7 +251,39 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
               Icon(Icons.system_update_alt_outlined, color: colorScheme.primary),
               const SizedBox(width: 12),
               Expanded(
-                child: Text('Software Updates', style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Software Updates', style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                    if (_sigVerified != null) ...[
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          Icon(
+                            _sigVerified! ? Icons.verified_user_outlined : Icons.gpp_maybe_outlined,
+                            size: 12,
+                            color: _sigVerified!
+                                ? colorScheme.primary
+                                : UpdateTrustConfig.enforceSignature
+                                ? colorScheme.error
+                                : colorScheme.tertiary,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            _sigVerified! ? 'Signature verified' : 'No valid signature',
+                            style: textTheme.labelSmall?.copyWith(
+                              color: _sigVerified!
+                                  ? colorScheme.primary
+                                  : UpdateTrustConfig.enforceSignature
+                                  ? colorScheme.error
+                                  : colorScheme.tertiary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
               ),
               FilledButton.tonal(
                 onPressed: _isManuallyChecking ? null : _manuallyCheckForUpdates,
@@ -190,24 +313,97 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
                 surfaceContainerHighest: colorScheme.surfaceContainerHighest,
               ),
             ),
-            child: DesktopUpdateDirectCard(
-              key: ValueKey(_controllerKey), // Force rebuild with new controller
-              controller: _controller!,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Icon(Icons.info_outline, color: colorScheme.onSurfaceVariant, size: 20),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Updates are checked automatically on app launch. Click "Check for Updates" above to check again.',
-                        style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
-                      ),
+            child: ListenableBuilder(
+              listenable: _controller!,
+              builder: (context, _) {
+                final needUpdate = _controller!.needUpdate;
+                final skipped = _controller!.skipUpdate;
+
+                // Checking in progress
+                if (_isCheckingVersion) {
+                  return Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: colorScheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                  ],
-                ),
-              ),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: colorScheme.onSurfaceVariant),
+                        ),
+                        const SizedBox(width: 12),
+                        Text(
+                          'Checking for updates…',
+                          style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                // No update available
+                if (!needUpdate) {
+                  return Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: colorScheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.check_circle_outline, color: colorScheme.primary, size: 20),
+                        const SizedBox(width: 8),
+                        Text(
+                          "You're up to date!",
+                          style: textTheme.bodySmall?.copyWith(color: colorScheme.primary, fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                // Update available but skipped
+                if (skipped) {
+                  return Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: colorScheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.update_disabled_outlined, color: colorScheme.onSurfaceVariant, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Update skipped',
+                            style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () async {
+                            // Clear persisted skip so the update card shows again
+                            final prefs = await SharedPreferences.getInstance();
+                            await prefs.remove(_skippedVersionKey);
+                            _manuallyCheckForUpdates();
+                          },
+                          child: const Text('View update'),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                // Update available and not skipped – show the package card
+                return DesktopUpdateDirectCard(
+                  key: ValueKey(_controllerKey),
+                  controller: _controller!,
+                  child: const SizedBox.shrink(),
+                );
+              },
             ),
           ),
       ],

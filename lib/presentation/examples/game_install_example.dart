@@ -5,6 +5,7 @@ import '../providers/game_operations_provider.dart';
 import '../providers/install_directories_provider.dart';
 import '../widgets/install_location_picker_dialog.dart';
 import '../widgets/install_progress_dialog.dart';
+import '../../core/utils/app_notification_service.dart';
 
 /// Example widget demonstrating game install with location selection and progress
 class GameInstallExample extends StatefulWidget {
@@ -55,18 +56,14 @@ class _GameInstallExampleState extends State<GameInstallExample> {
       if (result.success) {
         // Update game with install path if needed
         // You might want to save this to your game repository
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${widget.game.name} installed successfully!'), backgroundColor: Colors.green),
-        );
+        context.showBanner('${widget.game.name} installed successfully!', type: AppNotificationType.success);
 
         setState(() {
           _isInstalled = true;
         });
       } else if (success == false) {
         // Error was already shown in dialog, but we can show a snackbar too
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to install ${widget.game.name}'), backgroundColor: Colors.red));
+        context.showBanner('Failed to install ${widget.game.name}', type: AppNotificationType.error);
       }
     }
   }
@@ -75,9 +72,7 @@ class _GameInstallExampleState extends State<GameInstallExample> {
     final result = await widget.opsProvider.playGame(widget.game, widget.game.installPath);
 
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(result.message), backgroundColor: result.success ? Colors.green : Colors.red),
-      );
+      context.showBanner(result.message);
     }
   }
 

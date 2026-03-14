@@ -11,6 +11,7 @@ import '../../domain/entities/sip_configuration.dart';
 import '../../domain/entities/user.dart';
 import '../../domain/entities/voip_server_config.dart';
 import '../providers/server_provider.dart';
+import '../../core/utils/app_notification_service.dart';
 
 class SipTestPage extends StatefulWidget {
   const SipTestPage({super.key});
@@ -166,8 +167,9 @@ class _SipTestPageState extends State<SipTestPage> {
 
     // Validate configuration
     if (!_sipConfig.isValid) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please fill in all required fields (username, password, server, port)')),
+      context.showBanner(
+        'Please fill in all required fields (username, password, server, port)',
+        type: AppNotificationType.warning,
       );
       return;
     }

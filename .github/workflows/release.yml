@@ -1,0 +1,85 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-sign-deploy:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build release
+        run: dart run desktop_updater:release windows
+
+      - name: Archive (generate hashes.json)
+        run: dart run desktop_updater:archive windows
+
+      - name: Sign hashes.json
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: dart run scripts/sign_release.dart windows
+
+      - name: Extract version
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path pubspec.yaml -Pattern '^version:\s*(.+)$').Matches[0].Groups[1].Value.Trim()
+          $build   = $version.Split('+')[-1]
+          echo "version=$version" >> $env:GITHUB_OUTPUT
+          echo "build=$build"     >> $env:GITHUB_OUTPUT
+
+      - name: Deploy update files to DigitalOcean
+        env:
+          DO_HOST: ${{ secrets.DO_HOST }}
+          DO_USER: ${{ secrets.DO_USER }}
+          DO_SSH_KEY: ${{ secrets.DO_SSH_KEY }}
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD: ${{ steps.version.outputs.build }}
+        shell: pwsh
+        run: |
+          # Write SSH key to temp file
+          $keyPath = "$env:TEMP\deploy_key"
+          [System.IO.File]::WriteAllText($keyPath, $env:DO_SSH_KEY)
+          icacls $keyPath /inheritance:r /grant:r "$env:USERNAME:F"
+
+          $src  = "dist/$env:BUILD/$env:VERSION-windows/"
+          $dest = "$env:DO_USER@$env:DO_HOST:/var/www/html/updates/$env:VERSION-windows/"
+
+          # Create remote directory then copy files
+          ssh -i $keyPath -o StrictHostKeyChecking=no `
+            "$env:DO_USER@$env:DO_HOST" `
+            "mkdir -p /var/www/html/updates/$env:VERSION-windows"
+
+          scp -i $keyPath -o StrictHostKeyChecking=no -r `
+            $src "$dest"
+
+          Remove-Item $keyPath
+
+      - name: Update app-archive.json on server
+        env:
+          DO_HOST: ${{ secrets.DO_HOST }}
+          DO_USER: ${{ secrets.DO_USER }}
+          DO_SSH_KEY: ${{ secrets.DO_SSH_KEY }}
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD: ${{ steps.version.outputs.build }}
+        shell: pwsh
+        run: |
+          $keyPath = "$env:TEMP\deploy_key"
+          [System.IO.File]::WriteAllText($keyPath, $env:DO_SSH_KEY)
+          icacls $keyPath /inheritance:r /grant:r "$env:USERNAME:F"
+
+          scp -i $keyPath -o StrictHostKeyChecking=no `
+            app-archive.json "$env:DO_USER@$env:DO_HOST:/var/www/html/app-archive.json"
+
+          Remove-Item $keyPath

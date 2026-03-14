@@ -48,3 +48,4 @@ sentry.properties
 __sentry-breadcrumb*
 .sentry-native/
 dist/
+.update_private_key

@@ -13,6 +13,7 @@ import '../../data/services/app_settings_service.dart';
 import '../../data/services/user_sip_coordinator_service.dart';
 import '../../data/services/avatar_sync_coordinator_service.dart';
 import '../../data/services/dicebear_avatar_service.dart';
+import '../../core/utils/app_notification_service.dart';
 
 /// Title bar shell that wraps all pages with custom title bar and call UI
 class TitleBarShell extends StatefulWidget {
@@ -95,7 +96,7 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
 
   void _dismissIncomingSnackIfVisible() {
     if (!_incomingSnackVisible || !mounted) return;
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    AppNotificationService().dismiss();
     _incomingSnackVisible = false;
     _incomingSnackCallId = null;
   }
@@ -296,47 +297,25 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
     _incomingSnackVisible = true;
     _incomingSnackCallId = callId;
 
-    final colorScheme = Theme.of(context).colorScheme;
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.removeCurrentSnackBar();
     final incomingCall = _sipBackend.callsById[callId] ?? _sipBackend.incomingCall;
     final callerName = _sipBackend.resolveCallerName(incomingCall, fallback: callId);
 
-    final snackBar = SnackBar(
-      behavior: SnackBarBehavior.floating,
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      duration: const Duration(minutes: 5),
-      backgroundColor: colorScheme.surfaceContainerHigh,
-      content: Row(
-        children: [
-          Expanded(
-            child: Text('Incoming call from $callerName', style: TextStyle(color: colorScheme.onSurface)),
-          ),
-          const SizedBox(width: 8),
-          TextButton(
-            onPressed: () {
-              _rejectIncomingCall(callId);
-            },
-            child: const Text('Reject'),
-          ),
-          const SizedBox(width: 8),
-          FilledButton.tonal(
-            onPressed: () {
-              _answerIncomingCall(callId);
-            },
-            child: const Text('Answer'),
-          ),
-        ],
+    AppNotificationService().show(
+      AppNotification(
+        message: 'Incoming call from $callerName',
+        actionLabel: 'Answer',
+        onAction: () => _answerIncomingCall(callId),
+        secondaryActionLabel: 'Reject',
+        onSecondaryAction: () => _rejectIncomingCall(callId),
+        autoDismiss: const Duration(minutes: 5),
+        onDismissed: () {
+          if (mounted && _incomingSnackCallId == callId) {
+            _incomingSnackVisible = false;
+            _incomingSnackCallId = null;
+          }
+        },
       ),
     );
-
-    messenger.showSnackBar(snackBar).closed.then((_) {
-      if (!mounted) return;
-      if (_incomingSnackCallId == callId) {
-        _incomingSnackVisible = false;
-        _incomingSnackCallId = null;
-      }
-    });
   }
 
   @override

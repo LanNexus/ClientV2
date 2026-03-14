@@ -91,8 +91,10 @@ class ApiGameDataSource {
       if (response.statusCode == 200) {
         return GameServerInfo(
           ipAddress: data['ip_address'].toString(),
-          serverPort: int.parse(data['server_port'].toString()),
-          maxPlayers: int.parse(data['max_players'].toString()),
+          serverPort: num.parse(
+            (data['server_port'] ?? (throw FormatException('server_port is null'))).toString(),
+          ).toInt(),
+          maxPlayers: data['max_players'] != null ? num.parse(data['max_players'].toString()).toInt() : null,
           gameId: data['game_id'].toString(),
           status: data['status'].toString(),
         );

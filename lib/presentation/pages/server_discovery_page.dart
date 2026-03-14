@@ -20,6 +20,7 @@ import '../../data/services/image_cache_service.dart';
 import '../../data/services/user_sync_service.dart';
 import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
+import '../../core/utils/app_notification_service.dart';
 
 enum _VersionStatus { outdated, tooNew }
 
@@ -254,16 +255,12 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
                 final protocol = protocolController.text.trim().toLowerCase();
 
                 if (ip.isEmpty) {
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(const SnackBar(content: Text('Please enter an IP address or hostname')));
+                  context.showBanner('Please enter an IP address or hostname');
                   return;
                 }
 
                 if (protocol != 'http' && protocol != 'https') {
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(const SnackBar(content: Text('Protocol must be http or https')));
+                  context.showBanner('Protocol must be http or https');
                   return;
                 }
 
@@ -329,9 +326,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
     final authenticated = await apiDataSource.ensureAuthenticated();
     if (!authenticated) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Authentication failed. Please try again.')));
+        context.showBanner('Authentication failed. Please try again.', type: AppNotificationType.error);
       }
       return;
     }
@@ -366,9 +361,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
     // Step 5: Handle avatar sync decision
     if (syncResult == null) {
       print('Avatar sync check failed, proceeding to dashboard');
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Avatar sync check failed. Continuing with local avatar.')));
+      context.showBanner('Avatar sync check failed. Continuing with local avatar.', type: AppNotificationType.warning);
       context.go('/dashboard');
       return;
     }
@@ -387,9 +380,10 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
         } else {
           print('Failed to push avatar');
           if (mounted) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(const SnackBar(content: Text('Failed to sync avatar to server. Using local avatar.')));
+            context.showBanner(
+              'Failed to sync avatar to server. Using local avatar.',
+              type: AppNotificationType.warning,
+            );
           }
         }
         context.go('/dashboard');

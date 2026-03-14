@@ -2,6 +2,19 @@ name: LanNexus
 description: "A new Flutter project."
 
 scripts:
+  update:
+    $description: Signed-update keypair and release tools
+    keygen:
+      $description: Generate Ed25519 keypair (run once to set up signing)
+      $script: dart run scripts/generate_update_keypair.dart
+    sign:
+      $description: Sign dist/hashes.json after archiving (windows)
+      $script: dart run scripts/sign_release.dart windows
+    release:
+      $description: Full pipeline - build, archive and sign (windows)
+      $before: dart run desktop_updater:release windows
+      $script: dart run desktop_updater:archive windows
+      $after: dart run scripts/sign_release.dart windows
   release:
     $description: Build release packages for Windows
     exe:
@@ -83,6 +96,7 @@ dependencies:
   ffi: ^2.1.3
   win32_registry: ^1.1.5
   desktop_updater: ^1.4.0
+  cryptography_plus: ^2.7.1
   yaru: ^9.0.1
   libadwaita: ^2.0.2
 

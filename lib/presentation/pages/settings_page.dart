@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,6 +12,7 @@ import '../../core/utils/app_restart.dart';
 import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
 import '../../core/utils/developer_tools_state.dart';
+import '../../core/utils/app_notification_service.dart';
 import 'licenses_page.dart';
 import '../widgets/update_checker_widget.dart';
 
@@ -37,6 +39,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _isLoadingSettings = true;
   int _aboutVersionTapCount = 0;
   late final DeveloperToolsState _devToolsState;
+  String _appVersion = '';
 
   @override
   void initState() {
@@ -46,6 +49,9 @@ class _SettingsPageState extends State<SettingsPage> {
     _devToolsState = DeveloperToolsState();
     _devToolsState.addListener(_onDevToolsStateChanged);
     _loadSettings();
+    PackageInfo.fromPlatform().then((info) {
+      if (mounted) setState(() => _appVersion = info.version);
+    });
   }
 
   void _onDevToolsStateChanged() {
@@ -92,7 +98,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final trimmedValue = value.trim();
     if (trimmedValue.isEmpty) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Username cannot be empty')));
+        context.showBanner('Username cannot be empty');
       }
       return;
     }
@@ -106,9 +112,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
     if (mounted) {
       final message = synced ? 'Username updated and synced to server' : 'Username updated locally';
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(message), duration: const Duration(seconds: 2)));
+      context.showBanner(message, autoDismiss: const Duration(seconds: 2));
     }
   }
 
@@ -120,11 +124,9 @@ class _SettingsPageState extends State<SettingsPage> {
     // Reload games with new filter
     if (mounted) {
       context.read<GameBloc>().add(const LoadGames());
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(value ? 'Showing installed games only' : 'Showing all games'),
-          duration: const Duration(seconds: 2),
-        ),
+      context.showBanner(
+        value ? 'Showing installed games only' : 'Showing all games',
+        autoDismiss: const Duration(seconds: 2),
       );
     }
   }
@@ -155,7 +157,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
       if (shouldRestart == true) {
         // Restart the app
-        await restartApp();
+        restartApp();
       }
     }
   }
@@ -202,8 +204,6 @@ class _SettingsPageState extends State<SettingsPage> {
       return;
     }
 
-    final messenger = ScaffoldMessenger.of(context);
-
     final nextTapCount = _aboutVersionTapCount + 1;
     final tapsRemaining = _developerToolsUnlockTapCount - nextTapCount;
 
@@ -212,10 +212,7 @@ class _SettingsPageState extends State<SettingsPage> {
         _aboutVersionTapCount = 0;
       });
       _devToolsState.unlock();
-
-      messenger
-        ..removeCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('Developer tools unlocked')));
+      context.showBanner('Developer tools unlocked');
       return;
     }
 
@@ -225,14 +222,10 @@ class _SettingsPageState extends State<SettingsPage> {
 
     if (tapsRemaining <= 3) {
       final tapLabel = tapsRemaining == 1 ? 'tap' : 'taps';
-      messenger
-        ..removeCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text('$tapsRemaining more $tapLabel to unlock developer tools'),
-            duration: const Duration(milliseconds: 1200),
-          ),
-        );
+      context.showBanner(
+        '$tapsRemaining more $tapLabel to unlock developer tools',
+        autoDismiss: const Duration(milliseconds: 1200),
+      );
     }
   }
 
@@ -241,7 +234,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _aboutVersionTapCount = 0;
     });
     _devToolsState.lock();
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Developer tools locked')));
+    context.showBanner('Developer tools locked');
   }
 
   @override
@@ -638,7 +631,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     child: Text(
-                      'Version 2.0.0',
+                      _appVersion.isNotEmpty ? 'Version $_appVersion' : '',
                       style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
                     ),
                   ),
@@ -670,7 +663,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         const SizedBox(height: 24),
         // Update Checker Widget
-        const UpdateCheckerWidget(),
+        const UpdateCheckerWidget(cloudManifestUrl: 'https://deploy.lannexus.cloud/app-archive.json'),
       ],
     );
   }

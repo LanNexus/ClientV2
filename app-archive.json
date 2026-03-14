@@ -1,0 +1,15 @@
+{
+  "appName": "LAN Nexus",
+  "description": "Game launcher for LAN parties",
+  "items": [
+    {
+      "version": "2.0.1",
+      "shortVersion": 2,
+      "changes": [],
+      "date": "2026-03-13",
+      "mandatory": false,
+      "url": "https://deploy.lannexus.cloud/updates/2.0.1+2-windows",
+      "platform": "windows"
+    }
+  ]
+}

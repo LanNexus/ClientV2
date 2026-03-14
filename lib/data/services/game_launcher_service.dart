@@ -102,7 +102,18 @@ class GameLauncherService {
     }
 
     final apiDataSource = (_repository as GameRepositoryImpl?)?.apiDataSource;
-    if (apiDataSource == null) throw Exception('API datasource not available — cannot start server');
+    if (apiDataSource == null) {
+      // No agent connected — return an offline indicator so the play script
+      // can detect the absence of a dedicated server and handle it gracefully
+      // (e.g. skip multiplayer setup and launch in single-player / LAN mode).
+      return json.encode({
+        'ipAddress': '',
+        'serverPort': 0,
+        'maxPlayers': 0,
+        'gameId': _pendingGameId ?? '',
+        'status': 'no_agent',
+      });
+    }
 
     final apiFuture = apiDataSource.getOrStartServer(_pendingGameId!);
 
@@ -110,12 +121,35 @@ class GameLauncherService {
     // Otherwise just await the future directly (e.g. headless / test contexts).
     final GameServerInfo info;
     final cb = _bootingDialogCallback;
-    if (cb != null && _pendingGameName != null) {
-      final result = await cb(apiFuture, _pendingGameName!);
-      if (result == null) throw Exception('Server start cancelled.');
-      info = result;
-    } else {
-      info = await apiFuture;
+    try {
+      if (cb != null && _pendingGameName != null) {
+        // Track the real error from apiFuture so we can surface it instead of
+        // the generic "Server start cancelled." when the dialog closes with null.
+        Object? serverError;
+        final trackedFuture = apiFuture.catchError((Object e) {
+          serverError = e;
+          throw e;
+        });
+
+        final result = await cb(trackedFuture, _pendingGameName!);
+        if (result == null) {
+          if (serverError != null) throw serverError!;
+          throw Exception('Server start cancelled.');
+        }
+        info = result;
+      } else {
+        info = await apiFuture;
+      }
+    } on GameServerOfflineException {
+      // No agent is running for this game — return an offline indicator so the
+      // play script can skip server-dependent steps and launch locally.
+      return json.encode({
+        'ipAddress': '',
+        'serverPort': 0,
+        'maxPlayers': 0,
+        'gameId': _pendingGameId ?? '',
+        'status': 'no_agent',
+      });
     }
 
     return json.encode({
@@ -430,10 +464,14 @@ class GameLauncherService {
     // flow), or left empty for the script to fill via await getOrStartServer().
     context['gameServerIp'] = serverInfo?.ipAddress ?? '';
     context['gameServerPort'] = serverInfo != null ? serverInfo.serverPort.toString() : '';
-    context['gameServerMaxPlayers'] = serverInfo != null ? serverInfo.maxPlayers.toString() : '';
+    context['gameServerMaxPlayers'] = serverInfo?.maxPlayers?.toString() ?? '';
     if (serverInfo != null) {
       print('=== Injecting server info: ${serverInfo.ipAddress}:${serverInfo.serverPort} ===');
     }
+
+    // Always declare gameKey so the JS context variable is never undefined.
+    // It will be overwritten below when a real key can be fetched.
+    context['gameKey'] = '';
 
     // If game requires keys and we're in a launch context, fetch auto-assign key
     final apiDataSource = (_repository as GameRepositoryImpl?)?.apiDataSource;

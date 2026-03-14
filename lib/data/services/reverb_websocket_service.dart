@@ -360,8 +360,10 @@ class ReverbWebSocketService {
         completer.complete(
           GameServerInfo(
             ipAddress: payload['ip_address'].toString(),
-            serverPort: int.parse(payload['server_port'].toString()),
-            maxPlayers: int.parse(payload['max_players'].toString()),
+            serverPort: num.parse(
+              (payload['server_port'] ?? (throw FormatException('server_port is null'))).toString(),
+            ).toInt(),
+            maxPlayers: payload['max_players'] != null ? num.parse(payload['max_players'].toString()).toInt() : null,
             gameId: payload['game_id'].toString(),
             status: payload['status'].toString(),
           ),
@@ -411,14 +413,14 @@ class ReverbWebSocketService {
 class GameServerInfo {
   final String ipAddress;
   final int serverPort;
-  final int maxPlayers;
+  final int? maxPlayers;
   final String gameId;
   final String status;
 
   const GameServerInfo({
     required this.ipAddress,
     required this.serverPort,
-    required this.maxPlayers,
+    this.maxPlayers,
     required this.gameId,
     required this.status,
   });

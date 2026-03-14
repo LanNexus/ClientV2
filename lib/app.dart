@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:desktop_updater/updater_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -10,11 +9,9 @@ import 'package:tray_manager/tray_manager.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as path;
 import 'package:sentry_flutter/sentry_flutter.dart';
-import 'package:desktop_updater/desktop_updater.dart';
 import 'main.dart' show navigatorKey;
 import 'data/datasources/game_datasource.dart';
 import 'data/datasources/api_game_datasource.dart';
-import 'data/services/app_update_service.dart';
 import 'data/repositories/game_repository_impl.dart';
 import 'data/services/game_storage_service.dart';
 import 'data/services/image_cache_service.dart';
@@ -75,7 +72,6 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
   static const platform = MethodChannel('com.lannexus.app/titlebar');
   Timer? _signalCheckTimer;
   StreamSubscription? _systemThemeSubscription;
-  DesktopUpdaterController? _updateController;
 
   @override
   void initState() {
@@ -85,7 +81,6 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
     WidgetsBinding.instance.addObserver(this);
     _initSystemTray();
     _startSignalChecking();
-    _initUpdateChecker();
 
     // Listen for system theme/accent color changes with error handling
     _systemThemeSubscription = SystemTheme.onChange.listen(
@@ -110,17 +105,6 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _updateTitleBarColor();
     });
-  }
-
-  /// Initialize update checker - checks for updates on app startup
-  void _initUpdateChecker() {
-    try {
-      // TODO: Replace with your actual app-archive.json URL
-      const updateUrl = 'http://localhost:8080/test.json';
-      _updateController = AppUpdateService().getController(updateUrl);
-    } catch (e) {
-      debugPrint('Failed to initialize update checker: $e');
-    }
   }
 
   /// Start periodic checking for show signals from other instances
@@ -282,6 +266,18 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
 
       // User confirmed, clean up downloads
       downloadState.clearAll();
+    }
+
+    // If the Inno Setup installer is running it writes this sentinel file
+    // before sending WM_CLOSE so we know to fully exit instead of hiding.
+    if (Platform.isWindows) {
+      final tempDir = Platform.environment['TEMP'] ?? '';
+      final flagFile = File('$tempDir\\lan_nexus_force_quit');
+      if (flagFile.existsSync()) {
+        await trayManager.destroy();
+        await windowManager.destroy();
+        exit(0);
+      }
     }
 
     // Check if close to tray is enabled
@@ -510,7 +506,7 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
           ).copyWith(primary: seedColor);
 
           return MaterialApp.router(
-            title: 'Flutter Clean Architecture Demo',
+            title: 'LAN Nexus',
             theme: ThemeData(colorScheme: lightColorScheme, useMaterial3: true),
             darkTheme: ThemeData(colorScheme: darkColorScheme, useMaterial3: true),
             themeMode: ThemeMode.system,
@@ -520,13 +516,7 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
               // Keep avatar background colour in sync with the current theme so
               // the server-side URL always reflects the user's primaryContainer.
               AvatarConfigProvider().notifyThemeChanged(Theme.of(context).colorScheme.primaryContainer);
-              // Add UpdateDialogListener
-              return Stack(
-                children: [
-                  child ?? const SizedBox(),
-                  if (_updateController != null) UpdateDialogListener(controller: _updateController!),
-                ],
-              );
+              return child ?? const SizedBox();
             },
           );
         },

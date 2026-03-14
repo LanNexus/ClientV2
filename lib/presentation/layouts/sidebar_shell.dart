@@ -1,4 +1,5 @@
 import 'dart:ui' show lerpDouble;
+import 'package:desktop_updater/updater_controller.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:sip_ua/sip_ua.dart';
 import '../providers/server_provider.dart';
 import '../providers/avatar_config_provider.dart';
+import '../../core/utils/app_restart.dart';
 import '../providers/download_queue_provider.dart';
 import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
@@ -17,10 +19,13 @@ import '../../data/services/image_cache_service.dart';
 import '../../data/services/sip_backend_service.dart';
 import '../../data/services/auth_service.dart';
 import '../../data/services/sip_bridges_websocket_service.dart';
+import '../../data/services/app_update_service.dart';
 
 import '../../data/services/dicebear_avatar_service.dart';
 import '../../data/services/app_settings_service.dart';
 import '../../core/utils/developer_tools_state.dart';
+import '../../core/utils/app_notification_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'title_bar_shell.dart';
 
 /// Animated wrapper for sidebar items that fade and slide in/out
@@ -955,6 +960,12 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
   late AnimationController _animationController;
   String _previousLocation = '';
 
+  // Update checker
+  DesktopUpdaterController? _updateController;
+  bool _mandatoryUpdatePending = false;
+  bool _updateSigVerified = false;
+  bool _updateSnackbarShown = false;
+
   @override
   void initState() {
     super.initState();
@@ -963,6 +974,8 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
     _settingsService.getSidebarCollapsed().then((collapsed) {
       if (mounted) setState(() => _sidebarCollapsed = collapsed);
     });
+    AppNotificationService().addListener(_onNotificationChanged);
+    _initUpdateChecker();
 
     // Set initial state without animation for detail pages (back button pages)
     final isDetailPage =
@@ -1037,9 +1050,80 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
   @override
   void dispose() {
     print('SidebarShell.dispose: DISPOSING sidebar shell!');
+    AppNotificationService().removeListener(_onNotificationChanged);
     _animationController.dispose();
+    AppUpdateService().dispose();
     super.dispose();
     print('SidebarShell.dispose: Sidebar shell disposed');
+  }
+
+  void _onNotificationChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _initUpdateChecker() {
+    Future.microtask(() async {
+      try {
+        final lanBase = SelectedServer.ipAddress != null
+            ? 'http://${SelectedServer.ipAddress}'
+            : 'http://lannexus.local';
+        final service = AppUpdateService();
+        final controller = await service.getTrustedController(
+          lanBaseUrl: lanBase,
+          cloudManifestUrl: 'https://deploy.lannexus.cloud/app-archive.json',
+        );
+
+        // Signature must be verified before mandatory block is allowed.
+        // This prevents a rogue server from using mandatory:true to lock the app.
+        service.sigStatusStream?.listen((sigVerified) {
+          if (!mounted) return;
+          setState(() {
+            _updateSigVerified = sigVerified;
+            _mandatoryUpdatePending = sigVerified && controller.needUpdate && controller.isMandatory;
+          });
+        });
+
+        await Future.delayed(const Duration(seconds: 3));
+        if (!mounted) return;
+        final sigVerified = service.latestSigResult ?? false;
+        setState(() {
+          _updateController = controller;
+          _updateSigVerified = sigVerified;
+          _mandatoryUpdatePending = sigVerified && controller.needUpdate && controller.isMandatory;
+        });
+
+        // Show a banner for non-mandatory updates (once per session),
+        // but only if the user hasn't already skipped this version.
+        if (!_updateSnackbarShown && controller.needUpdate && !controller.isMandatory) {
+          final prefs = await SharedPreferences.getInstance();
+          final skippedVersion = prefs.getString('update_skipped_version');
+          final alreadySkipped = skippedVersion != null && skippedVersion == controller.appVersion;
+          if (!alreadySkipped) {
+            _updateSnackbarShown = true;
+            AppNotificationService().show(
+              AppNotification(
+                message: controller.appVersion != null
+                    ? 'Version ${controller.appVersion} is available'
+                    : 'A new update is available',
+                actionLabel: 'View',
+                onAction: () {
+                  if (mounted) context.go('/settings/about');
+                },
+              ),
+            );
+          }
+        }
+
+        controller.addListener(() {
+          if (!mounted) return;
+          setState(() {
+            _mandatoryUpdatePending = _updateSigVerified && controller.needUpdate && controller.isMandatory;
+          });
+        });
+      } catch (e) {
+        debugPrint('Failed to initialize update checker: $e');
+      }
+    });
   }
 
   Widget? _getLeadingForRoute(BuildContext context, String location, bool isLargeScreen) {
@@ -1151,7 +1235,7 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
         // Always show permanent sidebar on large screens
         final showPermanentSidebar = isLargeScreen;
 
-        return showPermanentSidebar
+        final mainLayout = showPermanentSidebar
             ? Row(
                 children: [
                   // Permanent sidebar on large screens
@@ -1174,7 +1258,7 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
                     ),
                   ),
                   // Main content area
-                  Expanded(child: widget.child),
+                  Expanded(child: _wrapWithUpdateBanner(widget.child)),
                 ],
               )
             : Scaffold(
@@ -1191,9 +1275,36 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
                     }
                   });
                 },
-                body: widget.child,
+                body: _wrapWithUpdateBanner(widget.child),
               );
+
+        // Overlay covers the full area (sidebar + content) but NOT the title bar,
+        // since SidebarShell sits inside TitleBarShell.
+        if (_mandatoryUpdatePending && _updateController != null && !kDebugMode) {
+          return Stack(
+            children: [
+              mainLayout,
+              _MandatoryUpdateOverlay(controller: _updateController!),
+            ],
+          );
+        }
+
+        return mainLayout;
       },
+    );
+  }
+
+  Widget _wrapWithUpdateBanner(Widget child) {
+    final notification = AppNotificationService().current;
+    return Container(
+      color: Theme.of(context).colorScheme.surface,
+      child: Stack(
+        children: [
+          child,
+          if (notification != null)
+            Positioned(left: 16, right: 16, bottom: 16, child: _UpdateBanner(notification: notification)),
+        ],
+      ),
     );
   }
 }
@@ -1201,4 +1312,191 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
 // Extension to access sidebar shell state
 extension SidebarShellContext on BuildContext {
   SidebarShellState? get sidebarShellState => findAncestorStateOfType<SidebarShellState>();
+}
+
+/// Small in-content-area banner for in-app notifications. Sits inside the
+/// content area, never overlapping the sidebar or title bar.
+class _UpdateBanner extends StatelessWidget {
+  final AppNotification notification;
+
+  const _UpdateBanner({required this.notification});
+
+  void _trigger(VoidCallback? action) {
+    AppNotificationService().dismiss();
+    action?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    final (Color bg, Color fg, Color actionFg, IconData icon) = switch (notification.type) {
+      AppNotificationType.error => (
+        colorScheme.errorContainer,
+        colorScheme.onErrorContainer,
+        colorScheme.error,
+        Icons.error_outline_rounded,
+      ),
+      AppNotificationType.success => (
+        colorScheme.primaryContainer,
+        colorScheme.onPrimaryContainer,
+        colorScheme.primary,
+        Icons.check_circle_outline_rounded,
+      ),
+      AppNotificationType.warning => (
+        colorScheme.tertiaryContainer,
+        colorScheme.onTertiaryContainer,
+        colorScheme.tertiary,
+        Icons.warning_amber_rounded,
+      ),
+      AppNotificationType.info => (
+        colorScheme.inverseSurface,
+        colorScheme.onInverseSurface,
+        colorScheme.inversePrimary,
+        Icons.info_outline_rounded,
+      ),
+    };
+
+    return Material(
+      elevation: 4,
+      borderRadius: BorderRadius.circular(12),
+      color: bg,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 18, color: fg),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(notification.message, style: textTheme.bodySmall?.copyWith(color: fg)),
+            ),
+            if (notification.secondaryActionLabel != null) ...[
+              const SizedBox(width: 4),
+              TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: fg.withValues(alpha: 0.8),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: () => _trigger(notification.onSecondaryAction),
+                child: Text(notification.secondaryActionLabel!),
+              ),
+            ],
+            if (notification.actionLabel != null) ...[
+              const SizedBox(width: 4),
+              TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: actionFg,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: () => _trigger(notification.onAction),
+                child: Text(notification.actionLabel!),
+              ),
+            ],
+            const SizedBox(width: 4),
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => AppNotificationService().dismiss(),
+              child: Icon(Icons.close, size: 16, color: fg),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Blocking overlay shown inside the content area (below the title bar) when a
+/// mandatory, signature-verified update is available.
+class _MandatoryUpdateOverlay extends StatelessWidget {
+  final DesktopUpdaterController controller;
+  const _MandatoryUpdateOverlay({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Material(
+      color: colorScheme.surface.withValues(alpha: 0.96),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Padding(
+            padding: const EdgeInsets.all(48),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.system_update_alt_rounded, size: 64, color: colorScheme.primary),
+                const SizedBox(height: 24),
+                Text(
+                  'Update Required',
+                  style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'A mandatory update is available for LAN Nexus. '
+                  'You must install it before continuing.',
+                  style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 32),
+                ListenableBuilder(
+                  listenable: controller,
+                  builder: (context, _) {
+                    if (controller.isDownloading) {
+                      return Column(
+                        children: [
+                          LinearProgressIndicator(value: controller.downloadProgress / 100),
+                          const SizedBox(height: 12),
+                          Text(
+                            '${controller.downloadProgress.toStringAsFixed(0)}%  '
+                            '(${controller.downloadedSize.toStringAsFixed(1)} / '
+                            '${(controller.downloadSize ?? 0).toStringAsFixed(1)} KB)',
+                            style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                          ),
+                        ],
+                      );
+                    }
+
+                    if (controller.isDownloaded) {
+                      return Column(
+                        children: [
+                          Icon(Icons.check_circle_outline, color: colorScheme.primary, size: 40),
+                          const SizedBox(height: 12),
+                          Text('Update downloaded. Restart to apply.', style: textTheme.bodyMedium),
+                          const SizedBox(height: 20),
+                          FilledButton.icon(
+                            onPressed: () => restartApp(controller: controller),
+                            icon: const Icon(Icons.restart_alt_rounded),
+                            label: const Text('Restart Now'),
+                          ),
+                        ],
+                      );
+                    }
+
+                    return FilledButton.icon(
+                      onPressed: () => controller.downloadUpdate(),
+                      icon: const Icon(Icons.download_rounded),
+                      label: Text(
+                        controller.downloadSize != null
+                            ? 'Install Update  (${(controller.downloadSize!).toStringAsFixed(1)} KB)'
+                            : 'Install Update',
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

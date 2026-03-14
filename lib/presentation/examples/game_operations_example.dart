@@ -7,6 +7,7 @@ library;
 import 'package:flutter/material.dart';
 import '../../domain/entities/game.dart';
 import '../providers/game_operations_provider.dart';
+import '../../core/utils/app_notification_service.dart';
 
 // EXAMPLE 1: Using GameOperationsProvider in a widget
 class GameActionsWidget extends StatefulWidget {
@@ -154,13 +155,11 @@ class _GameActionsWidgetState extends State<GameActionsWidget> {
 
   void _showResultSnackBar(dynamic result) {
     final message = result.success ? result.message : 'Error: ${result.message}';
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message), backgroundColor: result.success ? Colors.green : Colors.red));
+    context.showBanner(message);
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message), backgroundColor: Colors.red));
+    context.showBanner(message);
   }
 }
 

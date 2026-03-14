@@ -6,6 +6,7 @@ import '../providers/avatar_config_provider.dart';
 import '../widgets/custom_title_bar.dart';
 import '../widgets/network_background.dart';
 import '../widgets/avatar_editor_widget.dart';
+import '../../core/utils/app_notification_service.dart';
 
 class WelcomeSetupPage extends StatefulWidget {
   const WelcomeSetupPage({super.key});
@@ -90,7 +91,7 @@ class _WelcomeSetupPageState extends State<WelcomeSetupPage> with SingleTickerPr
 
   Future<void> _completeSetup() async {
     if (_usernameController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter a username')));
+      context.showBanner('Please enter a username', type: AppNotificationType.warning);
       return;
     }
 
@@ -112,7 +113,7 @@ class _WelcomeSetupPageState extends State<WelcomeSetupPage> with SingleTickerPr
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error completing setup: $e')));
+        context.showBanner('Error completing setup: $e', type: AppNotificationType.error);
       }
     } finally {
       if (mounted) {
