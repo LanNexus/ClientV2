@@ -3,9 +3,24 @@
   "description": "Game launcher for LAN parties",
   "items": [
     {
+      "version": "2.0.2",
+      "shortVersion": 3,
+      "changes": [
+        "- Fixed paralexs with logo and background image.",
+        "- Enhanced authentication handling, server discovery, and update services with improved error messaging and maintenance status",
+        "- Fixed snackbar overlaping sidebar"
+      ],
+      "date": "2026-03-14",
+      "mandatory": false,
+      "url": "https://deploy.lannexus.cloud/updates/2.0.2+3-windows",
+      "platform": "windows"
+    },
+    {
       "version": "2.0.1",
       "shortVersion": 2,
-      "changes": [],
+      "changes": [
+        "- Got updating working with signed updates!"
+      ],
       "date": "2026-03-13",
       "mandatory": false,
       "url": "https://deploy.lannexus.cloud/updates/2.0.1+2-windows",
