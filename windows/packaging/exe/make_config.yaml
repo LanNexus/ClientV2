@@ -2,8 +2,8 @@ app_id: cloud.lan-nexus
 display_name: LAN Nexus
 executable_name: LanNexus.exe
 publisher_name: LAN Nexus
-publisher_url: https://lan-nexus.online
-homepage: https://lan-nexus.online
+publisher_url: https://lan-nexus.cloud
+homepage: https://lan-nexus.cloud
 license_file: ""
 
 installer_icon: assets/icons/icon.ico

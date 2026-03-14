@@ -45,8 +45,8 @@ class GameSessionTrackingService {
   bool _fastCheckMode = false;
   Timer? _fastCheckTimer;
 
-  // Map of executable name (lowercase) to game for quick lookup
-  final Map<String, Game> _executableToGameMap = {};
+  // Map of executable name (lowercase) to list of games (multiple games can share the same exe name)
+  final Map<String, List<Game>> _executableToGameMap = {};
 
   GameSessionTrackingService({required this.baseUrl, Dio? dio, this.onGameStopped})
     : dio = dio ?? Dio(),
@@ -104,7 +104,7 @@ class GameSessionTrackingService {
     for (final game in _gamesLibrary) {
       final executableNames = _getExecutableNames(game);
       for (final exeName in executableNames) {
-        _executableToGameMap[exeName.toLowerCase()] = game;
+        _executableToGameMap.putIfAbsent(exeName.toLowerCase(), () => []).add(game);
       }
     }
   }
@@ -132,21 +132,26 @@ class GameSessionTrackingService {
         final pidString = parts[1];
 
         // Check if this process matches any game
-        final game = _executableToGameMap[processName];
-        if (game != null && !_activeSessions.containsKey(game.id)) {
-          // Found a running game that's not being tracked yet!
+        final candidates = _executableToGameMap[processName];
+        if (candidates != null && candidates.isNotEmpty) {
           try {
             final pid = int.parse(pidString);
-            // Verify the process is actually from the installed location
             final processPath = await _getProcessPath(pid);
-            if (!_isFromInstallPath(processPath, game.installPath)) {
-              print(
-                'Skipping $processName (PID $pid): path "$processPath" '
-                'is not under install path "${game.installPath}"',
-              );
-              continue;
+            // Find the candidate whose install path contains this process
+            final game = candidates.firstWhere(
+              (g) => _isFromInstallPath(processPath, g.installPath),
+              orElse: () => candidates.first,
+            );
+            if (!_activeSessions.containsKey(game.id)) {
+              if (!_isFromInstallPath(processPath, game.installPath)) {
+                print(
+                  'Skipping $processName (PID $pid): path "$processPath" '
+                  'did not match any installed game location',
+                );
+                continue;
+              }
+              await _autoStartTracking(game, pid);
             }
-            await _autoStartTracking(game, pid);
           } catch (e) {
             print('Failed to parse PID: $pidString');
           }

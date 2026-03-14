@@ -16,19 +16,21 @@ scripts:
       $script: dart run desktop_updater:archive windows
       $after: dart run scripts/sign_release.dart windows
   release:
-    $description: Build release packages for Windows
+    build: rps update release && rps release exe
     exe:
       $script: dart pub global run flutter_distributor:main package --platform windows --targets exe
+      $after: >-
+        powershell -NoProfile -Command
+        "$ver = (Select-String -Path pubspec.yaml -Pattern '^version:').Line -replace 'version: ','';
+        $build = $ver -replace '.*\+','';
+        $dest = \"dist/$build/$ver-windows\";
+        New-Item -ItemType Directory -Force -Path $dest | Out-Null;
+        Move-Item -Force dist/$ver/* $dest;
+        Remove-Item -Force -Recurse dist/$ver;
+        Remove-Item -Force -Recurse dist/$build/LanNexus-$ver-windows"
       $description: Build EXE installer (requires flutter_distributor - run "dart pub global activate flutter_distributor")
       $before: flutter build windows --release
-    msix:
-      $description: Build MSIX package for sideloading (config in pubspec.yaml msix_config)
-      $before: flutter build windows --release
-      $script: dart run msix:create
-    msix-store:
-      $description: Build MSIX package for Microsoft Store submission
-      $before: flutter build windows --release
-      $script: dart run msix:create --store
+
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -45,7 +47,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 2.0.2+3
+version: 2.0.4+4
 
 environment:
   sdk: ^3.10.7

@@ -110,6 +110,7 @@ class _ServerBootingDialogState extends State<ServerBootingDialog> with TickerPr
   // ── Helpers ──────────────────────────────────────────────────────────────────
 
   String _friendlyError(Object e) {
+    if (e is GameServerUnavailableException) return e.message;
     if (e is GameServerOfflineException) return e.message;
     if (e is DioException) {
       // Try to extract a server-provided message first
