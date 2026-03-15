@@ -3,6 +3,28 @@
   "description": "Game launcher for LAN parties",
   "items": [
     {
+      "version": "2.0.5",
+      "shortVersion": 5,
+      "changes": [
+        {
+          "type": "enhancement",
+          "message": "Added dedicated debug pages for Avatar Config, SharedPreferences, and UI Kit"
+        },
+        {
+          "type": "enhancement",
+          "message": "Developer tools panels are now always visible with navigation to sub-pages that preserve scroll position"
+        },
+        {
+          "type": "fix",
+          "message": "Fixed close button hover colour to match Windows 11 standard red"
+        }
+      ],
+      "date": "2026-03-15",
+      "mandatory": false,
+      "url": "https://deploy.lannexus.cloud/updates/2.0.5+5-windows",
+      "platform": "windows"
+    },
+    {
       "version": "2.0.4",
       "shortVersion": 4,
       "changes": [
