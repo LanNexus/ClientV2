@@ -8,15 +8,7 @@
       "changes": [
         {
           "type": "enhancement",
-          "message": "Added dedicated debug pages for Avatar Config, SharedPreferences, and UI Kit"
-        },
-        {
-          "type": "enhancement",
-          "message": "Developer tools panels are now always visible with navigation to sub-pages that preserve scroll position"
-        },
-        {
-          "type": "fix",
-          "message": "Fixed close button hover colour to match Windows 11 standard red"
+          "message": "Add developer tools pages for debugging avatar config, shared preferences, and UI kit"
         }
       ],
       "date": "2026-03-15",
