@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
@@ -6,8 +7,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/install_directories_provider.dart';
+import '../providers/server_provider.dart';
 import '../../data/services/app_settings_service.dart';
 import '../../data/services/user_sync_service.dart';
+import '../../data/services/auth_service.dart';
 import '../../core/utils/app_restart.dart';
 import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
@@ -40,6 +43,7 @@ class _SettingsPageState extends State<SettingsPage> {
   int _aboutVersionTapCount = 0;
   late final DeveloperToolsState _devToolsState;
   String _appVersion = '';
+  String _buildNumber = '';
 
   @override
   void initState() {
@@ -50,7 +54,11 @@ class _SettingsPageState extends State<SettingsPage> {
     _devToolsState.addListener(_onDevToolsStateChanged);
     _loadSettings();
     PackageInfo.fromPlatform().then((info) {
-      if (mounted) setState(() => _appVersion = info.version);
+      if (mounted)
+        setState(() {
+          _appVersion = info.version;
+          _buildNumber = info.buildNumber;
+        });
     });
   }
 
@@ -513,51 +521,226 @@ class _SettingsPageState extends State<SettingsPage> {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
-    return ListView(
-      padding: const EdgeInsets.all(32),
-      children: [
-        Row(
-          children: [
-            Icon(Icons.developer_board, size: 32, color: colorScheme.primary),
-            const SizedBox(width: 16),
-            Text('Developer Tools', style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
-            const Spacer(),
-            IconButton.filledTonal(
-              icon: const Icon(Icons.lock_outline),
-              tooltip: 'Lock developer tools',
-              onPressed: _lockDeveloperTools,
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'Advanced tools for developers and debugging.',
-          style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
-        ),
-        const SizedBox(height: 32),
+    final server = SelectedServer.server;
+    final user = AuthService().currentUser;
 
-        // SIP UA Test Page
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
-          child: ListTile(
-            leading: Icon(Icons.phone_in_talk, color: colorScheme.primary),
-            title: const Text('SIP UA Test'),
-            subtitle: Text(
-              'Test SIP (Session Initiation Protocol) User Agent functionality',
-              style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
-            ),
-            trailing: FilledButton.icon(
-              onPressed: () {
-                context.go('/sip-test');
-              },
-              icon: const Icon(Icons.arrow_forward),
-              label: const Text('Open'),
-            ),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.developer_board, size: 32, color: colorScheme.primary),
+              const SizedBox(width: 16),
+              Text('Developer Tools', style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
+              const Spacer(),
+              IconButton.filledTonal(
+                icon: const Icon(Icons.lock_outline),
+                tooltip: 'Lock developer tools',
+                onPressed: _lockDeveloperTools,
+              ),
+            ],
           ),
-        ),
-      ],
+          const SizedBox(height: 8),
+          Text(
+            'Advanced tools for developers and debugging.',
+            style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 32),
+
+          // ── Server Details ────────────────────────────────────────────────
+          _debugCard(
+            colorScheme: colorScheme,
+            textTheme: textTheme,
+            icon: Icons.dns_rounded,
+            title: 'Server',
+            children: server == null
+                ? [_debugRow('Status', 'No server selected', colorScheme, textTheme)]
+                : [
+                    _debugRow('Name', server.serverName, colorScheme, textTheme),
+                    _debugRow('IP Address', server.ipAddress, colorScheme, textTheme),
+                    _debugRow('Resolved IP', server.resolvedIp ?? '—', colorScheme, textTheme),
+                    _debugRow('Protocol', server.protocol, colorScheme, textTheme),
+                    _debugRow('Port', server.port.toString(), colorScheme, textTheme),
+                    _debugRow('Server Version', server.version, colorScheme, textTheme),
+                    _debugRow('Type', server.isLan ? 'LAN' : 'Cloud', colorScheme, textTheme),
+                    _debugRow('Maintenance', server.maintenance ? 'Yes' : 'No', colorScheme, textTheme),
+                    _debugRow(
+                      'Last Seen',
+                      '${server.lastSeen.toLocal().toIso8601String().replaceFirst('T', ' ').substring(0, 19)}',
+                      colorScheme,
+                      textTheme,
+                    ),
+                  ],
+          ),
+          const SizedBox(height: 16),
+
+          // ── OS & Build ───────────────────────────────────────────────────
+          _debugCard(
+            colorScheme: colorScheme,
+            textTheme: textTheme,
+            icon: Icons.computer_rounded,
+            title: 'OS & Build',
+            children: [
+              _debugRow('OS', Platform.operatingSystem, colorScheme, textTheme),
+              _debugRow('OS Version', Platform.operatingSystemVersion, colorScheme, textTheme),
+              _debugRow('Hostname', Platform.localHostname, colorScheme, textTheme),
+              _debugRow('App Version', _appVersion.isNotEmpty ? _appVersion : '—', colorScheme, textTheme),
+              _debugRow('Build Number', _buildNumber.isNotEmpty ? _buildNumber : '—', colorScheme, textTheme),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // ── User Details ─────────────────────────────────────────────────
+          _debugCard(
+            colorScheme: colorScheme,
+            textTheme: textTheme,
+            icon: Icons.person_rounded,
+            title: 'User',
+            children: user == null
+                ? [_debugRow('Status', 'Not authenticated', colorScheme, textTheme)]
+                : [
+                    _debugRow('ID', user.id.toString(), colorScheme, textTheme),
+                    _debugRow('Username', user.name, colorScheme, textTheme),
+                    _debugRow('Email', user.email.isNotEmpty ? user.email : '—', colorScheme, textTheme),
+                    _debugRow('Admin', user.isAdmin ? 'Yes' : 'No', colorScheme, textTheme),
+                    _debugRow('Machine ID', user.machineId, colorScheme, textTheme),
+                  ],
+          ),
+          const SizedBox(height: 16),
+
+          // ── SharedPreferences ────────────────────────────────────────────
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+            child: ListTile(
+              leading: Icon(Icons.storage_rounded, color: colorScheme.primary),
+              title: const Text('SharedPreferences'),
+              subtitle: Text(
+                'Inspect stored key-value pairs and file location',
+                style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+              ),
+              trailing: FilledButton.icon(
+                onPressed: () => context.push('/debug-shared-prefs'),
+                icon: const Icon(Icons.arrow_forward),
+                label: const Text('Open'),
+              ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // ── Avatar Config ────────────────────────────────────────────────
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+            child: ListTile(
+              leading: Icon(Icons.face_rounded, color: colorScheme.primary),
+              title: const Text('Avatar Config'),
+              subtitle: Text(
+                'View the decoded avatar configuration from the local URL',
+                style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+              ),
+              trailing: FilledButton.icon(
+                onPressed: () => context.push('/debug-avatar-config'),
+                icon: const Icon(Icons.arrow_forward),
+                label: const Text('Open'),
+              ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            ),
+          ),
+          const SizedBox(height: 32),
+
+          // ── SIP UA Test ──────────────────────────────────────────────────
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+            child: ListTile(
+              leading: Icon(Icons.phone_in_talk, color: colorScheme.primary),
+              title: const Text('SIP UA Test'),
+              subtitle: Text(
+                'Test SIP (Session Initiation Protocol) User Agent functionality',
+                style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+              ),
+              trailing: FilledButton.icon(
+                onPressed: () {
+                  context.push('/sip-test');
+                },
+                icon: const Icon(Icons.arrow_forward),
+                label: const Text('Open'),
+              ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // ── UI Kit ───────────────────────────────────────────────────────
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+            child: ListTile(
+              leading: Icon(Icons.palette_outlined, color: colorScheme.primary),
+              title: const Text('UI Kit'),
+              subtitle: Text(
+                'Browse example cards, containers, colours, typography and controls',
+                style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+              ),
+              trailing: FilledButton.icon(
+                onPressed: () => context.push('/debug-ui-kit'),
+                icon: const Icon(Icons.arrow_forward),
+                label: const Text('Open'),
+              ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _debugCard({
+    required ColorScheme colorScheme,
+    required TextTheme textTheme,
+    required IconData icon,
+    required String title,
+    required List<Widget> children,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 18, color: colorScheme.primary),
+              const SizedBox(width: 8),
+              Text(title, style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  Widget _debugRow(String label, String value, ColorScheme colorScheme, TextTheme textTheme) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 120,
+            child: Text(label, style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant)),
+          ),
+          Expanded(
+            child: SelectableText(value, style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurface)),
+          ),
+        ],
+      ),
     );
   }
 

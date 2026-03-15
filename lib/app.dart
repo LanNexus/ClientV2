@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -36,6 +37,9 @@ import 'presentation/pages/welcome_setup_page.dart';
 import 'presentation/pages/sip_call_page.dart';
 import 'presentation/pages/sip_rooms_page.dart';
 import 'presentation/pages/sip_test_page.dart';
+import 'presentation/pages/debug_ui_kit_page.dart';
+import 'presentation/pages/debug_shared_prefs_page.dart';
+import 'presentation/pages/debug_avatar_config_page.dart';
 import 'presentation/pages/licenses_page.dart';
 import 'presentation/pages/downloads_page.dart';
 import 'data/datasources/game_schedule_datasource.dart';
@@ -43,6 +47,7 @@ import 'data/repositories/game_schedule_repository_impl.dart';
 import 'presentation/layouts/title_bar_shell.dart';
 import 'presentation/layouts/sidebar_shell.dart';
 import 'presentation/providers/server_provider.dart';
+import 'core/utils/developer_tools_state.dart';
 import 'presentation/providers/download_state_provider.dart';
 import 'domain/entities/game.dart';
 
@@ -655,6 +660,30 @@ final GoRouter router = GoRouter(
               builder: (context, state) => SipRoomsPage(initialRoomId: state.uri.queryParameters['room']),
             ),
             GoRoute(path: '/sip-test', builder: (context, state) => const SipTestPage()),
+            GoRoute(
+              path: '/debug-ui-kit',
+              redirect: (context, state) {
+                if (kDebugMode || DeveloperToolsState().isUnlocked) return null;
+                return '/settings/developer';
+              },
+              builder: (context, state) => const DebugUiKitPage(),
+            ),
+            GoRoute(
+              path: '/debug-shared-prefs',
+              redirect: (context, state) {
+                if (kDebugMode || DeveloperToolsState().isUnlocked) return null;
+                return '/settings/developer';
+              },
+              builder: (context, state) => const DebugSharedPrefsPage(),
+            ),
+            GoRoute(
+              path: '/debug-avatar-config',
+              redirect: (context, state) {
+                if (kDebugMode || DeveloperToolsState().isUnlocked) return null;
+                return '/settings/developer';
+              },
+              builder: (context, state) => const DebugAvatarConfigPage(),
+            ),
             GoRoute(
               path: '/game/:id',
               builder: (context, state) {

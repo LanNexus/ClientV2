@@ -231,11 +231,16 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
   Widget _buildCollapsedSettingsItem(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final location = widget.location;
-    final isOnSettings = location.startsWith('/settings');
+    final isDevSubRoute =
+        location == '/sip-test' ||
+        location == '/debug-ui-kit' ||
+        location == '/debug-shared-prefs' ||
+        location == '/debug-avatar-config';
+    final isOnSettings = location.startsWith('/settings') || isDevSubRoute;
     final isOnSettingsGeneral = location == '/settings/general';
     final isOnSettingsDirectories = location == '/settings/directories';
     final isOnSettingsAbout = location == '/settings/about';
-    final isOnSettingsDeveloper = location == '/settings/developer';
+    final isOnSettingsDeveloper = location == '/settings/developer' || isDevSubRoute;
 
     return Tooltip(
       message: 'Settings',
@@ -711,11 +716,16 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
     final isOnDownloads = widget.location == '/downloads';
     final isOnSchedules = widget.location == '/schedules';
     final isOnSipRooms = widget.location == '/sip-rooms';
-    final isOnSettings = widget.location.startsWith('/settings');
+    final isDevSubRoute =
+        widget.location == '/sip-test' ||
+        widget.location == '/debug-ui-kit' ||
+        widget.location == '/debug-shared-prefs' ||
+        widget.location == '/debug-avatar-config';
+    final isOnSettings = widget.location.startsWith('/settings') || isDevSubRoute;
     final isOnSettingsGeneral = widget.location == '/settings/general';
     final isOnSettingsDirectories = widget.location == '/settings/directories';
     final isOnSettingsAbout = widget.location == '/settings/about';
-    final isOnSettingsDeveloper = widget.location == '/settings/developer';
+    final isOnSettingsDeveloper = widget.location == '/settings/developer' || isDevSubRoute;
 
     final hasSelectedServer = SelectedServer.server != null;
     final canShowDashboard = hasSelectedServer || _showInstalledOnly;
@@ -984,6 +994,9 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
         _previousLocation == '/sip-test' ||
         _previousLocation == '/sip-call' ||
         _previousLocation == '/licenses' ||
+        _previousLocation == '/debug-ui-kit' ||
+        _previousLocation == '/debug-shared-prefs' ||
+        _previousLocation == '/debug-avatar-config' ||
         _previousLocation.startsWith('/game/');
     if (isDetailPage) {
       _animationController.value = 1.0;
@@ -1021,6 +1034,9 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
           oldLocation == '/sip-test' ||
           oldLocation == '/sip-call' ||
           oldLocation == '/licenses' ||
+          oldLocation == '/debug-ui-kit' ||
+          oldLocation == '/debug-shared-prefs' ||
+          oldLocation == '/debug-avatar-config' ||
           oldLocation.startsWith('/game/');
       final newIsBack =
           newLocation == '/avatar-editor' ||
@@ -1028,6 +1044,9 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
           newLocation == '/sip-test' ||
           newLocation == '/sip-call' ||
           newLocation == '/licenses' ||
+          newLocation == '/debug-ui-kit' ||
+          newLocation == '/debug-shared-prefs' ||
+          newLocation == '/debug-avatar-config' ||
           newLocation.startsWith('/game/');
 
       // Animate forward when going from menu page to back page
@@ -1158,6 +1177,9 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
         location == '/sip-test' ||
         location == '/sip-call' ||
         location == '/licenses' ||
+        location == '/debug-ui-kit' ||
+        location == '/debug-shared-prefs' ||
+        location == '/debug-avatar-config' ||
         location.startsWith('/game/')) {
       return IconButton(
         padding: const EdgeInsets.all(0),
@@ -1174,8 +1196,16 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
             return;
           }
 
-          if (location == '/sip-test' || location == '/avatar-editor' || location == '/licenses') {
+          if (location == '/avatar-editor' || location == '/licenses') {
             context.go('/settings');
+            return;
+          }
+
+          if (location == '/sip-test' ||
+              location == '/debug-ui-kit' ||
+              location == '/debug-shared-prefs' ||
+              location == '/debug-avatar-config') {
+            context.go('/settings/developer');
             return;
           }
 

@@ -641,7 +641,7 @@ class _WindowButtonState extends State<_WindowButton> {
     // Background color
     final Color bgColor;
     if (widget.isClose && _isHovered) {
-      bgColor = isLinux ? colorScheme.errorContainer : Colors.red;
+      bgColor = isLinux ? colorScheme.errorContainer : const Color(0xFFE81123);
     } else if (_isPressed) {
       bgColor = isDark ? Colors.white.withValues(alpha: 0.0419) : Colors.black.withValues(alpha: 0.0241);
     } else if (_isHovered) {
