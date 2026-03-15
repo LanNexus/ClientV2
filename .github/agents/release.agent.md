@@ -107,9 +107,9 @@ Write the updated JSON back to `app-archive.json`.
 
 ### Step 8 — Commit and tag
 
-Stage and commit the updated `app-archive.json`:
+Stage and commit `pubspec.yaml` (version-bumped by `rps`) and `app-archive.json`:
 ```powershell
-git add app-archive.json
+git add pubspec.yaml app-archive.json
 git commit -m "chore: release v<semantic-version>"
 ```
 
