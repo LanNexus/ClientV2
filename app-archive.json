@@ -3,6 +3,20 @@
   "description": "Game launcher for LAN parties",
   "items": [
     {
+      "version": "2.0.6",
+      "shortVersion": 6,
+      "changes": [
+        {
+          "type": "fix",
+          "message": "Initialize VoIP config service and improve WebSocket URL construction"
+        }
+      ],
+      "date": "2026-03-21",
+      "mandatory": false,
+      "url": "https://deploy.lannexus.cloud/updates/2.0.6+6-windows",
+      "platform": "windows"
+    },
+    {
       "version": "2.0.5",
       "shortVersion": 5,
       "changes": [
