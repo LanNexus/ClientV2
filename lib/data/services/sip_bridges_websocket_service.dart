@@ -102,7 +102,13 @@ class SipRoomChatMessage {
 }
 
 class SipBridgesWebSocketService extends ChangeNotifier {
-  SipBridgesWebSocketService._();
+  SipBridgesWebSocketService._() {
+    final authService = AuthService();
+    _voipConfigService = VoipConfigService(
+      dioClient: DioClient(baseUrl: ''),
+      authService: authService,
+    );
+  }
 
   static final SipBridgesWebSocketService instance = SipBridgesWebSocketService._();
   late final VoipConfigService _voipConfigService;
@@ -242,7 +248,9 @@ class SipBridgesWebSocketService extends ChangeNotifier {
       throw Exception('Cannot connect to SIP bridges: No server selected');
     }
 
-    final baseUrl = server.port == '80' || server.port == '443'
+    final wsProtocol = server.protocol == 'https' ? 'wss' : 'ws';
+
+    final baseUrl = server.port == 80 || server.port == 443
         ? '${server.protocol}://${server.ipAddress}'
         : '${server.protocol}://${server.ipAddress}:${server.port}';
 
@@ -250,15 +258,15 @@ class SipBridgesWebSocketService extends ChangeNotifier {
       final voipConfig = await _voipConfigService.fetchConfig(baseUrl);
       if (voipConfig != null && voipConfig.websocketUrl != null) {
         debugPrint('SIP bridges: Using server-provided websocket URL: ${voipConfig.websocketUrl}');
-        return voipConfig.websocketUrl!;
+        return '$wsProtocol://${voipConfig.sipDomain}/ws/bridges';
       }
     } catch (e) {
       debugPrint('SIP bridges: Error getting VoIP config: $e, constructing URL from server');
     }
 
     // Fallback: construct WebSocket URL from server address with port 3000
-    final wsProtocol = server.protocol == 'https' ? 'wss' : 'ws';
-    final fallbackUrl = '$wsProtocol://${server.ipAddress}:3000/ws/bridges';
+
+    final fallbackUrl = '$wsProtocol://${server.ipAddress}/ws/bridges';
     debugPrint('SIP bridges: Using server-based WebSocket URL: $fallbackUrl');
     return fallbackUrl;
   }

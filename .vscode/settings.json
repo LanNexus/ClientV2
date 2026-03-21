@@ -1,0 +1,8 @@
+{
+    "chat.tools.terminal.autoApprove": {
+        "/^rps release build$/": {
+            "approve": true,
+            "matchCommandLine": true
+        }
+    }
+}
