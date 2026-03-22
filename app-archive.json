@@ -3,6 +3,28 @@
   "description": "Game launcher for LAN parties",
   "items": [
     {
+      "version": "2.0.7",
+      "shortVersion": 7,
+      "changes": [
+        {
+          "type": "enhancement",
+          "message": "Make speaker volume affect in-call audio on Windows"
+        },
+        {
+          "type": "enhancement",
+          "message": "Add audio settings with speaker preview and outgoing ringtones"
+        },
+        {
+          "type": "enhancement",
+          "message": "Add phonebook lookup for outgoing calls"
+        }
+      ],
+      "date": "2026-03-22",
+      "mandatory": false,
+      "url": "https://deploy.lannexus.cloud/updates/2.0.7+7-windows",
+      "platform": "windows"
+    },
+    {
       "version": "2.0.6",
       "shortVersion": 6,
       "changes": [
