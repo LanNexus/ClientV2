@@ -51,6 +51,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
     final isOnSettings = widget.location.startsWith('/settings');
     final isOnSettingsGeneral = widget.location == '/settings/general';
     final isOnSettingsDirectories = widget.location == '/settings/directories';
+    final isOnSettingsAudio = widget.location == '/settings/audio';
     final isOnSettingsAbout = widget.location == '/settings/about';
 
     // Access SIP backend from the parent state
@@ -208,6 +209,18 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
                         Navigator.pop(context);
                       }
                       context.go('/settings/directories');
+                    },
+                  ),
+                  ListTile(
+                    leading: const SizedBox(width: 16),
+                    title: const Text('Audio'),
+                    selected: isOnSettingsAudio,
+                    contentPadding: const EdgeInsets.only(left: 72, right: 16),
+                    onTap: () {
+                      if (!widget.isPermanent) {
+                        Navigator.pop(context);
+                      }
+                      context.go('/settings/audio');
                     },
                   ),
                   ListTile(
@@ -495,7 +508,7 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
     final avatarProvider = AvatarConfigProvider();
     final call = _sipBackend.activeCall ?? _sipBackend.incomingCall;
     final callerName = _sipBackend.resolveCallerName(call);
-    final tags = _sipBackend.resolveClientDataMap(call);
+    final remoteAvatarUrl = _sipBackend.resolveRemoteAvatarUrl(call);
     final callStatus = _resolveCallStatus(call);
 
     return Material(
@@ -508,7 +521,41 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (callerName.isNotEmpty && callerName != 'Unknown Caller')
+                if (remoteAvatarUrl != null)
+                  SizedBox(
+                    width: 144,
+                    height: 144,
+                    child: ClipOval(
+                      child: Image.network(
+                        remoteAvatarUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) {
+                          if (callerName.isEmpty || callerName == 'Unknown Caller') {
+                            return Icon(Icons.person, size: 72, color: colorScheme.onSurfaceVariant);
+                          }
+                          return DiceBearAvatarService.toCircularAvatar(
+                            avatarProvider.generateAvatar(
+                              seed: callerName,
+                              size: 300,
+                              backgroundColor: colorScheme.primary,
+                            ),
+                            radius: 72,
+                          );
+                        },
+                        loadingBuilder: (context, child, loadingProgress) {
+                          if (loadingProgress == null) return child;
+                          return Center(
+                            child: SizedBox(
+                              width: 28,
+                              height: 28,
+                              child: CircularProgressIndicator(color: colorScheme.primary),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  )
+                else if (callerName.isNotEmpty && callerName != 'Unknown Caller')
                   DiceBearAvatarService.toCircularAvatar(
                     avatarProvider.generateAvatar(seed: callerName, size: 300, backgroundColor: colorScheme.primary),
                     radius: 72,

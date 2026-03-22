@@ -103,6 +103,7 @@ class _SipCallPageState extends State<SipCallPage> {
 
     final call = _sipBackend.activeCall ?? _sipBackend.incomingCall;
     final callerName = _sipBackend.resolveCallerName(call);
+    final remoteAvatarUrl = _sipBackend.resolveRemoteAvatarUrl(call);
     final callStatus = _resolveCallStatus(call);
 
     return Scaffold(
@@ -114,10 +115,42 @@ class _SipCallPageState extends State<SipCallPage> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                DiceBearAvatarService.toCircularAvatar(
-                  _avatarProvider.generateAvatarWithFeatures(size: 300, backgroundColor: colorScheme.primaryContainer),
-                  radius: 72,
-                ),
+                if (remoteAvatarUrl != null)
+                  SizedBox(
+                    width: 144,
+                    height: 144,
+                    child: ClipOval(
+                      child: Image.network(
+                        remoteAvatarUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) {
+                          return DiceBearAvatarService.toCircularAvatar(
+                            _avatarProvider.generateAvatar(
+                              seed: callerName,
+                              size: 300,
+                              backgroundColor: colorScheme.primary,
+                            ),
+                            radius: 72,
+                          );
+                        },
+                        loadingBuilder: (context, child, loadingProgress) {
+                          if (loadingProgress == null) return child;
+                          return Center(
+                            child: SizedBox(
+                              width: 28,
+                              height: 28,
+                              child: CircularProgressIndicator(color: colorScheme.primary),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  )
+                else
+                  DiceBearAvatarService.toCircularAvatar(
+                    _avatarProvider.generateAvatar(seed: callerName, size: 300, backgroundColor: colorScheme.primary),
+                    radius: 72,
+                  ),
                 const SizedBox(height: 24),
                 Text(
                   callerName,

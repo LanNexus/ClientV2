@@ -7,6 +7,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:sip_ua/sip_ua.dart';
 
 import '../../core/utils/sip_client_data_codec.dart';
+import 'app_settings_service.dart';
 import 'sip_shared_helper_service.dart';
 
 class SipRegisterConfig {
@@ -47,6 +48,8 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
   final FlutterLocalNotificationsPlugin _notifications = FlutterLocalNotificationsPlugin();
   final StreamController<String> _incomingCallAlertController = StreamController<String>.broadcast();
   final StreamController<String> _microphoneErrorController = StreamController<String>.broadcast();
+
+  final AppSettingsService _settingsService = AppSettingsService();
 
   RegistrationState _registrationState = RegistrationState(state: RegistrationStateEnum.NONE);
   String? _statusMessage;
@@ -244,28 +247,404 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
     return fallback;
   }
 
+  /// Attempts to resolve the *remote* party avatar URL for a call.
+  ///
+  /// The SIP server/clients may attach a base64 JSON blob via headers like
+  /// `X-Client-Data-B64` that can include avatar fields (e.g. `jpgImageURL`).
+  /// This method extracts a http(s) URL when present.
+  String? resolveRemoteAvatarUrl(Call? call) {
+    final callInfoAvatar = _resolveAvatarUrlFromCallInfo(call);
+    if (callInfoAvatar != null) {
+      return callInfoAvatar;
+    }
+    final clientData = resolveClientDataMap(call);
+    return _extractAvatarUrlFromClientData(clientData);
+  }
+
+  String? _resolveAvatarUrlFromCallInfo(Call? call) {
+    if (call == null) {
+      return null;
+    }
+
+    final request = call.session.request;
+    dynamic raw;
+
+    // Best-effort: sip_ua helpers first.
+    try {
+      if (request != null && request.hasHeader('Call-Info')) {
+        raw = request.getHeader('Call-Info');
+      } else if (request != null && request.hasHeader('Call-info')) {
+        raw = request.getHeader('Call-info');
+      } else if (request != null && request.hasHeader('call-info')) {
+        raw = request.getHeader('call-info');
+      }
+    } catch (_) {
+      // Ignore and fall back to raw headers map.
+    }
+
+    // Fallback: scan the raw headers map for case variants.
+    if (raw == null) {
+      try {
+        final dynamic headersDynamic = request != null ? (request as dynamic).headers : null;
+        if (headersDynamic is Map) {
+          final headers = headersDynamic.map((k, v) => MapEntry(k.toString(), v));
+          for (final entry in headers.entries) {
+            if (entry.key.trim().toLowerCase() == 'call-info') {
+              raw = entry.value;
+              break;
+            }
+          }
+        }
+      } catch (_) {
+        // Ignore introspection errors.
+      }
+    }
+
+    final values = <String>[];
+    if (raw is List) {
+      for (final v in raw) {
+        final s = v?.toString();
+        if (s != null && s.trim().isNotEmpty) values.add(s.trim());
+      }
+    } else if (raw != null) {
+      final s = raw.toString().trim();
+      if (s.isNotEmpty) values.add(s);
+    }
+
+    if (values.isEmpty) {
+      return null;
+    }
+
+    // Call-Info can contain multiple comma-separated entries.
+    final entries = <_CallInfoEntry>[];
+    for (final headerValue in values) {
+      entries.addAll(_parseCallInfoHeader(headerValue));
+    }
+
+    if (entries.isEmpty) {
+      return null;
+    }
+
+    // Prefer purpose=icon.
+    for (final entry in entries) {
+      if (entry.isIcon && entry.url != null) {
+        return entry.url;
+      }
+    }
+
+    // Otherwise, return the first http(s) URL.
+    for (final entry in entries) {
+      if (entry.url != null) {
+        return entry.url;
+      }
+    }
+
+    return null;
+  }
+
+  List<_CallInfoEntry> _parseCallInfoHeader(String headerValue) {
+    final parts = <String>[];
+    final buffer = StringBuffer();
+    var inAngle = false;
+    for (var i = 0; i < headerValue.length; i++) {
+      final ch = headerValue[i];
+      if (ch == '<') inAngle = true;
+      if (ch == '>') inAngle = false;
+
+      if (ch == ',' && !inAngle) {
+        final token = buffer.toString().trim();
+        if (token.isNotEmpty) parts.add(token);
+        buffer.clear();
+        continue;
+      }
+      buffer.write(ch);
+    }
+    final tail = buffer.toString().trim();
+    if (tail.isNotEmpty) parts.add(tail);
+
+    final results = <_CallInfoEntry>[];
+    for (final part in parts) {
+      final parsed = _parseSingleCallInfoEntry(part);
+      if (parsed != null) results.add(parsed);
+    }
+    return results;
+  }
+
+  _CallInfoEntry? _parseSingleCallInfoEntry(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return null;
+
+    String? uriString;
+    String paramsSection = '';
+
+    final lt = trimmed.indexOf('<');
+    final gt = trimmed.indexOf('>');
+    if (lt >= 0 && gt > lt) {
+      uriString = trimmed.substring(lt + 1, gt).trim();
+      paramsSection = trimmed.substring(gt + 1);
+    } else {
+      // No angle brackets; treat up to first ';' as URI.
+      final semi = trimmed.indexOf(';');
+      if (semi >= 0) {
+        uriString = trimmed.substring(0, semi).trim();
+        paramsSection = trimmed.substring(semi);
+      } else {
+        uriString = trimmed;
+      }
+    }
+
+    final uri = Uri.tryParse(uriString);
+    final isHttp = uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
+    final url = isHttp ? uri.toString() : null;
+
+    final params = <String, String>{};
+    for (final rawParam in paramsSection.split(';')) {
+      final p = rawParam.trim();
+      if (p.isEmpty) continue;
+      final eq = p.indexOf('=');
+      if (eq <= 0) continue;
+      final key = p.substring(0, eq).trim().toLowerCase();
+      var val = p.substring(eq + 1).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.substring(1, val.length - 1);
+      }
+      params[key] = val;
+    }
+
+    final purpose = params['purpose']?.trim().toLowerCase();
+    final isIcon = purpose == 'icon';
+    return _CallInfoEntry(url: url, isIcon: isIcon);
+  }
+
+  String? _extractAvatarUrlFromClientData(Map<String, dynamic>? clientData) {
+    return _extractAvatarUrlFromDynamic(clientData, depth: 0);
+  }
+
+  String? _extractAvatarUrlFromDynamic(dynamic value, {required int depth}) {
+    if (value == null) {
+      return null;
+    }
+    if (depth > 6) {
+      return null;
+    }
+
+    if (value is Map) {
+      final map = value.map((k, v) => MapEntry(k.toString(), v));
+
+      // Direct avatar URL in this map?
+      final direct = _extractAvatarUrlFromMap(map);
+      if (direct != null) {
+        return direct;
+      }
+
+      // Bridge-style payloads often contain a base64 JSON blob under extraB64.
+      const b64Keys = <String>[
+        'extraB64',
+        'extra_b64',
+        'extraB64Url',
+        'extra_b64_url',
+        'clientDataB64',
+        'client_data_b64',
+      ];
+      for (final key in b64Keys) {
+        final encoded = _asNonEmptyString(map[key]);
+        if (encoded == null) continue;
+        final decoded = SipClientDataCodec.decodeBase64JsonMap(encoded);
+        final decodedAvatar = _extractAvatarUrlFromDynamic(decoded, depth: depth + 1);
+        if (decodedAvatar != null) {
+          return decodedAvatar;
+        }
+      }
+
+      // Recurse through nested maps/lists.
+      for (final entry in map.entries) {
+        final nested = entry.value;
+        if (nested is Map || nested is List) {
+          final nestedAvatar = _extractAvatarUrlFromDynamic(nested, depth: depth + 1);
+          if (nestedAvatar != null) {
+            return nestedAvatar;
+          }
+        }
+
+        // Some producers incorrectly put a base64 blob under `extra`.
+        if (entry.key == 'extra') {
+          final encoded = _asNonEmptyString(nested);
+          if (encoded != null) {
+            final decoded = SipClientDataCodec.decodeBase64JsonMap(encoded);
+            final decodedAvatar = _extractAvatarUrlFromDynamic(decoded, depth: depth + 1);
+            if (decodedAvatar != null) {
+              return decodedAvatar;
+            }
+          }
+        }
+      }
+
+      return null;
+    }
+
+    if (value is List) {
+      for (final item in value) {
+        final found = _extractAvatarUrlFromDynamic(item, depth: depth + 1);
+        if (found != null) {
+          return found;
+        }
+      }
+      return null;
+    }
+
+    return null;
+  }
+
+  String? _extractAvatarUrlFromMap(Map<String, dynamic> map) {
+    final candidates = <String>[
+      // Sip bridge participant fields.
+      'jpgImageURL',
+      'jpgImageUrl',
+      'svgImageURL',
+      'svgImageUrl',
+      // Common generic keys.
+      'avatar',
+      'avatarUrl',
+      'avatarURL',
+      'avatar_url',
+      'avatarUri',
+      'avatarURI',
+      'image',
+      'imageUrl',
+      'imageURL',
+      'image_url',
+    ];
+
+    for (final key in candidates) {
+      final url = _asNonEmptyString(map[key]);
+      if (url == null) {
+        continue;
+      }
+      final parsed = Uri.tryParse(url);
+      if (parsed == null) {
+        continue;
+      }
+      if (parsed.scheme == 'http' || parsed.scheme == 'https') {
+        return url;
+      }
+    }
+
+    return null;
+  }
+
+  String? _asNonEmptyString(dynamic value) {
+    if (value == null) {
+      return null;
+    }
+    if (value is String) {
+      final trimmed = value.trim();
+      return trimmed.isEmpty ? null : trimmed;
+    }
+    if (value is List && value.isNotEmpty) {
+      return _asNonEmptyString(value.first);
+    }
+    return null;
+  }
+
   String? resolveClientData(Call? call) {
     if (call == null) {
       return null;
     }
 
     final request = call.session.request;
-    final headerCandidates = <String>['X-Client-Data-B64', 'X-CLIENT_DATA_B64', 'Client-Data-B64', 'CLIENT_DATA_B64'];
+
+    String? decodeCandidate(dynamic rawValue) {
+      String? joinHeaderValue(dynamic value) {
+        if (value == null) return null;
+        if (value is List) {
+          final joined = value.map((e) => e?.toString() ?? '').join('');
+          final trimmed = joined.trim();
+          return trimmed.isEmpty ? null : trimmed;
+        }
+        final trimmed = value.toString().trim();
+        return trimmed.isEmpty ? null : trimmed;
+      }
+
+      final value = joinHeaderValue(rawValue);
+      if (value == null || value.isEmpty) {
+        return null;
+      }
+
+      // Sometimes the metadata is sent as raw JSON.
+      if (value.startsWith('{') || value.startsWith('[')) {
+        return value;
+      }
+
+      // Most commonly it is base64 JSON.
+      final decoded = SipClientDataCodec.decodeBase64Utf8(value);
+      if (decoded != null && decoded.isNotEmpty) {
+        return decoded;
+      }
+
+      return null;
+    }
+
+    // Preferred: use sip_ua helpers (may be case-sensitive depending on impl).
+    final headerCandidates = <String>[
+      // Historical keys.
+      'X-Client-Data-B64',
+      'X-CLIENT_DATA_B64',
+      'Client-Data-B64',
+      'CLIENT_DATA_B64',
+      // Common variants seen in the wild.
+      'X-Client-Data',
+      'X-CLIENT-DATA',
+      'X-Client-Data-Json',
+      'X-Client-Data-JSON',
+      'X-ClientData-B64',
+      'X-ClientData',
+    ];
 
     for (final headerName in headerCandidates) {
       try {
         if (request != null && request.hasHeader(headerName)) {
-          final headerValue = request.getHeader(headerName)?.toString().trim();
-          if (headerValue != null && headerValue.isNotEmpty) {
-            final decoded = SipClientDataCodec.decodeBase64Utf8(headerValue);
-            if (decoded != null && decoded.isNotEmpty) {
-              return decoded;
-            }
+          final resolved = decodeCandidate(request.getHeader(headerName));
+          if (resolved != null) {
+            return resolved;
           }
         }
       } catch (_) {
         // Ignore dynamic request parsing errors and continue fallback checks.
       }
+    }
+
+    // Fallback: scan the raw headers map (handles case differences).
+    try {
+      final dynamic headersDynamic = request != null ? (request as dynamic).headers : null;
+      if (headersDynamic is Map) {
+        final headers = headersDynamic.map((k, v) => MapEntry(k.toString(), v));
+
+        String normalizeKey(String key) => key.trim().toLowerCase().replaceAll('_', '-');
+
+        final normalizedCandidates = headerCandidates.map(normalizeKey).toSet();
+
+        for (final entry in headers.entries) {
+          final normalizedKey = normalizeKey(entry.key);
+
+          // Direct match against known keys.
+          if (normalizedCandidates.contains(normalizedKey)) {
+            final resolved = decodeCandidate(entry.value);
+            if (resolved != null) {
+              return resolved;
+            }
+          }
+
+          // Heuristic match (covers e.g. x-client-data-b64url).
+          if (normalizedKey.contains('client') && normalizedKey.contains('data')) {
+            final resolved = decodeCandidate(entry.value);
+            if (resolved != null) {
+              return resolved;
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // Ignore introspection errors.
     }
 
     return null;
@@ -617,7 +996,21 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
     notifyListeners();
 
     try {
-      await _helper.call(target);
+      await _applySelectedOutputDevice();
+      final selectedInputDeviceId = await _resolveSelectedInputDeviceId();
+      final ok = await _helper.call(
+        target,
+        voiceOnly: true,
+        customOptions: _customMediaConstraintsOptions(selectedInputDeviceId),
+      );
+
+      if (!ok) {
+        _statusMessage = 'Call error: Not connected';
+        _isCalling = false;
+        _pendingOutgoingGroupRoomId = null;
+        notifyListeners();
+        return;
+      }
     } on FormatException catch (e, stackTrace) {
       // Handle UTF-8 decoding errors from corrupted device data
       _statusMessage = 'Microphone error';
@@ -630,10 +1023,23 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
       );
       notifyListeners();
     } catch (e, stackTrace) {
+      // If the selected device constraint fails (common on some drivers), retry with default audio.
+      debugPrint('Call error with selected microphone constraints: $e\nStack trace: $stackTrace');
+
+      try {
+        final ok = await _helper.call(target, voiceOnly: true, customOptions: _customMediaConstraintsOptions(null));
+        if (ok) {
+          _statusMessage = 'Calling $target...';
+          notifyListeners();
+          return;
+        }
+      } catch (retryError, retryStack) {
+        debugPrint('Call retry error (default mic): $retryError\nStack trace: $retryStack');
+      }
+
       _statusMessage = 'Call error: $e';
       _isCalling = false;
       _pendingOutgoingGroupRoomId = null;
-      debugPrint('Call error: $e\nStack trace: $stackTrace');
       notifyListeners();
     }
   }
@@ -726,7 +1132,12 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
     _lastIncomingAlertCallId = callId;
 
     try {
-      call.answer(_helper.buildCallOptions());
+      await _applySelectedOutputDevice();
+      final selectedInputDeviceId = await _resolveSelectedInputDeviceId();
+      final options = _helper.buildCallOptions(true);
+      _applySelectedMicrophoneToOptions(options, selectedInputDeviceId);
+
+      call.answer(options);
       await _clearIncomingNotification();
       _pendingHoldCallId = previousActiveId;
       _syncCallingFlag();
@@ -741,10 +1152,95 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
         'Try renaming your audio devices to use only standard characters, or select a different default microphone in your system settings.',
       );
     } catch (e, stackTrace) {
-      _statusMessage = 'Answer error: $e';
-      debugPrint('Answer error: $e\nStack trace: $stackTrace');
+      debugPrint('Answer error with selected microphone constraints: $e\nStack trace: $stackTrace');
+
+      try {
+        // Retry with default audio constraints.
+        final options = _helper.buildCallOptions(true);
+        _applySelectedMicrophoneToOptions(options, null);
+        call.answer(options);
+        await _clearIncomingNotification();
+        _pendingHoldCallId = previousActiveId;
+        _syncCallingFlag();
+        _isCallUiMinimized = false;
+        _statusMessage = 'Call answered';
+      } catch (retryError, retryStack) {
+        _statusMessage = 'Answer error: $e';
+        debugPrint('Answer retry error (default mic): $retryError\nStack trace: $retryStack');
+      }
     }
     notifyListeners();
+  }
+
+  Future<String?> _resolveSelectedInputDeviceId() async {
+    try {
+      final audioSettings = await _settingsService.getAudioSettings();
+      final id = audioSettings.inputDeviceId?.trim();
+      if (id == null || id.isEmpty) {
+        return null;
+      }
+
+      // Avoid passing stale device IDs into getUserMedia constraints.
+      try {
+        final devices = await navigator.mediaDevices.enumerateDevices();
+        final stillExists = devices.any(
+          (device) => device.kind == 'audioinput' && (device.deviceId ?? '').trim() == id,
+        );
+        return stillExists ? id : null;
+      } catch (e) {
+        debugPrint('Failed to validate microphone deviceId, falling back: $e');
+        return null;
+      }
+    } catch (e) {
+      debugPrint('Failed to resolve audio settings: $e');
+      return null;
+    }
+  }
+
+  Future<void> _applySelectedOutputDevice() async {
+    try {
+      final audioSettings = await _settingsService.getAudioSettings();
+      final id = audioSettings.outputDeviceId?.trim();
+      if (id == null || id.isEmpty) {
+        // Try selecting an explicit default if exposed by the platform.
+        try {
+          final devices = await navigator.mediaDevices.enumerateDevices();
+          final hasDefault = devices.any((d) => d.kind == 'audiooutput' && (d.deviceId ?? '').trim() == 'default');
+          if (hasDefault) {
+            await Helper.selectAudioOutput('default');
+          }
+        } catch (_) {
+          // Ignore.
+        }
+        return;
+      }
+
+      await Helper.selectAudioOutput(id);
+    } catch (_) {
+      // Best-effort only.
+    }
+  }
+
+  Map<String, dynamic> _customMediaConstraintsOptions(String? inputDeviceId) {
+    return <String, dynamic>{
+      'mediaConstraints': <String, dynamic>{
+        'audio': inputDeviceId == null || inputDeviceId.trim().isEmpty
+            ? true
+            : <String, dynamic>{'deviceId': inputDeviceId},
+        'video': false,
+      },
+    };
+  }
+
+  void _applySelectedMicrophoneToOptions(Map<String, dynamic> options, String? inputDeviceId) {
+    final mediaConstraints = <String, dynamic>{
+      'audio': inputDeviceId == null || inputDeviceId.trim().isEmpty
+          ? true
+          : <String, dynamic>{'deviceId': inputDeviceId},
+      'video': false,
+    };
+
+    options['mediaConstraints'] = mediaConstraints;
   }
 
   Future<void> rejectCallById(String callId) async {
@@ -962,4 +1458,11 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
     _statusMessage = 'Transport: ${state.state}';
     notifyListeners();
   }
+}
+
+class _CallInfoEntry {
+  const _CallInfoEntry({required this.url, required this.isIcon});
+
+  final String? url;
+  final bool isIcon;
 }

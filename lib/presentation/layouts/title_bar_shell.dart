@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter/services.dart';
 import 'package:sip_ua/sip_ua.dart';
 import '../widgets/custom_title_bar.dart';
 import '../widgets/microphone_error_listener.dart';
@@ -14,6 +17,7 @@ import '../../data/services/user_sip_coordinator_service.dart';
 import '../../data/services/avatar_sync_coordinator_service.dart';
 import '../../data/services/dicebear_avatar_service.dart';
 import '../../core/utils/app_notification_service.dart';
+import '../../core/utils/windows_audio_preview_service.dart';
 
 /// Title bar shell that wraps all pages with custom title bar and call UI
 class TitleBarShell extends StatefulWidget {
@@ -28,6 +32,7 @@ class TitleBarShell extends StatefulWidget {
 
 class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserver {
   final SipBackendService _sipBackend = SipBackendService.instance;
+  final AppSettingsService _settingsService = AppSettingsService();
   StreamSubscription<String>? _incomingCallAlertSubscription;
   bool _isAppForeground = true;
   bool _incomingSnackVisible = false;
@@ -35,10 +40,16 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
   UserSipCoordinatorService? _sipCoordinator;
   AvatarSyncCoordinatorService? _avatarSyncCoordinator;
 
+  final AudioPlayer _ringtonePlayer = AudioPlayer();
+  final WindowsAudioPreviewService _windowsAudioPreviewService = WindowsAudioPreviewService();
+  Uint8List? _cachedIncomingWav;
+  String? _ringingCallId;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_ringtonePlayer.setReleaseMode(ReleaseMode.loop));
     unawaited(_sipBackend.initialize());
     _sipBackend.addListener(_onSipBackendChanged);
 
@@ -55,6 +66,7 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
     _avatarSyncCoordinator!.startListening();
 
     _incomingCallAlertSubscription = _sipBackend.incomingCallAlerts.listen((callId) {
+      unawaited(_startIncomingRingtone(callId));
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _showIncomingCallSnackCard(callId);
       });
@@ -67,6 +79,8 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
     WidgetsBinding.instance.removeObserver(this);
     _incomingCallAlertSubscription?.cancel();
     _sipBackend.removeListener(_onSipBackendChanged);
+    unawaited(_stopIncomingRingtone());
+    unawaited(_ringtonePlayer.dispose());
     print('TitleBarShell.dispose: Disposing coordinator...');
     _sipCoordinator?.dispose();
     _avatarSyncCoordinator?.dispose();
@@ -91,7 +105,67 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
       _dismissIncomingSnackIfVisible();
     }
 
+    // Stop ringtone once the call is no longer considered "incoming".
+    if (_ringingCallId != null && activeIncomingId != _ringingCallId) {
+      unawaited(_stopIncomingRingtone());
+    }
+
     setState(() {});
+  }
+
+  Future<Uint8List> _loadIncomingWavBytes() async {
+    if (_cachedIncomingWav != null) return _cachedIncomingWav!;
+    final data = await rootBundle.load('assets/sounds/incoming.wav');
+    final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    _cachedIncomingWav = bytes;
+    return bytes;
+  }
+
+  Future<void> _startIncomingRingtone(String callId) async {
+    if (!mounted) return;
+    if (_sipBackend.incomingCallId != callId) return;
+    if (_ringingCallId == callId) return;
+
+    _ringingCallId = callId;
+
+    // Ensure only one ringtone source is playing.
+    await _stopIncomingRingtone(clearId: false);
+
+    final audioSettings = await _settingsService.getAudioSettings();
+    final volume = audioSettings.speakerVolume.clamp(0.0, 1.0);
+
+    if (Platform.isWindows) {
+      final wavBytes = await _loadIncomingWavBytes();
+      await _windowsAudioPreviewService.startLoop(
+        wavBytes: wavBytes,
+        deviceId: audioSettings.outputDeviceId,
+        deviceLabel: null,
+        volume: volume,
+      );
+      return;
+    }
+
+    await _ringtonePlayer.stop();
+    await _ringtonePlayer.setVolume(volume);
+    await _ringtonePlayer.play(AssetSource('sounds/incoming.wav'));
+  }
+
+  Future<void> _stopIncomingRingtone({bool clearId = true}) async {
+    try {
+      await _windowsAudioPreviewService.stop();
+    } catch (_) {
+      // Ignore.
+    }
+
+    try {
+      await _ringtonePlayer.stop();
+    } catch (_) {
+      // Ignore.
+    }
+
+    if (clearId) {
+      _ringingCallId = null;
+    }
   }
 
   void _dismissIncomingSnackIfVisible() {
@@ -102,12 +176,14 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
   }
 
   Future<void> _answerIncomingCall(String callId) async {
+    await _stopIncomingRingtone();
     await _sipBackend.answerCallById(callId);
     _sipBackend.expandCallUi();
     _dismissIncomingSnackIfVisible();
   }
 
   Future<void> _rejectIncomingCall(String callId) async {
+    await _stopIncomingRingtone();
     await _sipBackend.rejectCallById(callId);
     _dismissIncomingSnackIfVisible();
   }
@@ -157,6 +233,7 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
     final avatarProvider = AvatarConfigProvider();
     final call = _sipBackend.activeCall ?? _sipBackend.incomingCall;
     final callerName = _sipBackend.resolveCallerName(call);
+    final remoteAvatarUrl = _sipBackend.resolveRemoteAvatarUrl(call);
     final callStatus = _resolveCallStatus(call);
 
     return Material(
@@ -169,7 +246,41 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (callerName.isNotEmpty && callerName != 'Unknown Caller')
+                if (remoteAvatarUrl != null)
+                  SizedBox(
+                    width: 144,
+                    height: 144,
+                    child: ClipOval(
+                      child: Image.network(
+                        remoteAvatarUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) {
+                          if (callerName.isEmpty || callerName == 'Unknown Caller') {
+                            return Icon(Icons.person, size: 72, color: colorScheme.onSurfaceVariant);
+                          }
+                          return DiceBearAvatarService.toCircularAvatar(
+                            avatarProvider.generateAvatar(
+                              seed: callerName,
+                              size: 300,
+                              backgroundColor: colorScheme.primary,
+                            ),
+                            radius: 72,
+                          );
+                        },
+                        loadingBuilder: (context, child, loadingProgress) {
+                          if (loadingProgress == null) return child;
+                          return Center(
+                            child: SizedBox(
+                              width: 28,
+                              height: 28,
+                              child: CircularProgressIndicator(color: colorScheme.primary),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  )
+                else if (callerName.isNotEmpty && callerName != 'Unknown Caller')
                   DiceBearAvatarService.toCircularAvatar(
                     avatarProvider.generateAvatar(seed: callerName, size: 300, backgroundColor: colorScheme.primary),
                     radius: 72,

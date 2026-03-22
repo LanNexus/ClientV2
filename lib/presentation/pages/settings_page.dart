@@ -18,8 +18,9 @@ import '../../core/utils/developer_tools_state.dart';
 import '../../core/utils/app_notification_service.dart';
 import 'licenses_page.dart';
 import '../widgets/update_checker_widget.dart';
+import 'settings_audio_section.dart';
 
-enum SettingsSection { directories, general, appearance, about, developer }
+enum SettingsSection { directories, general, appearance, audio, about, developer }
 
 class SettingsPage extends StatefulWidget {
   final String section;
@@ -254,6 +255,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final section = switch (widget.section) {
       'directories' => SettingsSection.directories,
       'appearance' => SettingsSection.appearance,
+      'audio' => SettingsSection.audio,
       'about' => SettingsSection.about,
       'developer' => SettingsSection.developer,
       _ => SettingsSection.general,
@@ -263,6 +265,7 @@ class _SettingsPageState extends State<SettingsPage> {
       SettingsSection.directories => _buildDirectoriesSection(),
       SettingsSection.general => _buildGeneralSection(),
       SettingsSection.appearance => _buildAppearanceSection(),
+      SettingsSection.audio => const SettingsAudioSection(),
       SettingsSection.about => _buildAboutSection(),
       SettingsSection.developer => _buildDeveloperSection(),
     };

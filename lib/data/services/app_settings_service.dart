@@ -22,6 +22,31 @@ class SipSettings {
   });
 }
 
+class AudioSettings {
+  final String? inputDeviceId;
+  final String? outputDeviceId;
+  final double micGain;
+  final double speakerVolume;
+
+  const AudioSettings({this.inputDeviceId, this.outputDeviceId, required this.micGain, required this.speakerVolume});
+
+  AudioSettings copyWith({
+    String? inputDeviceId,
+    String? outputDeviceId,
+    double? micGain,
+    double? speakerVolume,
+    bool clearInputDeviceId = false,
+    bool clearOutputDeviceId = false,
+  }) {
+    return AudioSettings(
+      inputDeviceId: clearInputDeviceId ? null : (inputDeviceId ?? this.inputDeviceId),
+      outputDeviceId: clearOutputDeviceId ? null : (outputDeviceId ?? this.outputDeviceId),
+      micGain: micGain ?? this.micGain,
+      speakerVolume: speakerVolume ?? this.speakerVolume,
+    );
+  }
+}
+
 class AppSettingsService {
   static const String _setupCompletedKey = 'setup_completed';
   static const String _closeToTrayKey = 'close_to_tray';
@@ -37,6 +62,11 @@ class AppSettingsService {
   static const String _sipPortKey = 'sip_port';
   static const String _sipUseSecureWebSocketKey = 'sip_use_secure_websocket';
   static const String _sidebarCollapsedKey = 'sidebar_collapsed';
+
+  static const String _audioInputDeviceIdKey = 'audio_input_device_id';
+  static const String _audioOutputDeviceIdKey = 'audio_output_device_id';
+  static const String _audioMicGainKey = 'audio_mic_gain';
+  static const String _audioSpeakerVolumeKey = 'audio_speaker_volume';
 
   Future<bool> getSetupCompleted() async {
     final prefs = await SharedPreferences.getInstance();
@@ -122,5 +152,41 @@ class AppSettingsService {
     await prefs.setString(_sipDomainKey, settings.sipDomain);
     await prefs.setString(_sipPortKey, settings.port);
     await prefs.setBool(_sipUseSecureWebSocketKey, settings.useSecureWebSocket);
+  }
+
+  Future<AudioSettings> getAudioSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    final inputDeviceId = prefs.getString(_audioInputDeviceIdKey);
+    final outputDeviceId = prefs.getString(_audioOutputDeviceIdKey);
+    final micGain = prefs.getDouble(_audioMicGainKey) ?? 1.0;
+    final speakerVolume = prefs.getDouble(_audioSpeakerVolumeKey) ?? 0.8;
+
+    return AudioSettings(
+      inputDeviceId: (inputDeviceId == null || inputDeviceId.trim().isEmpty) ? null : inputDeviceId,
+      outputDeviceId: (outputDeviceId == null || outputDeviceId.trim().isEmpty) ? null : outputDeviceId,
+      micGain: micGain.clamp(0.0, 2.0),
+      speakerVolume: speakerVolume.clamp(0.0, 1.0),
+    );
+  }
+
+  Future<void> setAudioSettings(AudioSettings settings) async {
+    final prefs = await SharedPreferences.getInstance();
+    final input = settings.inputDeviceId?.trim();
+    final output = settings.outputDeviceId?.trim();
+
+    if (input == null || input.isEmpty) {
+      await prefs.remove(_audioInputDeviceIdKey);
+    } else {
+      await prefs.setString(_audioInputDeviceIdKey, input);
+    }
+
+    if (output == null || output.isEmpty) {
+      await prefs.remove(_audioOutputDeviceIdKey);
+    } else {
+      await prefs.setString(_audioOutputDeviceIdKey, output);
+    }
+
+    await prefs.setDouble(_audioMicGainKey, settings.micGain.clamp(0.0, 2.0));
+    await prefs.setDouble(_audioSpeakerVolumeKey, settings.speakerVolume.clamp(0.0, 1.0));
   }
 }

@@ -239,6 +239,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
     final isOnSettings = location.startsWith('/settings') || isDevSubRoute;
     final isOnSettingsGeneral = location == '/settings/general';
     final isOnSettingsDirectories = location == '/settings/directories';
+    final isOnSettingsAudio = location == '/settings/audio';
     final isOnSettingsAbout = location == '/settings/about';
     final isOnSettingsDeveloper = location == '/settings/developer' || isDevSubRoute;
 
@@ -303,6 +304,24 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
                       title: Text(
                         'Install Directories',
                         style: isOnSettingsDirectories
+                            ? TextStyle(color: colorScheme.primary, fontWeight: FontWeight.bold)
+                            : null,
+                      ),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                  PopupMenuItem<String>(
+                    value: '/settings/audio',
+                    child: ListTile(
+                      leading: Icon(
+                        Icons.headset_mic_rounded,
+                        color: isOnSettingsAudio ? colorScheme.primary : null,
+                        size: 20,
+                      ),
+                      title: Text(
+                        'Audio',
+                        style: isOnSettingsAudio
                             ? TextStyle(color: colorScheme.primary, fontWeight: FontWeight.bold)
                             : null,
                       ),
@@ -724,6 +743,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
     final isOnSettings = widget.location.startsWith('/settings') || isDevSubRoute;
     final isOnSettingsGeneral = widget.location == '/settings/general';
     final isOnSettingsDirectories = widget.location == '/settings/directories';
+    final isOnSettingsAudio = widget.location == '/settings/audio';
     final isOnSettingsAbout = widget.location == '/settings/about';
     final isOnSettingsDeveloper = widget.location == '/settings/developer' || isDevSubRoute;
 
@@ -851,6 +871,22 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
                           Navigator.pop(context);
                         }
                         context.go('/settings/directories');
+                      },
+                    ),
+                  ),
+                  withTopHighlight(
+                    isSelected: isOnSettingsAudio,
+                    child: ListTile(
+                      leading: const Icon(Icons.headset_mic_rounded),
+                      title: const Text('Audio'),
+                      selected: isOnSettingsAudio,
+                      shape: selectedTileShape,
+                      contentPadding: const EdgeInsets.only(left: 52, right: 16),
+                      onTap: () {
+                        if (!widget.isPermanent) {
+                          Navigator.pop(context);
+                        }
+                        context.go('/settings/audio');
                       },
                     ),
                   ),
