@@ -4,7 +4,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../data/services/app_settings_service.dart';
 import '../../data/services/auth_service.dart';
 import '../../data/services/dicebear_avatar_service.dart';
 import '../../data/services/sip_backend_service.dart';
@@ -31,6 +30,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
 
   String? _selectedRoomId;
   String? _localMachineId;
+  String? _localUserIdTag;
   String? _localSipDisplayName;
   String? _localSipUsername;
   String? _subscribedChatRoomId;
@@ -110,6 +110,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
 
       setState(() {
         _localMachineId = machineId.trim();
+        _localUserIdTag = user == null ? null : 'user-${user.id}';
         _localSipDisplayName = user?.name.trim().toLowerCase() ?? '';
         _localSipUsername = user?.sipUsername?.trim().toLowerCase() ?? '';
       });
@@ -222,9 +223,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
       return null;
     }
 
-    if (_selectedRoomId == null) {
-      _selectedRoomId = bridges.first.bridge;
-    }
+    _selectedRoomId ??= bridges.first.bridge;
 
     for (final room in bridges) {
       if (room.bridge == _selectedRoomId) {
@@ -265,7 +264,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
       child: SafeArea(
         top: false,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           child: Row(
             children: [
               _buildActionBarUserAvatar(context),
@@ -368,7 +367,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
         final isTalking = participant.talking;
 
         return Tooltip(
-          message: '${participant.user}\n${participant.machineId ?? participant.channel}',
+          message: '${participant.user}\n${participant.machineId ?? participant.userId ?? participant.channel}',
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -434,6 +433,65 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
     return avatarUrl;
   }
 
+  String? _chatAvatarProvider(String? avatarUrl) {
+    final trimmed = avatarUrl?.trim();
+    if (trimmed == null || trimmed.isEmpty) {
+      return null;
+    }
+
+    final uri = Uri.tryParse(trimmed);
+    final isNetwork = uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
+    if (!isNetwork) {
+      return null;
+    }
+
+    return trimmed;
+  }
+
+  Widget _buildChatMessageAvatar(BuildContext context, {required String avatarLabel, required String? avatarUrl}) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final resolvedUrl = _chatAvatarProvider(avatarUrl);
+
+    if (resolvedUrl == null) {
+      return CircleAvatar(
+        radius: 16,
+        backgroundColor: colorScheme.secondaryContainer,
+        child: Text(
+          avatarLabel,
+          style: textTheme.labelSmall?.copyWith(color: colorScheme.onSecondaryContainer, fontWeight: FontWeight.w700),
+        ),
+      );
+    }
+
+    final fallback = CircleAvatar(
+      radius: 16,
+      backgroundColor: colorScheme.secondaryContainer,
+      child: Text(
+        avatarLabel,
+        style: textTheme.labelSmall?.copyWith(color: colorScheme.onSecondaryContainer, fontWeight: FontWeight.w700),
+      ),
+    );
+
+    return SizedBox(
+      width: 32,
+      height: 32,
+      child: ClipOval(
+        child: Image.network(
+          resolvedUrl,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stackTrace) => fallback,
+          loadingBuilder: (context, child, loadingProgress) {
+            if (loadingProgress == null) {
+              return child;
+            }
+            return fallback;
+          },
+        ),
+      ),
+    );
+  }
+
   bool _isCurrentUserParticipant(SipBridgeParticipant participant) {
     final participantMachineId = participant.machineId?.trim().toLowerCase();
     final localMachineId = _localMachineId?.trim().toLowerCase();
@@ -443,6 +501,15 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
         return true;
       }
       return false;
+    }
+
+    // Some bridge backends only provide a `user-*` identifier.
+    final participantUserId = participant.userId?.trim().toLowerCase();
+    final localUserId = _localUserIdTag?.trim().toLowerCase();
+    if (participantUserId != null && participantUserId.isNotEmpty && localUserId != null && localUserId.isNotEmpty) {
+      if (participantUserId == localUserId) {
+        return true;
+      }
     }
 
     final participantName = participant.user.trim().toLowerCase();
@@ -714,31 +781,43 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
     return spans;
   }
 
-  String _resolveChatSenderLabel(SipBridgeRoom room, String machineId, {required bool isOwnMessage}) {
+  String _resolveChatSenderLabel(SipBridgeRoom room, String senderId, {String? username, required bool isOwnMessage}) {
     if (isOwnMessage) {
       return 'You';
     }
 
-    final normalizedMachineId = machineId.trim().toLowerCase();
-    if (normalizedMachineId.isEmpty) {
-      return 'Unknown';
+    final normalizedSenderId = senderId.trim().toLowerCase();
+    final trimmedUsername = username?.trim();
+    final resolvedUsername =
+        (trimmedUsername != null && trimmedUsername.isNotEmpty && trimmedUsername.toLowerCase() != 'unknown')
+        ? trimmedUsername
+        : null;
+
+    if (normalizedSenderId.isEmpty) {
+      return resolvedUsername ?? 'Unknown';
     }
 
     for (final participant in room.participants) {
       final participantMachineId = participant.machineId?.trim().toLowerCase();
-      if (participantMachineId == null || participantMachineId.isEmpty) {
-        continue;
-      }
+      final participantUserId = participant.userId?.trim().toLowerCase();
+      final matches =
+          (participantMachineId != null &&
+              participantMachineId.isNotEmpty &&
+              participantMachineId == normalizedSenderId) ||
+          (participantUserId != null && participantUserId.isNotEmpty && participantUserId == normalizedSenderId);
+      if (matches) {
+        final participantName = participant.user.trim();
+        if (participantName.isNotEmpty && participantName.toLowerCase() != 'unknown') {
+          return participantName;
+        }
 
-      if (participantMachineId == normalizedMachineId) {
-        final userName = participant.user.trim();
-        if (userName.isNotEmpty) {
-          return userName;
+        if (resolvedUsername != null) {
+          return resolvedUsername;
         }
       }
     }
 
-    return machineId;
+    return resolvedUsername ?? senderId;
   }
 
   Widget _buildRoomChatPanel(BuildContext context, SipBridgeRoom room) {
@@ -781,13 +860,21 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
                       final olderMessage = index < chatMessages.length - 1 ? chatMessages[index + 1] : null;
                       final showDateDivider =
                           olderMessage == null || !_isSameChatDay(message.timestamp, olderMessage.timestamp);
+                      final normalizedSenderId = message.machineId.trim().toLowerCase();
                       final localMachineId = _localMachineId?.trim().toLowerCase() ?? '';
+                      final localUserId = _localUserIdTag?.trim().toLowerCase() ?? '';
                       final isOwnMessage =
-                          localMachineId.isNotEmpty && message.machineId.trim().toLowerCase() == localMachineId;
+                          (localMachineId.isNotEmpty && normalizedSenderId == localMachineId) ||
+                          (localUserId.isNotEmpty && normalizedSenderId == localUserId);
                       final linkedWithPrevious = olderMessage != null && _isLinkedChatMessage(message, olderMessage);
                       final linkedWithNext = newerMessage != null && _isLinkedChatMessage(message, newerMessage);
                       final isLastMessage = index == 0;
-                      final senderLabel = _resolveChatSenderLabel(room, message.machineId, isOwnMessage: isOwnMessage);
+                      final senderLabel = _resolveChatSenderLabel(
+                        room,
+                        message.machineId,
+                        username: message.username,
+                        isOwnMessage: isOwnMessage,
+                      );
                       final avatarLabel = senderLabel == 'You' ? 'Y' : _participantInitials(senderLabel);
                       final showTimestamp = _expandedMessageTimestamps.contains(_chatMessageToggleKey(message));
 
@@ -824,16 +911,10 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
                                   padding: const EdgeInsets.only(right: 10),
                                   child: linkedWithPrevious
                                       ? const SizedBox(width: 32, height: 32)
-                                      : CircleAvatar(
-                                          radius: 16,
-                                          backgroundColor: colorScheme.secondaryContainer,
-                                          child: Text(
-                                            avatarLabel,
-                                            style: textTheme.labelSmall?.copyWith(
-                                              color: colorScheme.onSecondaryContainer,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
+                                      : _buildChatMessageAvatar(
+                                          context,
+                                          avatarLabel: avatarLabel,
+                                          avatarUrl: message.avatarUrl,
                                         ),
                                 ),
                               Flexible(
@@ -926,7 +1007,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
                   ),
           ),
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(color: colorScheme.surfaceContainer),
             child: Row(
               children: [
@@ -996,7 +1077,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                 child: Row(
                   children: [
                     Expanded(
@@ -1091,7 +1172,7 @@ class _SipRoomsPageState extends State<SipRoomsPage> {
                             : const [],
                       ),
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
                         child: Row(
                           children: [
                             Expanded(

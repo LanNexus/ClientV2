@@ -9,6 +9,7 @@ import 'package:sip_ua/sip_ua.dart';
 import 'package:sip_ua/src/event_manager/call_events.dart';
 
 import '../../core/utils/sip_client_data_codec.dart';
+import '../../core/utils/windows_audio_preview_service.dart';
 import '../../domain/entities/phonebook_contact.dart';
 import 'app_settings_service.dart';
 import 'phonebook_lookup_service.dart';
@@ -55,6 +56,7 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
 
   final AppSettingsService _settingsService = AppSettingsService();
   final PhonebookLookupService _phonebookLookupService = PhonebookLookupService();
+  final WindowsAudioPreviewService _windowsAudioPreviewService = WindowsAudioPreviewService();
 
   RegistrationState _registrationState = RegistrationState(state: RegistrationStateEnum.NONE);
   String? _statusMessage;
@@ -106,6 +108,7 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
   String? get incomingCallId => _incomingCallId;
   String? get activeGroupRoomId => _activeCallId == null ? null : _groupRoomByCallId[_activeCallId!];
   bool get isInGroupRoom => activeGroupRoomId != null;
+  bool get isJoiningGroupRoom => (_pendingOutgoingGroupRoomId ?? '').trim().isNotEmpty;
   Call? get activeCall => _activeCallId == null ? null : _callsById[_activeCallId!];
   Call? get incomingCall => _incomingCallId == null ? null : _callsById[_incomingCallId!];
   int get trackedCallsCount => _callsById.length;
@@ -334,6 +337,12 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
     final callId = (call.id ?? '').trim();
     if (callId.isEmpty) return;
     if (_phonebookLookupStartedCallIds.contains(callId)) return;
+
+    // Group/bridge calls should never hit the phonebook endpoint.
+    // - During call setup we may not have bound the callId to a room yet, so
+    //   also check the pending join context.
+    if ((_pendingOutgoingGroupRoomId ?? '').trim().isNotEmpty) return;
+    if ((_groupRoomByCallId[callId] ?? '').trim().isNotEmpty) return;
 
     final raw = _outgoingPhoneNumberByCallId[callId] ?? _pendingOutgoingDestination ?? call.remote_identity ?? '';
     final phoneNumber = _extractPhoneNumberCandidate(raw);
@@ -1201,32 +1210,41 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
 
     _pendingOutgoingDestination = target;
 
-    // Start phonebook lookup immediately from the dialed number (do not rely on call.id).
-    final phoneNumber = _extractPhoneNumberCandidate(target);
-    if (phoneNumber != null && phoneNumber.trim().isNotEmpty) {
-      _pendingOutgoingPhoneNumber = phoneNumber;
-      if (!_pendingOutgoingPhonebookLookupStarted) {
-        _pendingOutgoingPhonebookLookupStarted = true;
-        unawaited(() async {
-          final contact = await _phonebookLookupService.lookupByPhoneNumber(phoneNumber);
+    // Phonebook lookup is only useful for direct person-to-person dialing.
+    // For group/bridge calls, skip it entirely.
+    if ((_pendingOutgoingGroupRoomId ?? '').trim().isNotEmpty) {
+      _pendingOutgoingPhoneNumber = null;
+      _pendingOutgoingPhonebookContact = null;
+      _pendingOutgoingPhonebookLookupStarted = false;
+      _pendingOutgoingCallId = null;
+    } else {
+      // Start phonebook lookup immediately from the dialed number (do not rely on call.id).
+      final phoneNumber = _extractPhoneNumberCandidate(target);
+      if (phoneNumber != null && phoneNumber.trim().isNotEmpty) {
+        _pendingOutgoingPhoneNumber = phoneNumber;
+        if (!_pendingOutgoingPhonebookLookupStarted) {
+          _pendingOutgoingPhonebookLookupStarted = true;
+          unawaited(() async {
+            final contact = await _phonebookLookupService.lookupByPhoneNumber(phoneNumber);
 
-          // Keep it pending until we can attach to a callId.
-          if (contact != null) {
-            _pendingOutgoingPhonebookContact = contact;
+            // Keep it pending until we can attach to a callId.
+            if (contact != null) {
+              _pendingOutgoingPhonebookContact = contact;
 
-            final callId = _pendingOutgoingCallId;
-            if (callId != null && callId.trim().isNotEmpty && _callsById.containsKey(callId)) {
-              _phonebookContactByCallId[callId] = contact;
-              _outgoingPhoneNumberByCallId[callId] = phoneNumber;
-              _pendingOutgoingPhonebookContact = null;
-              _pendingOutgoingPhoneNumber = null;
-              _pendingOutgoingCallId = null;
-              _pendingOutgoingPhonebookLookupStarted = false;
+              final callId = _pendingOutgoingCallId;
+              if (callId != null && callId.trim().isNotEmpty && _callsById.containsKey(callId)) {
+                _phonebookContactByCallId[callId] = contact;
+                _outgoingPhoneNumberByCallId[callId] = phoneNumber;
+                _pendingOutgoingPhonebookContact = null;
+                _pendingOutgoingPhoneNumber = null;
+                _pendingOutgoingCallId = null;
+                _pendingOutgoingPhonebookLookupStarted = false;
+              }
+
+              notifyListeners();
             }
-
-            notifyListeners();
-          }
-        }());
+          }());
+        }
       }
     }
 
@@ -1439,6 +1457,17 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
   Future<void> _applySelectedOutputDevice() async {
     try {
       final audioSettings = await _settingsService.getAudioSettings();
+
+      // Windows: apply app audio-session volume so WebRTC call audio follows the
+      // user's speaker volume preference.
+      if (Platform.isWindows) {
+        try {
+          await _windowsAudioPreviewService.setAppVolume(audioSettings.speakerVolume.clamp(0.0, 1.0));
+        } catch (_) {
+          // Ignore.
+        }
+      }
+
       final id = audioSettings.outputDeviceId?.trim();
       if (id == null || id.isEmpty) {
         // Try selecting an explicit default if exposed by the platform.
@@ -1592,6 +1621,7 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
       case CallStateEnum.ACCEPTED:
       case CallStateEnum.CONFIRMED:
       case CallStateEnum.UNHOLD:
+      case CallStateEnum.STREAM:
         if (callId != null) {
           final previousToHoldId = _pendingHoldCallId;
           if (previousToHoldId != null && previousToHoldId != callId) {
@@ -1610,6 +1640,17 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
           if (_pendingHoldCallId == previousToHoldId) {
             _pendingHoldCallId = null;
           }
+        }
+
+        if (Platform.isWindows) {
+          unawaited(() async {
+            try {
+              final audioSettings = await _settingsService.getAudioSettings();
+              await _windowsAudioPreviewService.setAppVolume(audioSettings.speakerVolume.clamp(0.0, 1.0));
+            } catch (_) {
+              // Ignore.
+            }
+          }());
         }
         _statusMessage = 'Call connected';
         break;

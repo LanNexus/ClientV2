@@ -25,11 +25,21 @@ class SipBridgeParticipant {
   final Map<String, dynamic>? extra;
   final String? extraB64;
 
-  String? get machineId =>
-      extra?['machineID']?.toString() ??
-      extra?['machineId']?.toString() ??
-      extra?['userID']?.toString() ??
-      extra?['userId']?.toString();
+  String? _extraString(String key) {
+    final value = extra?[key]?.toString();
+    if (value == null) return null;
+    final trimmed = value.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  /// Machine identifier for LAN Nexus clients.
+  ///
+  /// Note: Some bridge backends only provide a user identifier (e.g. `user-4`).
+  /// That is exposed via [userId] and should not be treated as a machine id.
+  String? get machineId => _extraString('machineID') ?? _extraString('machineId') ?? _extraString('machine_id');
+
+  /// Backend/user identifier (often formatted like `user-4`).
+  String? get userId => _extraString('userID') ?? _extraString('userId') ?? _extraString('user_id');
   String? get avatar => extra?['jpgImageURL']?.toString() ?? extra?['svgImageURL']?.toString();
 
   factory SipBridgeParticipant.fromJson(Map<String, dynamic> json) {
@@ -80,11 +90,20 @@ class SipBridgeRoom {
 }
 
 class SipRoomChatMessage {
-  SipRoomChatMessage({required this.roomId, required this.machineId, required this.message, required this.timestamp});
+  SipRoomChatMessage({
+    required this.roomId,
+    required this.machineId,
+    required this.message,
+    required this.timestamp,
+    required this.username,
+    required this.avatarUrl,
+  });
 
   final String roomId;
   final String machineId;
   final String message;
+  final String username;
+  final String? avatarUrl;
   final DateTime timestamp;
 
   factory SipRoomChatMessage.fromJson(Map<String, dynamic> json, {String? fallbackRoomId}) {
@@ -96,6 +115,8 @@ class SipRoomChatMessage {
       roomId: resolvedRoomId,
       machineId: json['machineId']?.toString().trim() ?? '',
       message: json['message']?.toString() ?? '',
+      avatarUrl: json['avatarUrl']?.toString(),
+      username: json['username']?.toString() ?? 'Unknown',
       timestamp: parsedTimestamp ?? DateTime.now().toUtc(),
     );
   }

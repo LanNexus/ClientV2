@@ -35,6 +35,7 @@ class _SettingsAudioSectionState extends State<SettingsAudioSection> {
 
   bool _micPreviewRunning = false;
   bool _speakerPreviewRunning = false;
+  bool _speakerPreviewUsesAppVolume = false;
   double? _rawMicLevel; // 0..1 when available
   Timer? _micStatsTimer;
   MediaStream? _micStream;
@@ -215,17 +216,30 @@ class _SettingsAudioSectionState extends State<SettingsAudioSection> {
       _audioSettings = next;
     });
 
-    if (_speakerPreviewRunning) {
+    if (Platform.isWindows) {
+      // Apply best-effort app session volume so ongoing call audio is affected.
       try {
-        await _tonePlayer.setVolume(next.speakerVolume.clamp(0.0, 1.0));
-      } catch (_) {
-        // Ignore live volume errors; the slider still updates persisted setting on end.
-      }
-
-      try {
-        await _windowsAudioPreviewService.setVolume(next.speakerVolume.clamp(0.0, 1.0));
+        await _windowsAudioPreviewService.setAppVolume(next.speakerVolume.clamp(0.0, 1.0));
       } catch (_) {
         // Ignore.
+      }
+    }
+
+    if (_speakerPreviewRunning) {
+      // If the Windows preview is running in app-volume mode, we don't need to
+      // scale the preview source itself (avoids double-scaling).
+      if (!(Platform.isWindows && _speakerPreviewUsesAppVolume)) {
+        try {
+          await _tonePlayer.setVolume(next.speakerVolume.clamp(0.0, 1.0));
+        } catch (_) {
+          // Ignore live volume errors; the slider still updates persisted setting on end.
+        }
+
+        try {
+          await _windowsAudioPreviewService.setVolume(next.speakerVolume.clamp(0.0, 1.0));
+        } catch (_) {
+          // Ignore.
+        }
       }
     }
   }
@@ -480,6 +494,13 @@ class _SettingsAudioSectionState extends State<SettingsAudioSection> {
     // Windows: play through WASAPI so we can target the selected output device.
     if (Platform.isWindows) {
       try {
+        bool appVolumeApplied = false;
+        try {
+          appVolumeApplied = await _windowsAudioPreviewService.setAppVolume(volume);
+        } catch (_) {
+          appVolumeApplied = false;
+        }
+
         final selectedOutputId = _audioSettings.outputDeviceId;
         String? selectedOutputLabel;
         if (selectedOutputId != null && selectedOutputId.trim().isNotEmpty) {
@@ -497,12 +518,13 @@ class _SettingsAudioSectionState extends State<SettingsAudioSection> {
           wavBytes: wav,
           deviceId: selectedOutputId,
           deviceLabel: selectedOutputLabel,
-          volume: volume,
+          volume: appVolumeApplied ? 1.0 : volume,
         );
 
         if (mounted) {
           setState(() {
             _speakerPreviewRunning = true;
+            _speakerPreviewUsesAppVolume = appVolumeApplied;
           });
         }
         return;
@@ -563,9 +585,11 @@ class _SettingsAudioSectionState extends State<SettingsAudioSection> {
     if (mounted) {
       setState(() {
         _speakerPreviewRunning = false;
+        _speakerPreviewUsesAppVolume = false;
       });
     } else {
       _speakerPreviewRunning = false;
+      _speakerPreviewUsesAppVolume = false;
     }
   }
 

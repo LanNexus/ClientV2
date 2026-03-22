@@ -134,6 +134,9 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
     if (call == null) return false;
     if (_sipBackend.incomingCallId != null) return false;
     if (call.direction != Direction.outgoing) return false;
+    // Bridge/group-room calls should not play a ringback tone.
+    // (We also suppress during the join window to avoid race conditions.)
+    if (_sipBackend.isInGroupRoom || _sipBackend.isJoiningGroupRoom) return false;
     final state = call.state;
     if (state == null) return false;
     // Only play a ringback tone while the call is establishing/ringing.
@@ -180,12 +183,19 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
     final volume = audioSettings.speakerVolume.clamp(0.0, 1.0);
 
     if (Platform.isWindows) {
+      bool appVolumeApplied = false;
+      try {
+        appVolumeApplied = await _windowsAudioPreviewService.setAppVolume(volume);
+      } catch (_) {
+        appVolumeApplied = false;
+      }
+
       final wavBytes = await _loadIncomingWavBytes();
       await _windowsAudioPreviewService.startLoop(
         wavBytes: wavBytes,
         deviceId: audioSettings.outputDeviceId,
         deviceLabel: null,
-        volume: volume,
+        volume: appVolumeApplied ? 1.0 : volume,
       );
       return;
     }
@@ -215,12 +225,19 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
     final volume = audioSettings.speakerVolume.clamp(0.0, 1.0);
 
     if (Platform.isWindows) {
+      bool appVolumeApplied = false;
+      try {
+        appVolumeApplied = await _windowsAudioPreviewService.setAppVolume(volume);
+      } catch (_) {
+        appVolumeApplied = false;
+      }
+
       final wavBytes = await _loadOutgoingWavBytes();
       await _windowsAudioPreviewService.startLoop(
         wavBytes: wavBytes,
         deviceId: audioSettings.outputDeviceId,
         deviceLabel: null,
-        volume: volume,
+        volume: appVolumeApplied ? 1.0 : volume,
       );
       return;
     }
