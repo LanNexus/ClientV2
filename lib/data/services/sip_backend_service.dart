@@ -9,7 +9,9 @@ import 'package:sip_ua/sip_ua.dart';
 import 'package:sip_ua/src/event_manager/call_events.dart';
 
 import '../../core/utils/sip_client_data_codec.dart';
+import '../../domain/entities/phonebook_contact.dart';
 import 'app_settings_service.dart';
+import 'phonebook_lookup_service.dart';
 import 'sip_shared_helper_service.dart';
 
 class SipRegisterConfig {
@@ -52,6 +54,7 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
   final StreamController<String> _microphoneErrorController = StreamController<String>.broadcast();
 
   final AppSettingsService _settingsService = AppSettingsService();
+  final PhonebookLookupService _phonebookLookupService = PhonebookLookupService();
 
   RegistrationState _registrationState = RegistrationState(state: RegistrationStateEnum.NONE);
   String? _statusMessage;
@@ -76,6 +79,16 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
   // where `session.request` is our local INVITE and may include *our* metadata).
   final Set<String> _remoteAvatarListenersBoundCallIds = <String>{};
   final Map<String, String> _remoteAvatarUrlByCallId = <String, String>{};
+
+  // Phonebook lookups (used for outgoing calls where SIP metadata is missing).
+  final Set<String> _phonebookLookupStartedCallIds = <String>{};
+  final Map<String, PhonebookContact?> _phonebookContactByCallId = <String, PhonebookContact?>{};
+  final Map<String, String> _outgoingPhoneNumberByCallId = <String, String>{};
+  String? _pendingOutgoingDestination;
+  String? _pendingOutgoingPhoneNumber;
+  PhonebookContact? _pendingOutgoingPhonebookContact;
+  bool _pendingOutgoingPhonebookLookupStarted = false;
+  String? _pendingOutgoingCallId;
   bool _initialized = false;
 
   RegistrationState get registrationState => _registrationState;
@@ -236,6 +249,25 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
       return fallback;
     }
 
+    // For outgoing calls, prefer phonebook name (if resolved), otherwise show a clean phone number.
+    if (call.direction == Direction.outgoing) {
+      final contact = resolvePhonebookContact(call);
+      final contactName = contact?.name.trim();
+      if (contactName != null && contactName.isNotEmpty) {
+        return contactName;
+      }
+
+      final callId = (call.id ?? '').trim();
+      final cachedNumber = callId.isEmpty ? null : _outgoingPhoneNumberByCallId[callId];
+      final extracted =
+          cachedNumber ??
+          _extractPhoneNumberCandidate(call.remote_identity ?? '') ??
+          (call.remote_identity ?? '').trim();
+      if (extracted.isNotEmpty) {
+        return extracted;
+      }
+    }
+
     final displayName = (call.remote_display_name ?? '').trim();
     if (displayName.isNotEmpty && displayName.toLowerCase() != 'unknown') {
       return displayName;
@@ -254,6 +286,77 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
     return fallback;
   }
 
+  PhonebookContact? resolvePhonebookContact(Call? call) {
+    if (call == null) return null;
+    final callId = (call.id ?? '').trim();
+    if (callId.isEmpty) return null;
+    return _phonebookContactByCallId[callId];
+  }
+
+  String? _extractPhoneNumberCandidate(String raw) {
+    var value = raw.trim();
+    if (value.isEmpty) return null;
+
+    // Remote identities sometimes look like: "Display Name <sip:1234@host>;tag=..."
+    final angle = RegExp(r'<\s*(sip:[^>]+)\s*>').firstMatch(value);
+    if (angle != null) {
+      value = angle.group(1) ?? value;
+    }
+
+    if (value.startsWith('sip:')) {
+      value = value.substring(4);
+    }
+
+    // Strip params and domain.
+    value = value.split(';').first;
+    value = value.split('?').first;
+    if (value.contains('@')) {
+      value = value.split('@').first;
+    }
+
+    // If we still have a scheme prefix (e.g. "tel:"), remove it.
+    if (value.contains(':')) {
+      value = value.split(':').last;
+    }
+
+    final cleaned = value.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (cleaned.isEmpty) return null;
+
+    final hasPlus = cleaned.startsWith('+');
+    final digits = cleaned.replaceAll('+', '');
+    final normalized = hasPlus ? '+$digits' : digits;
+    return normalized.isEmpty ? null : normalized;
+  }
+
+  void _ensurePhonebookLookupForCall(Call call) {
+    if (call.direction != Direction.outgoing) return;
+
+    final callId = (call.id ?? '').trim();
+    if (callId.isEmpty) return;
+    if (_phonebookLookupStartedCallIds.contains(callId)) return;
+
+    final raw = _outgoingPhoneNumberByCallId[callId] ?? _pendingOutgoingDestination ?? call.remote_identity ?? '';
+    final phoneNumber = _extractPhoneNumberCandidate(raw);
+    if (phoneNumber == null || phoneNumber.trim().isEmpty) {
+      return;
+    }
+
+    _outgoingPhoneNumberByCallId[callId] = phoneNumber;
+    _phonebookLookupStartedCallIds.add(callId);
+
+    unawaited(() async {
+      final contact = await _phonebookLookupService.lookupByPhoneNumber(phoneNumber);
+
+      // If call already ended/cleaned up, don't keep stale state.
+      if (!_callsById.containsKey(callId)) {
+        return;
+      }
+
+      _phonebookContactByCallId[callId] = contact;
+      notifyListeners();
+    }());
+  }
+
   /// Attempts to resolve the *remote* party avatar URL for a call.
   ///
   /// Important nuance:
@@ -268,17 +371,31 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
       return null;
     }
 
+    // Outgoing calls: only use phonebook avatar (if any). We intentionally
+    // ignore SIP-provided Call-Info/client-data avatars because they are often
+    // missing or may represent our own metadata.
+    if (call.direction == Direction.outgoing) {
+      final contact = resolvePhonebookContact(call);
+      final url = contact?.avatarUrl;
+      if (url == null || url.trim().isEmpty) {
+        return null;
+      }
+      final parsed = Uri.tryParse(url);
+      if (parsed == null) {
+        return null;
+      }
+      if (parsed.scheme == 'http' || parsed.scheme == 'https') {
+        return url;
+      }
+      return null;
+    }
+
     final callId = (call.id ?? '').trim();
     if (callId.isNotEmpty) {
       final cached = _remoteAvatarUrlByCallId[callId];
       if (cached != null && cached.trim().isNotEmpty) {
         return cached;
       }
-    }
-
-    // For outgoing calls, do not parse our own INVITE headers.
-    if (call.direction == Direction.outgoing) {
-      return null;
     }
 
     final request = call.session.request;
@@ -1082,6 +1199,37 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
       _pendingOutgoingGroupRoomId = groupRoomId.trim();
     }
 
+    _pendingOutgoingDestination = target;
+
+    // Start phonebook lookup immediately from the dialed number (do not rely on call.id).
+    final phoneNumber = _extractPhoneNumberCandidate(target);
+    if (phoneNumber != null && phoneNumber.trim().isNotEmpty) {
+      _pendingOutgoingPhoneNumber = phoneNumber;
+      if (!_pendingOutgoingPhonebookLookupStarted) {
+        _pendingOutgoingPhonebookLookupStarted = true;
+        unawaited(() async {
+          final contact = await _phonebookLookupService.lookupByPhoneNumber(phoneNumber);
+
+          // Keep it pending until we can attach to a callId.
+          if (contact != null) {
+            _pendingOutgoingPhonebookContact = contact;
+
+            final callId = _pendingOutgoingCallId;
+            if (callId != null && callId.trim().isNotEmpty && _callsById.containsKey(callId)) {
+              _phonebookContactByCallId[callId] = contact;
+              _outgoingPhoneNumberByCallId[callId] = phoneNumber;
+              _pendingOutgoingPhonebookContact = null;
+              _pendingOutgoingPhoneNumber = null;
+              _pendingOutgoingCallId = null;
+              _pendingOutgoingPhonebookLookupStarted = false;
+            }
+
+            notifyListeners();
+          }
+        }());
+      }
+    }
+
     _isCalling = true;
     _statusMessage = 'Calling $target...';
     notifyListeners();
@@ -1377,6 +1525,34 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
       _bindRemoteAvatarCaptureForCall(call);
     }
 
+    // Kick off phonebook lookup early for outgoing calls.
+    if (call.direction == Direction.outgoing) {
+      if (callId != null && callId.trim().isNotEmpty) {
+        _pendingOutgoingCallId = callId;
+
+        // Attach any pending phonebook contact if it already resolved.
+        final pendingContact = _pendingOutgoingPhonebookContact;
+        final pendingNumber = _pendingOutgoingPhoneNumber;
+        if (pendingContact != null && pendingNumber != null) {
+          _phonebookContactByCallId[callId] = pendingContact;
+          _outgoingPhoneNumberByCallId[callId] = pendingNumber;
+          _pendingOutgoingPhonebookContact = null;
+          _pendingOutgoingPhoneNumber = null;
+          _pendingOutgoingCallId = null;
+          _pendingOutgoingPhonebookLookupStarted = false;
+        }
+      }
+
+      _ensurePhonebookLookupForCall(call);
+      if (callId != null && callId.trim().isNotEmpty && _pendingOutgoingDestination != null) {
+        final extracted = _extractPhoneNumberCandidate(_pendingOutgoingDestination!);
+        if (extracted != null && extracted.trim().isNotEmpty) {
+          _outgoingPhoneNumberByCallId[callId] = extracted;
+        }
+        _pendingOutgoingDestination = null;
+      }
+    }
+
     _statusMessage = 'Call state: ${state.state.toString()}';
 
     switch (state.state) {
@@ -1464,6 +1640,12 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
           _groupRoomByCallId.remove(callId);
           _remoteAvatarUrlByCallId.remove(callId);
           _remoteAvatarListenersBoundCallIds.remove(callId);
+          _phonebookLookupStartedCallIds.remove(callId);
+          _phonebookContactByCallId.remove(callId);
+          _outgoingPhoneNumberByCallId.remove(callId);
+          if (_pendingOutgoingCallId == callId) {
+            _pendingOutgoingCallId = null;
+          }
           _closedIncomingAlertCallIds.add(callId);
           final wasAlertedCall = callId == _lastIncomingAlertCallId || _suppressedIncomingAlertCallIds.contains(callId);
           _activeIncomingAlertCallIds.remove(callId);

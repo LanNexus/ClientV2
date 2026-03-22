@@ -102,9 +102,13 @@ class _SipCallPageState extends State<SipCallPage> {
     final textTheme = Theme.of(context).textTheme;
 
     final call = _sipBackend.activeCall ?? _sipBackend.incomingCall;
+    final isOutgoing = call?.direction == Direction.outgoing;
+    final phonebookContact = _sipBackend.resolvePhonebookContact(call);
     final callerName = _sipBackend.resolveCallerName(call);
     final remoteAvatarUrl = _sipBackend.resolveRemoteAvatarUrl(call);
     final callStatus = _resolveCallStatus(call);
+
+    final shouldShowAvatar = !isOutgoing || phonebookContact != null || remoteAvatarUrl != null;
 
     return Scaffold(
       body: Center(
@@ -115,43 +119,44 @@ class _SipCallPageState extends State<SipCallPage> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (remoteAvatarUrl != null)
-                  SizedBox(
-                    width: 144,
-                    height: 144,
-                    child: ClipOval(
-                      child: Image.network(
-                        remoteAvatarUrl,
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) {
-                          return DiceBearAvatarService.toCircularAvatar(
-                            _avatarProvider.generateAvatar(
-                              seed: callerName,
-                              size: 300,
-                              backgroundColor: colorScheme.primary,
-                            ),
-                            radius: 72,
-                          );
-                        },
-                        loadingBuilder: (context, child, loadingProgress) {
-                          if (loadingProgress == null) return child;
-                          return Center(
-                            child: SizedBox(
-                              width: 28,
-                              height: 28,
-                              child: CircularProgressIndicator(color: colorScheme.primary),
-                            ),
-                          );
-                        },
+                if (shouldShowAvatar)
+                  if (remoteAvatarUrl != null)
+                    SizedBox(
+                      width: 144,
+                      height: 144,
+                      child: ClipOval(
+                        child: Image.network(
+                          remoteAvatarUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stackTrace) {
+                            return DiceBearAvatarService.toCircularAvatar(
+                              _avatarProvider.generateAvatar(
+                                seed: callerName,
+                                size: 300,
+                                backgroundColor: colorScheme.primary,
+                              ),
+                              radius: 72,
+                            );
+                          },
+                          loadingBuilder: (context, child, loadingProgress) {
+                            if (loadingProgress == null) return child;
+                            return Center(
+                              child: SizedBox(
+                                width: 28,
+                                height: 28,
+                                child: CircularProgressIndicator(color: colorScheme.primary),
+                              ),
+                            );
+                          },
+                        ),
                       ),
+                    )
+                  else
+                    DiceBearAvatarService.toCircularAvatar(
+                      _avatarProvider.generateAvatar(seed: callerName, size: 300, backgroundColor: colorScheme.primary),
+                      radius: 72,
                     ),
-                  )
-                else
-                  DiceBearAvatarService.toCircularAvatar(
-                    _avatarProvider.generateAvatar(seed: callerName, size: 300, backgroundColor: colorScheme.primary),
-                    radius: 72,
-                  ),
-                const SizedBox(height: 24),
+                if (shouldShowAvatar) const SizedBox(height: 24),
                 Text(
                   callerName,
                   style: textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),

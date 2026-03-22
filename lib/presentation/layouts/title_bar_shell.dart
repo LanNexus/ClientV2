@@ -330,9 +330,13 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
     final textTheme = Theme.of(context).textTheme;
     final avatarProvider = AvatarConfigProvider();
     final call = _sipBackend.activeCall ?? _sipBackend.incomingCall;
+    final isOutgoing = call?.direction == Direction.outgoing;
+    final phonebookContact = _sipBackend.resolvePhonebookContact(call);
     final callerName = _sipBackend.resolveCallerName(call);
     final remoteAvatarUrl = _sipBackend.resolveRemoteAvatarUrl(call);
     final callStatus = _resolveCallStatus(call);
+
+    final shouldShowAvatar = !isOutgoing || phonebookContact != null || remoteAvatarUrl != null;
 
     return Material(
       color: colorScheme.surface,
@@ -344,7 +348,7 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (remoteAvatarUrl != null)
+                if (shouldShowAvatar && remoteAvatarUrl != null)
                   SizedBox(
                     width: 144,
                     height: 144,
@@ -378,7 +382,7 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
                       ),
                     ),
                   )
-                else if (callerName.isNotEmpty && callerName != 'Unknown Caller')
+                else if (shouldShowAvatar && callerName.isNotEmpty && callerName != 'Unknown Caller')
                   DiceBearAvatarService.toCircularAvatar(
                     avatarProvider.generateAvatar(seed: callerName, size: 300, backgroundColor: colorScheme.primary),
                     radius: 72,
