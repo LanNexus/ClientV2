@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:sip_ua/sip_ua.dart';
+// ignore: implementation_imports
+import 'package:sip_ua/src/event_manager/call_events.dart';
 
 import '../../core/utils/sip_client_data_codec.dart';
 import 'app_settings_service.dart';
@@ -69,6 +71,11 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
   final Set<String> _activeIncomingAlertCallIds = <String>{};
   final Set<String> _closedIncomingAlertCallIds = <String>{};
   final Set<String> _suppressedIncomingAlertCallIds = <String>{};
+
+  // Remote metadata captured from SIP responses (important for outgoing calls,
+  // where `session.request` is our local INVITE and may include *our* metadata).
+  final Set<String> _remoteAvatarListenersBoundCallIds = <String>{};
+  final Map<String, String> _remoteAvatarUrlByCallId = <String, String>{};
   bool _initialized = false;
 
   RegistrationState get registrationState => _registrationState;
@@ -249,68 +256,87 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
 
   /// Attempts to resolve the *remote* party avatar URL for a call.
   ///
-  /// The SIP server/clients may attach a base64 JSON blob via headers like
-  /// `X-Client-Data-B64` that can include avatar fields (e.g. `jpgImageURL`).
-  /// This method extracts a http(s) URL when present.
+  /// Important nuance:
+  /// - For **incoming** calls, `call.session.request` is the remote INVITE, so
+  ///   reading headers from it is correct.
+  /// - For **outgoing** calls, `call.session.request` is *our* local INVITE,
+  ///   which may include our own metadata (and therefore produces the wrong
+  ///   avatar if we parse it). For outgoing calls we prefer metadata captured
+  ///   from remote SIP responses (180/200) via event listeners.
   String? resolveRemoteAvatarUrl(Call? call) {
-    final callInfoAvatar = _resolveAvatarUrlFromCallInfo(call);
-    if (callInfoAvatar != null) {
-      return callInfoAvatar;
-    }
-    final clientData = resolveClientDataMap(call);
-    return _extractAvatarUrlFromClientData(clientData);
-  }
-
-  String? _resolveAvatarUrlFromCallInfo(Call? call) {
     if (call == null) {
       return null;
     }
 
+    final callId = (call.id ?? '').trim();
+    if (callId.isNotEmpty) {
+      final cached = _remoteAvatarUrlByCallId[callId];
+      if (cached != null && cached.trim().isNotEmpty) {
+        return cached;
+      }
+    }
+
+    // For outgoing calls, do not parse our own INVITE headers.
+    if (call.direction == Direction.outgoing) {
+      return null;
+    }
+
     final request = call.session.request;
-    dynamic raw;
-
-    // Best-effort: sip_ua helpers first.
-    try {
-      if (request != null && request.hasHeader('Call-Info')) {
-        raw = request.getHeader('Call-Info');
-      } else if (request != null && request.hasHeader('Call-info')) {
-        raw = request.getHeader('Call-info');
-      } else if (request != null && request.hasHeader('call-info')) {
-        raw = request.getHeader('call-info');
-      }
-    } catch (_) {
-      // Ignore and fall back to raw headers map.
+    final callInfoAvatar = _resolveAvatarUrlFromCallInfoMessage(request);
+    if (callInfoAvatar != null) {
+      return callInfoAvatar;
     }
 
-    // Fallback: scan the raw headers map for case variants.
-    if (raw == null) {
-      try {
-        final dynamic headersDynamic = request != null ? (request as dynamic).headers : null;
-        if (headersDynamic is Map) {
-          final headers = headersDynamic.map((k, v) => MapEntry(k.toString(), v));
-          for (final entry in headers.entries) {
-            if (entry.key.trim().toLowerCase() == 'call-info') {
-              raw = entry.value;
-              break;
-            }
-          }
-        }
-      } catch (_) {
-        // Ignore introspection errors.
+    final clientData = resolveClientDataMap(call);
+    return _extractAvatarUrlFromClientData(clientData);
+  }
+
+  void _bindRemoteAvatarCaptureForCall(Call call) {
+    final callId = (call.id ?? '').trim();
+    if (callId.isEmpty) {
+      return;
+    }
+    if (_remoteAvatarListenersBoundCallIds.contains(callId)) {
+      return;
+    }
+    _remoteAvatarListenersBoundCallIds.add(callId);
+
+    void updateFromMessage(dynamic message) {
+      final avatarFromCallInfo = _resolveAvatarUrlFromCallInfoMessage(message);
+      final avatarFromClientData = _extractAvatarUrlFromClientData(_resolveClientDataMapFromSipMessage(message));
+      final resolved = avatarFromCallInfo ?? avatarFromClientData;
+      if (resolved == null || resolved.trim().isEmpty) {
+        return;
       }
+
+      final previous = _remoteAvatarUrlByCallId[callId];
+      if (previous == resolved) {
+        return;
+      }
+      _remoteAvatarUrlByCallId[callId] = resolved;
+      notifyListeners();
     }
 
-    final values = <String>[];
-    if (raw is List) {
-      for (final v in raw) {
-        final s = v?.toString();
-        if (s != null && s.trim().isNotEmpty) values.add(s.trim());
-      }
-    } else if (raw != null) {
-      final s = raw.toString().trim();
-      if (s.isNotEmpty) values.add(s);
+    // For outgoing calls, EventCallProgress/EventCallAccepted include remote
+    // SIP responses (180/183/200) which may carry Call-Info: ...;purpose=icon.
+    call.session.on(EventCallProgress(), (EventCallProgress event) {
+      updateFromMessage(event.response);
+    });
+    call.session.on(EventCallAccepted(), (EventCallAccepted event) {
+      updateFromMessage(event.response);
+    });
+    call.session.on(EventCallFailed(), (EventCallFailed event) {
+      updateFromMessage(event.response);
+    });
+  }
+
+  String? _resolveAvatarUrlFromCallInfoMessage(dynamic message) {
+    if (message == null) {
+      return null;
     }
 
+    final raw = _getHeaderValueCaseInsensitive(message, 'Call-Info');
+    final values = _headerValueToStrings(raw);
     if (values.isEmpty) {
       return null;
     }
@@ -320,7 +346,6 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
     for (final headerValue in values) {
       entries.addAll(_parseCallInfoHeader(headerValue));
     }
-
     if (entries.isEmpty) {
       return null;
     }
@@ -340,6 +365,61 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
     }
 
     return null;
+  }
+
+  dynamic _getHeaderValueCaseInsensitive(dynamic message, String headerName) {
+    if (message == null) {
+      return null;
+    }
+
+    final lower = headerName.trim().toLowerCase();
+
+    // Best-effort: sip_ua helpers first (may be case-sensitive depending on impl).
+    try {
+      if (message.hasHeader(headerName)) {
+        return message.getHeader(headerName);
+      }
+    } catch (_) {
+      // ignore
+    }
+    try {
+      if (message.hasHeader(lower)) {
+        return message.getHeader(lower);
+      }
+    } catch (_) {
+      // ignore
+    }
+
+    // Fallback: scan the raw headers map.
+    try {
+      final dynamic headersDynamic = (message as dynamic).headers;
+      if (headersDynamic is Map) {
+        final headers = headersDynamic.map((k, v) => MapEntry(k.toString(), v));
+        for (final entry in headers.entries) {
+          if (entry.key.trim().toLowerCase() == lower) {
+            return entry.value;
+          }
+        }
+      }
+    } catch (_) {
+      // ignore
+    }
+
+    return null;
+  }
+
+  List<String> _headerValueToStrings(dynamic raw) {
+    final values = <String>[];
+    if (raw is List) {
+      for (final v in raw) {
+        final s = v?.toString();
+        if (s != null && s.trim().isNotEmpty) values.add(s.trim());
+      }
+    } else if (raw != null) {
+      final s = raw.toString().trim();
+      if (s.isNotEmpty) values.add(s);
+    }
+    return values;
   }
 
   List<_CallInfoEntry> _parseCallInfoHeader(String headerValue) {
@@ -552,6 +632,13 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
     }
 
     final request = call.session.request;
+    return _resolveClientDataFromSipMessage(request);
+  }
+
+  String? _resolveClientDataFromSipMessage(dynamic message) {
+    if (message == null) {
+      return null;
+    }
 
     String? decodeCandidate(dynamic rawValue) {
       String? joinHeaderValue(dynamic value) {
@@ -602,8 +689,8 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
 
     for (final headerName in headerCandidates) {
       try {
-        if (request != null && request.hasHeader(headerName)) {
-          final resolved = decodeCandidate(request.getHeader(headerName));
+        if (message.hasHeader(headerName)) {
+          final resolved = decodeCandidate(message.getHeader(headerName));
           if (resolved != null) {
             return resolved;
           }
@@ -615,7 +702,7 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
 
     // Fallback: scan the raw headers map (handles case differences).
     try {
-      final dynamic headersDynamic = request != null ? (request as dynamic).headers : null;
+      final dynamic headersDynamic = (message as dynamic).headers;
       if (headersDynamic is Map) {
         final headers = headersDynamic.map((k, v) => MapEntry(k.toString(), v));
 
@@ -648,6 +735,10 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
     }
 
     return null;
+  }
+
+  Map<String, dynamic>? _resolveClientDataMapFromSipMessage(dynamic message) {
+    return SipClientDataCodec.decodeJsonMap(_resolveClientDataFromSipMessage(message));
   }
 
   Map<String, dynamic>? resolveClientDataMap(Call? call) {
@@ -1283,6 +1374,7 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
     final isIncomingCall = call.direction != Direction.outgoing;
     if (callId != null) {
       _callsById[callId] = call;
+      _bindRemoteAvatarCaptureForCall(call);
     }
 
     _statusMessage = 'Call state: ${state.state.toString()}';
@@ -1370,6 +1462,8 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
 
         if (callId != null) {
           _groupRoomByCallId.remove(callId);
+          _remoteAvatarUrlByCallId.remove(callId);
+          _remoteAvatarListenersBoundCallIds.remove(callId);
           _closedIncomingAlertCallIds.add(callId);
           final wasAlertedCall = callId == _lastIncomingAlertCallId || _suppressedIncomingAlertCallIds.contains(callId);
           _activeIncomingAlertCallIds.remove(callId);

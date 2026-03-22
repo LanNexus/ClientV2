@@ -43,7 +43,9 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
   final AudioPlayer _ringtonePlayer = AudioPlayer();
   final WindowsAudioPreviewService _windowsAudioPreviewService = WindowsAudioPreviewService();
   Uint8List? _cachedIncomingWav;
+  Uint8List? _cachedOutgoingWav;
   String? _ringingCallId;
+  String? _outgoingRingingCallId;
 
   @override
   void initState() {
@@ -80,6 +82,7 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
     _incomingCallAlertSubscription?.cancel();
     _sipBackend.removeListener(_onSipBackendChanged);
     unawaited(_stopIncomingRingtone());
+    unawaited(_stopOutgoingRingtone());
     unawaited(_ringtonePlayer.dispose());
     print('TitleBarShell.dispose: Disposing coordinator...');
     _sipCoordinator?.dispose();
@@ -110,7 +113,38 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
       unawaited(_stopIncomingRingtone());
     }
 
+    final activeCall = _sipBackend.activeCall;
+    final activeOutgoingId = (activeCall != null && activeCall.direction == Direction.outgoing) ? activeCall.id : null;
+    final shouldPlayOutgoing = _shouldPlayOutgoingTone(activeCall);
+    if (shouldPlayOutgoing && activeOutgoingId != null) {
+      unawaited(_startOutgoingRingtone(activeOutgoingId));
+    } else if (_outgoingRingingCallId != null) {
+      // Stop outgoing tone once the outbound call is connected/ended or no longer active.
+      if (activeOutgoingId != _outgoingRingingCallId) {
+        unawaited(_stopOutgoingRingtone());
+      } else if (!shouldPlayOutgoing) {
+        unawaited(_stopOutgoingRingtone());
+      }
+    }
+
     setState(() {});
+  }
+
+  bool _shouldPlayOutgoingTone(Call? call) {
+    if (call == null) return false;
+    if (_sipBackend.incomingCallId != null) return false;
+    if (call.direction != Direction.outgoing) return false;
+    final state = call.state;
+    if (state == null) return false;
+    // Only play a ringback tone while the call is establishing/ringing.
+    switch (state) {
+      case CallStateEnum.CALL_INITIATION:
+      case CallStateEnum.PROGRESS:
+      case CallStateEnum.CONNECTING:
+        return true;
+      default:
+        return false;
+    }
   }
 
   Future<Uint8List> _loadIncomingWavBytes() async {
@@ -121,10 +155,21 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
     return bytes;
   }
 
+  Future<Uint8List> _loadOutgoingWavBytes() async {
+    if (_cachedOutgoingWav != null) return _cachedOutgoingWav!;
+    final data = await rootBundle.load('assets/sounds/outgoing.wav');
+    final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    _cachedOutgoingWav = bytes;
+    return bytes;
+  }
+
   Future<void> _startIncomingRingtone(String callId) async {
     if (!mounted) return;
     if (_sipBackend.incomingCallId != callId) return;
     if (_ringingCallId == callId) return;
+
+    // Incoming calls should take priority over any outgoing ringback.
+    await _stopOutgoingRingtone(clearId: false);
 
     _ringingCallId = callId;
 
@@ -150,6 +195,41 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
     await _ringtonePlayer.play(AssetSource('sounds/incoming.wav'));
   }
 
+  Future<void> _startOutgoingRingtone(String callId) async {
+    if (!mounted) return;
+    final activeCall = _sipBackend.activeCall;
+    if (activeCall == null) return;
+    if (activeCall.id != callId) return;
+    if (!_shouldPlayOutgoingTone(activeCall)) return;
+    if (_outgoingRingingCallId == callId) return;
+
+    // Avoid overlapping tones.
+    await _stopIncomingRingtone();
+
+    _outgoingRingingCallId = callId;
+
+    // Ensure only one ringtone source is playing.
+    await _stopOutgoingRingtone(clearId: false);
+
+    final audioSettings = await _settingsService.getAudioSettings();
+    final volume = audioSettings.speakerVolume.clamp(0.0, 1.0);
+
+    if (Platform.isWindows) {
+      final wavBytes = await _loadOutgoingWavBytes();
+      await _windowsAudioPreviewService.startLoop(
+        wavBytes: wavBytes,
+        deviceId: audioSettings.outputDeviceId,
+        deviceLabel: null,
+        volume: volume,
+      );
+      return;
+    }
+
+    await _ringtonePlayer.stop();
+    await _ringtonePlayer.setVolume(volume);
+    await _ringtonePlayer.play(AssetSource('sounds/outgoing.wav'));
+  }
+
   Future<void> _stopIncomingRingtone({bool clearId = true}) async {
     try {
       await _windowsAudioPreviewService.stop();
@@ -165,6 +245,24 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
 
     if (clearId) {
       _ringingCallId = null;
+    }
+  }
+
+  Future<void> _stopOutgoingRingtone({bool clearId = true}) async {
+    try {
+      await _windowsAudioPreviewService.stop();
+    } catch (_) {
+      // Ignore.
+    }
+
+    try {
+      await _ringtonePlayer.stop();
+    } catch (_) {
+      // Ignore.
+    }
+
+    if (clearId) {
+      _outgoingRingingCallId = null;
     }
   }
 
