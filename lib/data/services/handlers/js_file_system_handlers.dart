@@ -27,9 +27,10 @@ void registerFileSystemHandlers(JsBridgeHandlerContext ctx) {
       }
 
       final file = File(normalizedPath);
-      await file.parent.create(recursive: true);
-      if (await file.exists()) {
-        print('File exists, overwriting: $normalizedPath');
+      try {
+        await file.parent.create(recursive: true);
+      } catch (_) {
+        // Parent directory likely already exists; proceed with write.
       }
       await file.writeAsString(content, mode: FileMode.write);
 

@@ -20,6 +20,9 @@ class ApiGameDataSource {
   final AuthService _authService;
   final ReverbWebSocketService _webSocketService;
 
+  /// Reverb WebSocket service — exposes connection status for dev tooling.
+  ReverbWebSocketService get webSocketService => _webSocketService;
+
   ApiGameDataSource({required this.baseUrl, Dio? dio})
     : _dioClient = DioClient(baseUrl: baseUrl, dio: dio),
       _authService = AuthService(dio: dio),

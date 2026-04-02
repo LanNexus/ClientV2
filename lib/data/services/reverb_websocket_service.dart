@@ -53,6 +53,9 @@ class ReverbWebSocketService {
   bool _manualDisconnect = false;
   Timer? _reconnectTimer;
   int _reconnectAttempts = 0;
+  DateTime? _connectedAt;
+  DateTime? _lastDisconnectedAt;
+  String? _lastDisconnectReason;
 
   ReverbWebSocketService({required this.baseUrl, Dio? dio}) : _dioClient = DioClient(baseUrl: baseUrl, dio: dio) {
     _gameUpdateController = StreamController<Game>.broadcast();
@@ -64,6 +67,21 @@ class ReverbWebSocketService {
 
   /// Stream of game deletions (emits game IDs)
   Stream<String> get gameDeletions => _gameDeletionController.stream;
+
+  /// Whether the Reverb WebSocket is currently connected.
+  bool get isConnected => _isInitialized;
+
+  /// Whether a connection attempt is in progress.
+  bool get isConnecting => _isConnecting;
+
+  /// When the current connection was established, or null if not connected.
+  DateTime? get connectedAt => _connectedAt;
+
+  /// When the last disconnection occurred, or null if never disconnected.
+  DateTime? get lastDisconnectedAt => _lastDisconnectedAt;
+
+  /// Short human-readable reason for the last disconnection, or null.
+  String? get lastDisconnectReason => _lastDisconnectReason;
 
   /// Fetch Reverb configuration from the server
   Future<ReverbConfig?> _fetchReverbConfig() async {
@@ -128,6 +146,8 @@ class ReverbWebSocketService {
           _isConnecting = false;
           _reconnectAttempts = 0;
           _reconnectTimer?.cancel();
+          _connectedAt = DateTime.now();
+          _lastDisconnectedAt = null;
           print('Reverb connected (socketId: $socketId), subscribing to channels');
           // Re-subscribe on every connect — covers both initial connection and
           // automatic reconnect after a server reboot.
@@ -143,6 +163,9 @@ class ReverbWebSocketService {
           _isConnecting = false;
           _cancelChannelSubscriptions();
           _gamesChannel = null;
+          _lastDisconnectedAt = DateTime.now();
+          _lastDisconnectReason = 'Server closed the connection';
+          _connectedAt = null;
           print('Reverb disconnected — scheduling reconnect');
           // Take ownership of the reconnect loop. The package only auto-
           // reconnects from onDone (clean close), not from onError (TCP drop /
@@ -156,6 +179,9 @@ class ReverbWebSocketService {
           _isConnecting = false;
           _cancelChannelSubscriptions();
           _gamesChannel = null;
+          _lastDisconnectedAt = DateTime.now();
+          _lastDisconnectReason = 'Connection error: $error';
+          _connectedAt = null;
           print('Reverb error — scheduling reconnect');
           _scheduleReconnect();
         },
@@ -167,6 +193,8 @@ class ReverbWebSocketService {
       print('Failed to initialize Reverb: $e');
       _isInitialized = false;
       _isConnecting = false;
+      _lastDisconnectedAt = DateTime.now();
+      _lastDisconnectReason = 'Failed to connect: $e';
       _scheduleReconnect();
     }
   }
@@ -430,6 +458,9 @@ class ReverbWebSocketService {
       ReverbClient.resetInstance();
       _isInitialized = false;
       _isConnecting = false;
+      _connectedAt = null;
+      _lastDisconnectedAt = DateTime.now();
+      _lastDisconnectReason = 'Manually disconnected';
     } catch (e) {
       print('Error disconnecting Reverb: $e');
     }

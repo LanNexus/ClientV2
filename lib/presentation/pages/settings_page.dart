@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -19,6 +20,8 @@ import '../../core/utils/app_notification_service.dart';
 import 'licenses_page.dart';
 import '../widgets/update_checker_widget.dart';
 import 'settings_audio_section.dart';
+import '../../data/repositories/game_repository_impl.dart';
+import '../../data/services/reverb_websocket_service.dart';
 
 enum SettingsSection { directories, general, appearance, audio, about, developer }
 
@@ -527,6 +530,12 @@ class _SettingsPageState extends State<SettingsPage> {
     final server = SelectedServer.server;
     final user = AuthService().currentUser;
 
+    final gameBloc = context.read<GameBloc>();
+    ReverbWebSocketService? reverbService;
+    if (gameBloc.repository is GameRepositoryImpl) {
+      reverbService = (gameBloc.repository as GameRepositoryImpl).apiDataSource?.webSocketService;
+    }
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(32),
       child: Column(
@@ -577,6 +586,10 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ],
           ),
+          const SizedBox(height: 16),
+
+          // ── Reverb WebSocket ─────────────────────────────────────────────
+          _ReverbStatusCard(reverbService: reverbService, colorScheme: colorScheme, textTheme: textTheme),
           const SizedBox(height: 16),
 
           // ── OS & Build ───────────────────────────────────────────────────
@@ -851,6 +864,159 @@ class _SettingsPageState extends State<SettingsPage> {
         // Update Checker Widget
         const UpdateCheckerWidget(cloudManifestUrl: 'https://deploy.lannexus.cloud/app-archive.json'),
       ],
+    );
+  }
+}
+
+class _ReverbStatusCard extends StatefulWidget {
+  final ReverbWebSocketService? reverbService;
+  final ColorScheme colorScheme;
+  final TextTheme textTheme;
+
+  const _ReverbStatusCard({required this.reverbService, required this.colorScheme, required this.textTheme});
+
+  @override
+  State<_ReverbStatusCard> createState() => _ReverbStatusCardState();
+}
+
+class _ReverbStatusCardState extends State<_ReverbStatusCard> {
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  String _formatDuration(Duration d) {
+    final h = d.inHours;
+    final m = d.inMinutes.remainder(60);
+    final s = d.inSeconds.remainder(60);
+    if (h > 0) return '${h}h ${m}m ${s}s';
+    if (m > 0) return '${m}m ${s}s';
+    return '${s}s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = widget.colorScheme;
+    final tt = widget.textTheme;
+    final svc = widget.reverbService;
+
+    final isConnected = svc?.isConnected ?? false;
+    final isConnecting = svc?.isConnecting ?? false;
+    final connectedAt = svc?.connectedAt;
+    final lastDisconnectedAt = svc?.lastDisconnectedAt;
+
+    final Color dotColor;
+    final String statusLabel;
+    if (isConnected) {
+      dotColor = Colors.green;
+      statusLabel = 'Connected';
+    } else if (isConnecting) {
+      dotColor = cs.primary;
+      statusLabel = 'Connecting…';
+    } else {
+      dotColor = cs.error;
+      statusLabel = 'Disconnected';
+    }
+
+    String? timingLine;
+    final lastDisconnectReason = svc?.lastDisconnectReason;
+
+    if (isConnected && connectedAt != null) {
+      timingLine = 'Connected for ${_formatDuration(DateTime.now().difference(connectedAt))}';
+    } else if (!isConnected && lastDisconnectedAt != null) {
+      timingLine = 'Last connected ${_formatDuration(DateTime.now().difference(lastDisconnectedAt))} ago';
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: cs.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.swap_horiz_rounded, size: 18, color: cs.primary),
+              const SizedBox(width: 8),
+              Text('Reverb WebSocket', style: tt.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  statusLabel,
+                  style: tt.bodySmall?.copyWith(color: dotColor, fontWeight: FontWeight.w600),
+                ),
+              ),
+              if (svc != null)
+                isConnected
+                    ? OutlinedButton.icon(
+                        onPressed: () async {
+                          await svc.disconnect();
+                          if (mounted) setState(() {});
+                        },
+                        icon: const Icon(Icons.link_off, size: 16),
+                        label: const Text('Disconnect'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: cs.error,
+                          side: BorderSide(color: cs.error),
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        ),
+                      )
+                    : FilledButton.tonalIcon(
+                        onPressed: isConnecting
+                            ? null
+                            : () async {
+                                await svc.connect();
+                                if (mounted) setState(() {});
+                              },
+                        icon: const Icon(Icons.link, size: 16),
+                        label: Text(isConnecting ? 'Connecting…' : 'Connect'),
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        ),
+                      ),
+            ],
+          ),
+          if (timingLine != null) ...[
+            const SizedBox(height: 4),
+            Text(timingLine, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+          ],
+          if (!isConnected && lastDisconnectReason != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              lastDisconnectReason,
+              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+            ),
+          ],
+          if (svc == null) ...[
+            const SizedBox(height: 4),
+            Text('No server selected', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+          ],
+        ],
+      ),
     );
   }
 }
