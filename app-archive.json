@@ -3,6 +3,28 @@
   "description": "Game launcher for LAN parties",
   "items": [
     {
+      "version": "2.0.8",
+      "shortVersion": 8,
+      "changes": [
+        {
+          "type": "enhancement",
+          "message": "Add Reverb WebSocket status panel to developer tools showing connection state and uptime"
+        },
+        {
+          "type": "enhancement",
+          "message": "Add connect/disconnect button to Reverb developer panel"
+        },
+        {
+          "type": "enhancement",
+          "message": "Show last disconnect reason in Reverb developer panel"
+        }
+      ],
+      "date": "2026-04-02",
+      "mandatory": false,
+      "url": "https://deploy.lannexus.cloud/updates/2.0.8+8-windows",
+      "platform": "windows"
+    },
+    {
       "version": "2.0.7",
       "shortVersion": 7,
       "changes": [
