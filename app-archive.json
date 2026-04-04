@@ -3,6 +3,27 @@
   "description": "Game launcher for LAN parties",
   "items": [
     {
+      "version": "2.0.9",
+      "shortVersion": 9,
+      "changes": [
+        { "type": "enhancement", "message": "Steam badge overlay on game cards and game detail page" },
+        { "type": "enhancement", "message": "Reverb WebSocket connection status tracking and settings card" }
+      ],
+      "date": "2026-04-04",
+      "mandatory": false,
+      "url": "https://deploy.lannexus.cloud/updates/2.0.9+9-windows",
+      "platform": "windows"
+    },
+    {
+      "version": "2.0.9",
+      "shortVersion": 9,
+      "changes": [],
+      "date": "2026-04-04",
+      "mandatory": false,
+      "url": "https://deploy.lannexus.cloud/updates/2.0.9+9-windows",
+      "platform": "windows"
+    },
+    {
       "version": "2.0.8",
       "shortVersion": 8,
       "changes": [
