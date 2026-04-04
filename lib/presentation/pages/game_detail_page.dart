@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_html/flutter_html.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import '../../domain/entities/game.dart';
@@ -833,6 +834,29 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                     ],
                                   ),
                                 ),
+                              ),
+                            ),
+                          // Steam badge — top-right corner of hero image
+                          if (game.type?.toLowerCase() == 'steam')
+                            Positioned(
+                              top: 16,
+                              right: 16,
+                              child: Container(
+                                width: 52,
+                                height: 52,
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.55),
+                                  borderRadius: BorderRadius.circular(12),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(alpha: 0.3),
+                                      blurRadius: 4,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                                alignment: Alignment.center,
+                                child: const FaIcon(FontAwesomeIcons.steam, color: Colors.white, size: 32),
                               ),
                             ),
                         ],

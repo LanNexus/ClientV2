@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../../domain/entities/game.dart';
 import 'cached_network_image.dart';
 
@@ -171,10 +172,33 @@ class _GameCardState extends State<GameCard> {
                           ),
                         ),
                       ),
+                      // Steam logo badge at top right
+                      if (widget.game.type?.toLowerCase() == 'steam')
+                        Positioned(
+                          top: 8,
+                          right: 8,
+                          child: Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.55),
+                              borderRadius: BorderRadius.circular(8),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.3),
+                                  blurRadius: 4,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            alignment: Alignment.center,
+                            child: const FaIcon(FontAwesomeIcons.steam, color: Colors.white, size: 22),
+                          ),
+                        ),
                       // Players online indicator badge at top right
                       if (widget.game.playersOnline.isNotEmpty)
                         Positioned(
-                          top: 8,
+                          top: widget.game.type?.toLowerCase() == 'steam' ? 52 : 8,
                           right: 8,
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),

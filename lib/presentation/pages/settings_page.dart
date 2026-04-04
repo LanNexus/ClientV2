@@ -998,6 +998,15 @@ class _ReverbStatusCardState extends State<_ReverbStatusCard> {
                       ),
             ],
           ),
+          if (svc != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              svc.baseUrl,
+              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+              overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+            ),
+          ],
           if (timingLine != null) ...[
             const SizedBox(height: 4),
             Text(timingLine, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
