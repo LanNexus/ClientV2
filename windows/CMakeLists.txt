@@ -53,6 +53,22 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 add_subdirectory("runner")
 
 
+# Override sentry-native FetchContent declaration before plugins load it.
+# This prevents recursive submodule cloning of crashpad (which pulls from
+# chromium.googlesource.com and is rate-limited). CMake silently ignores
+# subsequent FetchContent_Declare calls for the same name, so this wins.
+# SENTRY_NATIVE_BACKEND env var is checked last in sentry-native.cmake with
+# highest precedence, overriding the plugin's FORCE set of SENTRY_BACKEND.
+include(FetchContent)
+set(ENV{SENTRY_NATIVE_BACKEND} "none")
+FetchContent_Declare(
+    sentry-native
+    GIT_REPOSITORY https://github.com/getsentry/sentry-native
+    GIT_TAG 0.12.3
+    GIT_SUBMODULES ""
+    EXCLUDE_FROM_ALL
+)
+
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)

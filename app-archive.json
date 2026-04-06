@@ -3,6 +3,38 @@
   "description": "Game launcher for LAN parties",
   "items": [
     {
+      "version": "2.0.11",
+      "shortVersion": 11,
+      "changes": [
+        {
+          "type": "fix",
+          "message": "Fix Windows build failure caused by sentry-native crashpad submodule rate-limiting"
+        }
+      ],
+      "date": "2026-04-06",
+      "mandatory": false,
+      "url": "https://deploy.lannexus.cloud/updates/2.0.11+11-windows",
+      "platform": "windows"
+    },
+    {
+      "version": "2.0.10",
+      "shortVersion": 10,
+      "changes": [
+        {
+          "type": "enhancement",
+          "message": "Background extraction for zip files in package handlers"
+        },
+        {
+          "type": "enhancement",
+          "message": "Simplified dashboard widget structure"
+        }
+      ],
+      "date": "2026-04-06",
+      "mandatory": false,
+      "url": "https://deploy.lannexus.cloud/updates/2.0.10+10-windows",
+      "platform": "windows"
+    },
+    {
       "version": "2.0.9",
       "shortVersion": 9,
       "changes": [

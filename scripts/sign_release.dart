@@ -32,7 +32,7 @@ void main(List<String> args) async {
   }
 
   final seedBytes = _loadPrivateKey();
-  final (hashesFile, version, buildNumber) = _findHashesFile(platform);
+  final (hashesFile, version, buildNumber) = await _findHashesFile(platform);
   final hashesBytes = await hashesFile.readAsBytes();
 
   // Sign hashes.json
@@ -103,7 +103,33 @@ List<int> _loadPrivateKey() {
   return keyFile.readAsBytesSync();
 }
 
-(File, String, String) _findHashesFile(String platform) {
+/// Compute Blake2b hash of [fileBytes] and return as base64, matching
+/// the algorithm used by desktop_updater:archive.
+Future<String> _fileHash(List<int> fileBytes) async {
+  final hash = await Blake2b().hash(fileBytes);
+  return base64.encode(hash.bytes);
+}
+
+/// Generate hashes.json inside [archiveDir] by hashing every file within it.
+/// The JSON structure matches the FileHashModel used by desktop_updater.
+Future<void> _generateHashes(Directory archiveDir) async {
+  final hashList = <Map<String, dynamic>>[];
+  await for (final entity in archiveDir.list(recursive: true, followLinks: false)) {
+    if (entity is File &&
+        !entity.path.endsWith('hashes.json') &&
+        !entity.path.endsWith('.DS_Store')) {
+      final bytes = await entity.readAsBytes();
+      final hash = await _fileHash(bytes);
+      final rel = entity.path.substring(archiveDir.path.length + 1);
+      hashList.add({'filePath': rel, 'calculatedHash': hash, 'length': entity.lengthSync()});
+    }
+  }
+  final out = File(p.join(archiveDir.path, 'hashes.json'));
+  await out.writeAsString(jsonEncode(hashList));
+  print('Generated: ${out.path}');
+}
+
+Future<(File, String, String)> _findHashesFile(String platform) async {
   final pubspec = File('pubspec.yaml').readAsStringSync();
   final versionMatch = RegExp(r'^version:\s*(.+)$', multiLine: true).firstMatch(pubspec);
   if (versionMatch == null) {
@@ -114,13 +140,32 @@ List<int> _loadPrivateKey() {
   final version = versionMatch.group(1)!.trim();
   final buildNumber = version.contains('+') ? version.split('+').last : '1';
 
-  final hashesPath = p.join('dist', buildNumber, '$version-$platform', 'hashes.json');
-  final hashesFile = File(hashesPath);
-
-  if (!hashesFile.existsSync()) {
-    print('ERROR: hashes.json not found at $hashesPath');
-    print('Run first:  dart run desktop_updater:archive $platform');
+  // Scan dist/<buildNumber>/ for a directory ending in -<platform>.
+  // desktop_updater:release names it like "lannexus-2.0.11+11-windows".
+  final buildDir = Directory(p.join('dist', buildNumber));
+  if (!buildDir.existsSync()) {
+    print('ERROR: dist/$buildNumber/ not found. Run: dart run desktop_updater:release $platform');
     exit(1);
+  }
+
+  Directory? archiveDir;
+  for (final entity in buildDir.listSync().whereType<Directory>()) {
+    if (p.basename(entity.path).endsWith('-$platform')) {
+      archiveDir = entity;
+      break;
+    }
+  }
+
+  if (archiveDir == null) {
+    print('ERROR: No release archive found in dist/$buildNumber/ for platform $platform.');
+    print('Run first:  dart run desktop_updater:release $platform');
+    exit(1);
+  }
+
+  final hashesFile = File(p.join(archiveDir.path, 'hashes.json'));
+  if (!hashesFile.existsSync()) {
+    print('hashes.json not found — generating...');
+    await _generateHashes(archiveDir);
   }
 
   return (hashesFile, version, buildNumber);
