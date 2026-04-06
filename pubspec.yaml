@@ -120,6 +120,7 @@ dependencies:
   yaru: ^9.0.1
   font_awesome_flutter: ^10.8.0
   libadwaita: ^2.0.2
+  leak_tracker: 11.0.2
 
 dev_dependencies:
   sentry_dart_plugin: ^3.2.1

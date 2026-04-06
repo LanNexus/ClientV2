@@ -148,10 +148,12 @@ class SipBridgesWebSocketService extends ChangeNotifier {
   final Set<String> _activeChatSubscriptions = <String>{};
 
   WebSocket? _socket;
+  StreamSubscription<dynamic>? _socketSub;
   Timer? _reconnectTimer;
   bool _isConnecting = false;
   bool _isConnected = false;
   bool _manualDisconnect = false;
+  bool _isDisposed = false;
   String? _error;
   String? _activeChatRoomId;
 
@@ -199,7 +201,7 @@ class SipBridgesWebSocketService extends ChangeNotifier {
       notifyListeners();
       debugPrint('SIP bridges websocket connected');
 
-      _socket!.listen(
+      _socketSub = _socket!.listen(
         _handleMessage,
         onError: (Object error, StackTrace stackTrace) {
           _handleDisconnect('Bridge websocket error: $error');
@@ -589,9 +591,11 @@ class SipBridgesWebSocketService extends ChangeNotifier {
 
   void _handleDisconnect(String reason) {
     _socket = null;
+    _socketSub = null;
     _isConnected = false;
     _isConnecting = false;
     _error = reason;
+    if (_isDisposed) return;
     notifyListeners();
 
     if (_manualDisconnect) {
@@ -609,18 +613,22 @@ class SipBridgesWebSocketService extends ChangeNotifier {
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
 
+    await _socketSub?.cancel();
+    _socketSub = null;
     await _socket?.close();
     _socket = null;
     _isConnected = false;
     _isConnecting = false;
     _activeChatSubscriptions.clear();
-    notifyListeners();
+    if (!_isDisposed) notifyListeners();
   }
 
   @override
   void dispose() {
+    _isDisposed = true;
     _manualDisconnect = true;
     _reconnectTimer?.cancel();
+    _socketSub?.cancel();
     _socket?.close();
     super.dispose();
   }

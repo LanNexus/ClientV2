@@ -40,6 +40,7 @@ import 'presentation/pages/sip_test_page.dart';
 import 'presentation/pages/debug_ui_kit_page.dart';
 import 'presentation/pages/debug_shared_prefs_page.dart';
 import 'presentation/pages/debug_avatar_config_page.dart';
+import 'presentation/pages/debug_leak_tracker_page.dart';
 import 'presentation/pages/licenses_page.dart';
 import 'presentation/pages/downloads_page.dart';
 import 'data/datasources/game_schedule_datasource.dart';
@@ -683,6 +684,14 @@ final GoRouter router = GoRouter(
                 return '/settings/developer';
               },
               builder: (context, state) => const DebugAvatarConfigPage(),
+            ),
+            GoRoute(
+              path: '/debug-leak-tracker',
+              redirect: (context, state) {
+                if (kDebugMode || DeveloperToolsState().isUnlocked) return null;
+                return '/settings/developer';
+              },
+              builder: (context, state) => const DebugLeakTrackerPage(),
             ),
             GoRoute(
               path: '/game/:id',

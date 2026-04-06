@@ -45,7 +45,7 @@ Future<void> _extractZipIsolateEntry(List<dynamic> args) async {
       return;
     }
 
-    final totalBytes = archive.where((e) => e.isFile).fold<int>(0, (sum, e) => sum + e.size);
+    final totalBytes = archive.where((e) => e.isFile).fold<int>(0, (sum, e) => sum + e.size.toInt());
 
     int processedBytes = 0;
 
@@ -55,7 +55,7 @@ Future<void> _extractZipIsolateEntry(List<dynamic> args) async {
         final outFile = File(entryPath);
         await outFile.parent.create(recursive: true);
         await outFile.writeAsBytes(entry.content as List<int>);
-        processedBytes += entry.size;
+        processedBytes += entry.size.toInt();
         sendPort.send({'type': 'progress', 'processed': processedBytes, 'total': totalBytes});
       } else {
         await Directory(entryPath).create(recursive: true);
@@ -68,56 +68,337 @@ Future<void> _extractZipIsolateEntry(List<dynamic> args) async {
   }
 }
 
-/// Runs inside a spawned isolate: extracts a zip supplied as in-memory bytes
-/// (transferred zero-copy via [TransferableTypedData]).
-/// [args] is [TransferableTypedData, destinationPath, sendPort].
-Future<void> _extractZipBytesIsolateEntry(List<dynamic> args) async {
-  final transferable = args[0] as TransferableTypedData;
-  final destinationPath = args[1] as String;
-  final sendPort = args[2] as SendPort;
+/// Background-isolate entry for the complete download + extraction pipeline.
+/// Runs entirely off the main isolate so UI rendering is never stalled.
+///
+/// [args]: [url, installDirectory, gameName, authToken?, mainSendPort]
+///
+/// Messages sent to main:
+///   {'type': 'ready',            'cancelPort': SendPort}
+///   {'type': 'download_progress','received': int, 'total': int}
+///   {'type': 'extract_progress', 'processed': int, 'total': int}
+///   {'type': 'status',           'message': String}
+///   {'type': 'done',             'extractPath': String}
+///   {'type': 'cancelled'}
+///   {'type': 'error',            'message': String}
+///
+/// Send 'cancel' to the [cancelPort] to abort at the next safe point.
+Future<void> _downloadExtractWorkerEntry(List<dynamic> args) async {
+  final url = args[0] as String;
+  final installDirectory = args[1] as String;
+  final gameName = args[2] as String;
+  final authToken = args[3] as String?;
+  final mainPort = args[4] as SendPort;
+
+  final workerPort = ReceivePort();
+  var shouldCancel = false;
+  workerPort.listen((msg) {
+    if (msg == 'cancel') shouldCancel = true;
+  });
+  mainPort.send({'type': 'ready', 'cancelPort': workerPort.sendPort});
+
+  final safeGameName = gameName.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+  final extractPath = path.join(installDirectory, safeGameName);
+
+  // Determine format from URL before connecting so we can choose the right path.
+  final urlFormat = _detectFormatFromUrl(url);
+  File? tempFile;
 
   try {
-    final bytes = transferable.materialize().asUint8List();
+    mainPort.send({'type': 'status', 'message': 'Connecting to server...'});
+    final request = http.Request('GET', Uri.parse(url));
+    if (authToken != null) request.headers['Authorization'] = 'Bearer $authToken';
+    final response = await request.send();
 
-    // Validate ZIP signature (PK\x03\x04)
-    if (bytes.length < 4 || !(bytes[0] == 0x50 && bytes[1] == 0x4B && bytes[2] == 0x03 && bytes[3] == 0x04)) {
-      sendPort.send({'type': 'error', 'message': 'Buffer does not have a valid ZIP signature'});
-      return;
+    if (response.statusCode != 200) {
+      throw Exception('Failed to download: HTTP ${response.statusCode} ${response.reasonPhrase}');
     }
 
-    Archive archive;
-    try {
-      archive = ZipDecoder().decodeBytes(bytes);
-    } catch (e) {
-      sendPort.send({'type': 'error', 'message': 'Failed to decode archive: $e'});
-      return;
-    }
+    final totalBytes = response.contentLength ?? 0;
 
-    if (archive.isEmpty) {
-      sendPort.send({'type': 'error', 'message': 'Archive is empty or corrupted'});
-      return;
-    }
+    if (urlFormat == _ArchiveFormat.tar) {
+      // ── TAR: concurrent download + extraction ─────────────────────────
+      // Pipe HTTP chunks directly into the streaming tar extractor so both
+      // download and extraction progress are reported simultaneously and no
+      // large temp file is needed on disk.
+      mainPort.send({'type': 'status', 'message': 'Downloading & extracting...'});
+      final pipe = StreamController<List<int>>();
+      final extractDone = _streamExtractTar(pipe.stream, extractPath, totalBytes, mainPort);
+      try {
+        int received = 0;
+        await for (final chunk in response.stream) {
+          if (shouldCancel) throw const DownloadCancelledException();
+          received += chunk.length;
+          mainPort.send({
+            'type': 'download_progress',
+            'received': received,
+            'total': totalBytes > 0 ? totalBytes : received,
+          });
+          pipe.add(chunk);
+        }
+      } finally {
+        await pipe.close();
+      }
+      await extractDone;
+    } else {
+      // ── ZIP / unknown: download to temp file, then extract ────────────
+      final tempPath = '$extractPath.tmp';
+      tempFile = File(tempPath);
+      await tempFile!.parent.create(recursive: true);
 
-    final totalBytes = archive.where((e) => e.isFile).fold<int>(0, (sum, e) => sum + e.size);
-    int processedBytes = 0;
+      mainPort.send({'type': 'status', 'message': 'Downloading...'});
+      final sink = tempFile!.openWrite();
+      int received = 0;
+      try {
+        await for (final chunk in response.stream) {
+          if (shouldCancel) throw const DownloadCancelledException();
+          received += chunk.length;
+          mainPort.send({
+            'type': 'download_progress',
+            'received': received,
+            'total': totalBytes > 0 ? totalBytes : received,
+          });
+          sink.add(chunk);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+      if (shouldCancel) throw const DownloadCancelledException();
+      mainPort.send({'type': 'download_progress', 'received': received, 'total': received});
 
-    for (final entry in archive) {
-      final entryPath = path.join(destinationPath, entry.name);
-      if (entry.isFile) {
-        final outFile = File(entryPath);
-        await outFile.parent.create(recursive: true);
-        await outFile.writeAsBytes(entry.content as List<int>);
-        processedBytes += entry.size;
-        sendPort.send({'type': 'progress', 'processed': processedBytes, 'total': totalBytes});
+      final format = urlFormat != _ArchiveFormat.unknown ? urlFormat : _detectFormatFromFile(tempPath);
+      if (format == _ArchiveFormat.zip) {
+        mainPort.send({'type': 'status', 'message': 'Extracting (ZIP)...'});
+        _extractZipFileSync(tempPath, extractPath, mainPort);
+      } else if (format == _ArchiveFormat.tar) {
+        // Tar detected from magic bytes (no extension in URL) — stream from temp file
+        mainPort.send({'type': 'status', 'message': 'Extracting (tar)...'});
+        await _streamExtractTar(File(tempPath).openRead(), extractPath, 0, mainPort);
       } else {
-        await Directory(entryPath).create(recursive: true);
+        throw Exception('Unrecognised archive format. Supported: .zip, .tar');
       }
     }
 
-    sendPort.send({'type': 'done'});
+    mainPort.send({'type': 'status', 'message': 'Installation complete!'});
+    mainPort.send({'type': 'done', 'extractPath': extractPath});
+  } on DownloadCancelledException {
+    mainPort.send({'type': 'cancelled'});
   } catch (e) {
-    sendPort.send({'type': 'error', 'message': e.toString()});
+    mainPort.send({'type': 'error', 'message': e.toString()});
+  } finally {
+    try {
+      tempFile?.deleteSync();
+    } catch (_) {}
+    workerPort.close();
   }
+}
+
+/// Extracts a tar archive from an async byte stream.
+/// Used inside the worker isolate — for URL-identified tar files the HTTP
+/// response stream is piped directly in, so download and extraction overlap.
+/// For magic-byte-detected tar files the temp file is opened as a stream.
+Future<void> _streamExtractTar(
+  Stream<List<int>> source,
+  String extractPath,
+  int totalBytes, // content-length in bytes, or 0 if unknown
+  SendPort mainPort,
+) async {
+  Directory(extractPath).createSync(recursive: true);
+
+  // Efficient chunk buffer ─────────────────────────────────────────────────
+  // bufs: pending Uint8List chunks; off: read offset within bufs[0]; len: total available bytes.
+  final bufs = <Uint8List>[];
+  int off = 0, len = 0;
+
+  void push(List<int> d) {
+    final u = d is Uint8List ? d : Uint8List.fromList(d);
+    bufs.add(u);
+    len += u.length;
+  }
+
+  // Peek at the first [n] bytes without advancing the read position.
+  Uint8List peek(int n) {
+    final out = Uint8List(n);
+    int p = 0, bi = 0, bo = off;
+    while (p < n) {
+      final c = bufs[bi];
+      final a = c.length - bo, t = n - p < a ? n - p : a;
+      out.setRange(p, p + t, c, bo);
+      p += t;
+      bo += t;
+      if (bo == c.length) {
+        bi++;
+        bo = 0;
+      }
+    }
+    return out;
+  }
+
+  // Discard [n] bytes from the front.
+  void discard(int n) {
+    int rem = n;
+    while (rem > 0) {
+      final c = bufs.first, a = c.length - off;
+      if (a <= rem) {
+        rem -= a;
+        len -= a;
+        bufs.removeAt(0);
+        off = 0;
+      } else {
+        off += rem;
+        len -= rem;
+        rem = 0;
+      }
+    }
+  }
+
+  // Read (and consume) [n] bytes.
+  Uint8List readN(int n) {
+    final out = peek(n);
+    discard(n);
+    return out;
+  }
+
+  // Write [n] bytes from the buffer front to [sink] without extra allocation.
+  void drainToSink(IOSink sink, int n) {
+    int rem = n;
+    while (rem > 0) {
+      final c = bufs.first, a = c.length - off, t = rem < a ? rem : a;
+      sink.add(off == 0 && t == c.length ? c : Uint8List.sublistView(c, off, off + t));
+      rem -= t;
+      len -= t;
+      off += t;
+      if (off == c.length) {
+        bufs.removeAt(0);
+        off = 0;
+      }
+    }
+  }
+
+  // Tar parser state ───────────────────────────────────────────────────────
+  bool inFile = false;
+  int fileRem = 0, padRem = 0;
+  IOSink? fileSink;
+  String? longName;
+  int extracted = 0;
+
+  Future<void> process() async {
+    while (true) {
+      // ── write buffered data for the current file entry ─────────────────
+      if (inFile) {
+        final w = len < fileRem ? len : fileRem;
+        if (w > 0) {
+          drainToSink(fileSink!, w);
+          fileRem -= w;
+          extracted += w;
+          mainPort.send({
+            'type': 'extract_progress',
+            'processed': extracted,
+            'total': totalBytes > 0 ? totalBytes : extracted,
+          });
+        }
+        if (fileRem > 0) return; // need more data
+        await fileSink!.flush();
+        await fileSink!.close();
+        fileSink = null;
+        inFile = false;
+        // fall through to drain alignment padding
+      }
+
+      // ── skip 512-byte alignment padding after previous entry ───────────
+      if (padRem > 0) {
+        final s = len < padRem ? len : padRem;
+        if (s == 0) return;
+        discard(s);
+        padRem -= s;
+        if (padRem > 0) return;
+      }
+
+      // ── read next 512-byte header block ────────────────────────────────
+      if (len < 512) return;
+
+      final hdr = peek(512);
+      if (_isTarEndBlock(hdr)) {
+        discard(512);
+        return;
+      }
+
+      final tf = hdr[156];
+      final sz = _parseTarOctal(hdr, 124, 12);
+      final padded = ((sz + 511) ~/ 512) * 512;
+
+      // GNU long-name: wait until the name data is also buffered so we never
+      // consume the header without being able to read the name that follows it.
+      if (tf == 0x4C && len < 512 + sz) return;
+      discard(512); // consume the header
+
+      final name = longName ?? _parseTarName(hdr);
+      longName = null;
+
+      if (tf == 0x4C) {
+        final nameBytes = readN(sz);
+        longName = String.fromCharCodes(nameBytes).replaceAll('\x00', '');
+        padRem = padded - sz;
+        continue;
+      }
+
+      if (tf == 0 || tf == 0x30) {
+        if (name.isNotEmpty && sz > 0) {
+          final f = File(path.join(extractPath, name));
+          f.parent.createSync(recursive: true);
+          fileSink = f.openWrite();
+          fileRem = sz;
+          padRem = padded - sz;
+          inFile = true;
+          continue; // write buffered data immediately
+        }
+        padRem = padded;
+      } else if (tf == 0x35) {
+        if (name.isNotEmpty) Directory(path.join(extractPath, name)).createSync(recursive: true);
+      } else {
+        padRem = padded; // skip unknown entry data
+      }
+    }
+  }
+
+  await for (final chunk in source) {
+    push(chunk);
+    await process();
+  }
+  await process(); // flush any bytes remaining after stream ends
+
+  if (fileSink != null) {
+    await fileSink!.flush();
+    await fileSink!.close();
+  }
+  mainPort.send({'type': 'extract_progress', 'processed': extracted, 'total': extracted});
+}
+
+/// Synchronously extracts a zip file from disk.
+/// Called inside the download worker isolate — sync I/O is fine off the main thread.
+/// Uses [InputFileStream] so the zip is read lazily from disk rather than loaded
+/// entirely into RAM — avoids the N-byte spike that readAsBytesSync() would cause.
+void _extractZipFileSync(String zipPath, String extractPath, SendPort progress) {
+  final inputStream = InputFileStream(zipPath);
+  final archive = ZipDecoder().decodeStream(inputStream);
+  final totalBytes = archive.where((e) => e.isFile).fold<int>(0, (sum, e) => sum + e.size.toInt());
+  int extractedBytes = 0;
+
+  for (final entry in archive) {
+    final entryPath = path.join(extractPath, entry.name);
+    if (entry.isFile) {
+      final outFile = File(entryPath);
+      outFile.parent.createSync(recursive: true);
+      outFile.writeAsBytesSync(entry.content as List<int>);
+      extractedBytes += entry.size.toInt();
+      progress.send({'type': 'extract_progress', 'processed': extractedBytes, 'total': totalBytes});
+    } else {
+      Directory(entryPath).createSync(recursive: true);
+    }
+  }
+  progress.send({'type': 'extract_progress', 'processed': extractedBytes, 'total': extractedBytes});
+  inputStream.closeSync();
 }
 
 /// Download progress callback (bytesReceived, totalBytes)
@@ -185,100 +466,16 @@ int _parseTarOctal(Uint8List hdr, int offset, int length) {
   return raw.isNotEmpty ? int.tryParse(raw, radix: 8) ?? 0 : 0;
 }
 
-// ─── Streaming tar worker isolate ───────────────────────────────────────────
-
-/// Runs in a background isolate: receives raw HTTP chunks via its ReceivePort,
-/// parses tar entries incrementally, and writes files to disk using synchronous
-/// I/O (fine for a worker isolate — keeps the main thread free).
-///
-/// Protocol:
-///   main → worker: [TransferableTypedData] chunks, then `null` (EOF)
-///   worker → main: [SendPort] (handshake), then per-chunk:
-///                   'ack' (backpressure signal)
-///                   {'type':'progress','extracted':int}
-///                   and finally:
-///                   {'type':'done','extracted':int}     |
-///                   {'type':'error','message':String}
-Future<void> _tarStreamWorkerEntry(List<dynamic> args) async {
-  final extractPath = args[0] as String;
-  final mainSendPort = args[1] as SendPort;
-
-  final workerReceivePort = ReceivePort();
-  mainSendPort.send(workerReceivePort.sendPort);
-
+/// Reads the first few bytes of a file on disk to detect its archive format.
+_ArchiveFormat _detectFormatFromFile(String filePath) {
   try {
-    Directory(extractPath).createSync(recursive: true);
-
-    final pending = BytesBuilder(copy: false);
-    int bytesExtracted = 0;
-    String? pendingLongName;
-
-    await for (final message in workerReceivePort) {
-      if (message == null) break; // EOF
-
-      final chunk = (message as TransferableTypedData).materialize().asUint8List();
-      pending.add(chunk);
-
-      var data = pending.takeBytes();
-      int offset = 0;
-
-      while (offset + 512 <= data.length) {
-        final hdr = Uint8List.sublistView(data, offset, offset + 512);
-        if (_isTarEndBlock(hdr)) {
-          offset += 512;
-          continue;
-        }
-
-        final size = _parseTarOctal(hdr, 124, 12);
-        final paddedDataSize = ((size + 511) ~/ 512) * 512;
-        if (offset + 512 + paddedDataSize > data.length) break;
-
-        final typeFlag = hdr[156];
-
-        String name;
-        if (pendingLongName != null) {
-          name = pendingLongName!;
-          pendingLongName = null;
-        } else {
-          name = _parseTarName(hdr);
-        }
-
-        if (typeFlag == 0x4C /* GNU LongLink 'L' */ ) {
-          pendingLongName = String.fromCharCodes(data, offset + 512, offset + 512 + size).replaceAll('\x00', '');
-        } else if (typeFlag == 0 || typeFlag == 0x30 /* regular file */ ) {
-          if (name.isNotEmpty) {
-            final filePath = path.join(extractPath, name);
-            final file = File(filePath);
-            file.parent.createSync(recursive: true);
-            file.writeAsBytesSync(Uint8List.sublistView(data, offset + 512, offset + 512 + size));
-            bytesExtracted += size;
-          }
-        } else if (typeFlag == 0x35 /* directory '5' */ ) {
-          if (name.isNotEmpty) {
-            Directory(path.join(extractPath, name)).createSync(recursive: true);
-          }
-        }
-
-        offset += 512 + paddedDataSize;
-      }
-
-      // Keep unconsumed tail bytes for the next chunk.
-      if (offset > 0 && offset < data.length) {
-        pending.add(data.sublist(offset));
-      } else if (offset == 0) {
-        pending.add(data);
-      }
-
-      // Report extraction progress back to the main isolate.
-      mainSendPort.send({'type': 'progress', 'extracted': bytesExtracted});
-    }
-
-    mainSendPort.send({'type': 'done', 'extracted': bytesExtracted});
-  } catch (e) {
-    mainSendPort.send({'type': 'error', 'message': e.toString()});
+    final raf = File(filePath).openSync();
+    final bytes = raf.readSync(263);
+    raf.closeSync();
+    return _detectFormatFromBytes(bytes);
+  } catch (_) {
+    return _ArchiveFormat.unknown;
   }
-
-  workerReceivePort.close();
 }
 
 /// Service for downloading and extracting game archives
@@ -412,17 +609,14 @@ class ArchiveDownloadService {
     return completer.future;
   }
 
-  /// Downloads an archive and extracts it.
+  /// Downloads a game archive and extracts it entirely on a background isolate.
   ///
-  /// **Tar** (`.tar`): Extracted on the fly during download. Each tar entry is
-  /// written to disk the moment its bytes have fully arrived, so download and
-  /// extraction are overlapped — no buffering of the full archive.
+  /// The HTTP download, format detection, and extraction all run on a dedicated
+  /// worker isolate. The main isolate only receives lightweight progress messages
+  /// via [SendPort], keeping Flutter's UI pipeline completely unblocked.
   ///
-  /// **ZIP** (`.zip`): Buffered in RAM then extracted in a background isolate
-  /// (ZIP requires a central directory at the end of the file).
-  ///
-  /// [isCancelled] is polled each chunk; throws [DownloadCancelledException].
-  /// Returns the extraction path.
+  /// [isCancelled] is polled at 200 ms intervals and forwarded to the worker;
+  /// throws [DownloadCancelledException] on cancel. Returns the extraction path.
   Future<String> downloadAndExtract(
     String url,
     String installDirectory,
@@ -432,290 +626,51 @@ class ArchiveDownloadService {
     StatusUpdateCallback? onStatusUpdate,
     bool Function()? isCancelled,
   }) async {
-    final safeGameName = gameName.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-    final extractPath = path.join(installDirectory, safeGameName);
+    // Auth token must be resolved on the main isolate — platform channels
+    // (SharedPreferences) are not available inside background isolates.
+    final token = await _authService.getToken();
+    final mainPort = ReceivePort();
+    final completer = Completer<String>();
+    SendPort? cancelPort;
+    Timer? cancelPoller;
 
-    // Pre-detect format from URL so we can choose the right code path before
-    // the first byte arrives. If the URL doesn't reveal the format we fall
-    // through to the buffered path which inspects magic bytes.
-    final urlFormat = _detectFormatFromUrl(url);
-
-    try {
-      print('[INSTALL] ════════════════════════════════════════');
-      print('[INSTALL] Starting installation for: $gameName');
-      print('[INSTALL] URL: $url');
-      print('[INSTALL] Install directory: $installDirectory');
-      print('[INSTALL] Detected format (URL): ${urlFormat.name}');
-      print('[INSTALL] ════════════════════════════════════════');
-
-      onStatusUpdate?.call('Connecting to server...');
-
-      final token = await _authService.getToken();
-      final request = http.Request('GET', Uri.parse(url));
-      if (token != null) {
-        request.headers['Authorization'] = 'Bearer $token';
-      }
-
-      final response = await request.send();
-      if (response.statusCode != 200) {
-        throw Exception('Failed to download: ${response.statusCode} ${response.reasonPhrase}');
-      }
-
-      final totalBytes = response.contentLength ?? 0;
-      print('[DOWNLOAD] Content-Length: ${totalBytes > 0 ? "$totalBytes bytes" : "unknown"}');
-
-      // ── Tar: stream & extract on the fly ───────────────────────────────
-      if (urlFormat == _ArchiveFormat.tar) {
-        return await _downloadAndExtractTarStreaming(
-          response,
-          extractPath,
-          totalBytes,
-          onDownloadProgress: onDownloadProgress,
-          onExtractProgress: onExtractProgress,
-          onStatusUpdate: onStatusUpdate,
-          isCancelled: isCancelled,
-        );
-      }
-
-      // ── ZIP (or unknown – inspect bytes): buffer then isolate ──────────
-      onStatusUpdate?.call('Downloading...');
-
-      final builder = BytesBuilder(copy: false);
-      int bytesReceived = 0;
-
-      await for (final chunk in response.stream) {
-        if (isCancelled?.call() == true) throw const DownloadCancelledException();
-        builder.add(chunk);
-        bytesReceived += chunk.length;
-        onDownloadProgress?.call(bytesReceived, totalBytes > 0 ? totalBytes : bytesReceived);
-      }
-
-      onDownloadProgress?.call(bytesReceived, bytesReceived);
-      print('[DOWNLOAD] ✓ Buffered $bytesReceived bytes in memory');
-
-      final rawBytes = builder.takeBytes();
-
-      // If URL didn't tell us, check magic bytes now.
-      final format = urlFormat != _ArchiveFormat.unknown ? urlFormat : _detectFormatFromBytes(rawBytes);
-
-      // Tar detected from bytes (URL had no extension): use streaming-style
-      // extraction on the already-in-memory bytes.
-      if (format == _ArchiveFormat.tar) {
-        onStatusUpdate?.call('Extracting (tar)...');
-        await _extractTarFromBytes(rawBytes, extractPath, onExtractProgress, onStatusUpdate);
-        onStatusUpdate?.call('Installation complete!');
-        return extractPath;
-      }
-
-      if (format != _ArchiveFormat.zip) {
-        throw Exception('Unrecognised archive format for "$url". Supported formats: .zip, .tar');
-      }
-
-      print('[INSTALL] Detected format: ZIP');
-      onStatusUpdate?.call('Extracting (ZIP)...');
-
-      final transferable = TransferableTypedData.fromList([rawBytes]);
-      final receivePort = ReceivePort();
-      final completer = Completer<void>();
-
-      await Isolate.spawn(_extractZipBytesIsolateEntry, [transferable, extractPath, receivePort.sendPort]);
-
-      receivePort.listen((message) {
-        if (message is! Map) return;
-        final type = message['type'] as String?;
-
-        if (type == 'progress') {
-          final processed = message['processed'] as int;
-          final total = message['total'] as int;
-          onExtractProgress?.call(processed, total);
-          if (total > 0) {
-            final pMb = processed / (1024 * 1024);
-            final tMb = total / (1024 * 1024);
-            onStatusUpdate?.call('Extracting files... (${pMb.toStringAsFixed(1)} MB / ${tMb.toStringAsFixed(1)} MB)');
+    mainPort.listen((message) {
+      if (message is! Map) return;
+      switch (message['type'] as String?) {
+        case 'ready':
+          cancelPort = message['cancelPort'] as SendPort;
+          if (isCancelled != null) {
+            cancelPoller = Timer.periodic(const Duration(milliseconds: 200), (_) {
+              if (isCancelled()) {
+                cancelPort?.send('cancel');
+                cancelPoller?.cancel();
+              }
+            });
           }
-        } else if (type == 'done') {
-          print('[EXTRACT] ✓ Extraction complete');
-          receivePort.close();
-          if (!completer.isCompleted) completer.complete();
-        } else if (type == 'error') {
-          final msg = message['message'] as String? ?? 'Unknown extraction error';
-          print('[EXTRACT] ❌ $msg');
-          receivePort.close();
-          if (!completer.isCompleted) completer.completeError(Exception(msg));
-        }
-      });
-
-      await completer.future;
-
-      onStatusUpdate?.call('Installation complete!');
-      return extractPath;
-    } on DownloadCancelledException {
-      rethrow;
-    } catch (e) {
-      onStatusUpdate?.call('Error: $e');
-      rethrow;
-    }
-  }
-
-  // ── Streaming tar: download + extract simultaneously (isolate) ────────────
-
-  /// Downloads a .tar archive while a background isolate extracts entries on
-  /// the fly.  The main isolate only reads HTTP chunks and forwards them
-  /// (via zero-copy [TransferableTypedData]) to the worker, keeping the UI
-  /// thread free from disk I/O.
-  Future<String> _downloadAndExtractTarStreaming(
-    http.StreamedResponse response,
-    String extractPath,
-    int totalBytes, {
-    ProgressCallback? onDownloadProgress,
-    ExtractProgressCallback? onExtractProgress,
-    StatusUpdateCallback? onStatusUpdate,
-    bool Function()? isCancelled,
-  }) async {
-    print('[INSTALL] Mode: streaming tar (download + isolate extraction)');
-    onStatusUpdate?.call('Downloading & extracting (tar)...');
-
-    // ── Spin up the tar-extraction worker isolate ────────────────────────
-    final mainReceivePort = ReceivePort();
-    final portCompleter = Completer<SendPort>();
-    final doneCompleter = Completer<int>();
-    Isolate? workerIsolate;
-    int lastExtracted = 0;
-
-    mainReceivePort.listen((message) {
-      if (message is SendPort) {
-        portCompleter.complete(message);
-      } else if (message is Map) {
-        final type = message['type'];
-        if (type == 'progress') {
-          lastExtracted = message['extracted'] as int;
-          // Forward real-time extraction progress so the UI can show the
-          // extraction speed graph alongside the download graph.
-          onExtractProgress?.call(lastExtracted, totalBytes > 0 ? totalBytes : lastExtracted);
-        } else if (type == 'done') {
-          lastExtracted = message['extracted'] as int;
-          mainReceivePort.close();
-          if (!doneCompleter.isCompleted) doneCompleter.complete(lastExtracted);
-        } else if (type == 'error') {
-          mainReceivePort.close();
-          if (!doneCompleter.isCompleted) {
-            doneCompleter.completeError(Exception(message['message'] as String));
-          }
-        }
+        case 'download_progress':
+          onDownloadProgress?.call(message['received'] as int, message['total'] as int);
+        case 'extract_progress':
+          onExtractProgress?.call(message['processed'] as int, message['total'] as int);
+        case 'status':
+          onStatusUpdate?.call(message['message'] as String);
+        case 'done':
+          cancelPoller?.cancel();
+          mainPort.close();
+          if (!completer.isCompleted) completer.complete(message['extractPath'] as String);
+        case 'cancelled':
+          cancelPoller?.cancel();
+          mainPort.close();
+          if (!completer.isCompleted) completer.completeError(const DownloadCancelledException());
+        case 'error':
+          cancelPoller?.cancel();
+          mainPort.close();
+          if (!completer.isCompleted) completer.completeError(Exception(message['message'] as String));
       }
     });
 
-    workerIsolate = await Isolate.spawn(_tarStreamWorkerEntry, [extractPath, mainReceivePort.sendPort]);
+    await Isolate.spawn(_downloadExtractWorkerEntry, [url, installDirectory, gameName, token, mainPort.sendPort]);
 
-    final workerPort = await portCompleter.future;
-
-    // ── Stream HTTP chunks to the worker ─────────────────────────────────
-    // Batch small HTTP chunks (~64 KB each) into larger blocks before
-    // forwarding to the worker isolate.  This cuts isolate messages from
-    // ~62 000 (for a 4 GB tar) to ~1 000, eliminating per-message overhead
-    // as the throughput bottleneck.
-    const batchSize = 4 * 1024 * 1024; // 4 MB
-    int bytesReceived = 0;
-    final batchBuilder = BytesBuilder(copy: false);
-
-    try {
-      await for (final chunk in response.stream) {
-        if (isCancelled?.call() == true) throw const DownloadCancelledException();
-
-        bytesReceived += chunk.length;
-        onDownloadProgress?.call(bytesReceived, totalBytes > 0 ? totalBytes : bytesReceived);
-        batchBuilder.add(chunk);
-
-        // Flush the batch when it reaches the target size.
-        if (batchBuilder.length >= batchSize) {
-          final block = batchBuilder.takeBytes();
-          workerPort.send(TransferableTypedData.fromList([block]));
-        }
-      }
-
-      // Flush any remaining bytes.
-      if (batchBuilder.length > 0) {
-        final block = batchBuilder.takeBytes();
-        workerPort.send(TransferableTypedData.fromList([block]));
-      }
-
-      // Signal end-of-stream and wait for the worker to finish writing.
-      workerPort.send(null);
-      onDownloadProgress?.call(bytesReceived, bytesReceived);
-      onStatusUpdate?.call('Finishing extraction...');
-
-      final bytesExtracted = await doneCompleter.future;
-
-      onExtractProgress?.call(bytesExtracted, bytesExtracted);
-      onStatusUpdate?.call('Installation complete!');
-
-      print('[INSTALL] ✓ Streaming tar extraction complete');
-      print('[INSTALL]   Downloaded: ${(bytesReceived / (1024 * 1024)).toStringAsFixed(1)} MB');
-      print('[INSTALL]   Extracted:  ${(bytesExtracted / (1024 * 1024)).toStringAsFixed(1)} MB');
-
-      return extractPath;
-    } catch (e) {
-      // Kill the worker isolate on error / cancellation.
-      workerIsolate?.kill(priority: Isolate.immediate);
-      mainReceivePort.close();
-      rethrow;
-    }
-  }
-
-  /// Extracts a tar from an already-buffered [Uint8List] (used when the URL
-  /// didn't reveal the format and we had to buffer first to inspect magic bytes).
-  Future<void> _extractTarFromBytes(
-    Uint8List data,
-    String extractPath,
-    ExtractProgressCallback? onExtractProgress,
-    StatusUpdateCallback? onStatusUpdate,
-  ) async {
-    await Directory(extractPath).create(recursive: true);
-
-    int offset = 0;
-    int bytesExtracted = 0;
-    String? pendingLongName;
-
-    while (offset + 512 <= data.length) {
-      final hdr = Uint8List.sublistView(data, offset, offset + 512);
-      if (_isTarEndBlock(hdr)) {
-        offset += 512;
-        continue;
-      }
-
-      final size = _parseTarOctal(hdr, 124, 12);
-      final paddedDataSize = ((size + 511) ~/ 512) * 512;
-      if (offset + 512 + paddedDataSize > data.length) break;
-
-      final typeFlag = hdr[156];
-      String name;
-      if (pendingLongName != null) {
-        name = pendingLongName!;
-        pendingLongName = null;
-      } else {
-        name = _parseTarName(hdr);
-      }
-
-      if (typeFlag == 0x4C) {
-        pendingLongName = String.fromCharCodes(data, offset + 512, offset + 512 + size).replaceAll('\x00', '');
-      } else if (typeFlag == 0 || typeFlag == 0x30) {
-        if (name.isNotEmpty) {
-          final file = File(path.join(extractPath, name));
-          await file.parent.create(recursive: true);
-          await file.writeAsBytes(Uint8List.sublistView(data, offset + 512, offset + 512 + size));
-          bytesExtracted += size;
-          onExtractProgress?.call(bytesExtracted, data.length);
-        }
-      } else if (typeFlag == 0x35) {
-        if (name.isNotEmpty) {
-          await Directory(path.join(extractPath, name)).create(recursive: true);
-        }
-      }
-
-      offset += 512 + paddedDataSize;
-    }
-
-    onExtractProgress?.call(bytesExtracted, bytesExtracted);
+    return completer.future;
   }
 
   /// Gets the size of a remote file without downloading it

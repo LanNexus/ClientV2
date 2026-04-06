@@ -182,6 +182,7 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
     _helper.removeSipUaHelperListener(this);
     WidgetsBinding.instance.removeObserver(this);
     _incomingCallAlertController.close();
+    _microphoneErrorController.close();
     super.dispose();
   }
 

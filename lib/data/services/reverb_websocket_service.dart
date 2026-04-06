@@ -44,6 +44,10 @@ class ReverbWebSocketService {
   StreamSubscription<dynamic>? _gameCreatedSub;
   StreamSubscription<dynamic>? _gameDeletedSub;
   StreamSubscription<dynamic>? _channelStreamSub;
+  // Active waitForServerReady state — cancelled by disconnect().
+  Completer<GameServerInfo>? _serverReadyCompleter;
+  StreamSubscription<dynamic>? _serverReadySub;
+  StreamSubscription<dynamic>? _serverUnavailableSub;
   late final StreamController<Game> _gameUpdateController;
   late final StreamController<String> _gameDeletionController;
   final String baseUrl;
@@ -379,6 +383,7 @@ class ReverbWebSocketService {
     final unavailableEvent = unavailableEventName ?? eventName.replaceAll('ready', 'unavailable');
 
     final completer = Completer<GameServerInfo>();
+    _serverReadyCompleter = completer;
 
     // Force a fresh subscription (clears any stale entry in the package map).
     _client!.unsubscribeFromChannel(channelName);
@@ -390,6 +395,9 @@ class ReverbWebSocketService {
     void cleanup() {
       readySub?.cancel();
       unavailableSub?.cancel();
+      _serverReadySub = null;
+      _serverUnavailableSub = null;
+      _serverReadyCompleter = null;
       _client?.unsubscribeFromChannel(channelName);
     }
 
@@ -439,6 +447,9 @@ class ReverbWebSocketService {
       cleanup();
     });
 
+    _serverReadySub = readySub;
+    _serverUnavailableSub = unavailableSub;
+
     return completer.future;
   }
 
@@ -449,6 +460,15 @@ class ReverbWebSocketService {
       _reconnectTimer?.cancel();
       _reconnectTimer = null;
       _reconnectAttempts = 0;
+      // Abort any in-flight waitForServerReady call.
+      if (_serverReadyCompleter != null && !_serverReadyCompleter!.isCompleted) {
+        _serverReadyCompleter!.completeError(StateError('Reverb disconnected while waiting for server-ready event.'));
+      }
+      _serverReadySub?.cancel();
+      _serverUnavailableSub?.cancel();
+      _serverReadyCompleter = null;
+      _serverReadySub = null;
+      _serverUnavailableSub = null;
       _cancelChannelSubscriptions();
       _gamesChannel = null;
       _client?.disconnect();

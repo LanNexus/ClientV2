@@ -1,9 +1,30 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as path;
 
 import '../js_bridge_handler_context.dart';
+
+/// Synchronously extracts a zip file — runs inside a background isolate so the
+/// main/UI thread is never stalled by CPU-heavy decompression.
+void _extractZipFile(List<String> args) {
+  final sourcePath = args[0];
+  final destPath = args[1];
+  final inputStream = InputFileStream(sourcePath);
+  final archive = ZipDecoder().decodeStream(inputStream);
+  for (final file in archive) {
+    final filePath = path.join(destPath, file.name);
+    if (file.isFile) {
+      final outFile = File(filePath);
+      outFile.parent.createSync(recursive: true);
+      outFile.writeAsBytesSync(file.content as List<int>);
+    } else {
+      Directory(filePath).createSync(recursive: true);
+    }
+  }
+  inputStream.close();
+}
 
 /// Registers JS message handlers used in package install scripts:
 ///   extractArchive - extracts a zip archive to a destination directory
@@ -34,21 +55,9 @@ void registerPackageHandlers(JsBridgeHandlerContext ctx) {
 
       print('[PACKAGE] Extracting: $normalizedSource → $normalizedDest');
 
-      final inputStream = InputFileStream(normalizedSource);
-      final archive = ZipDecoder().decodeStream(inputStream);
-
-      for (final file in archive) {
-        final filePath = path.join(normalizedDest, file.name);
-        if (file.isFile) {
-          final outFile = File(filePath);
-          await outFile.parent.create(recursive: true);
-          await outFile.writeAsBytes(file.content as List<int>);
-        } else {
-          await Directory(filePath).create(recursive: true);
-        }
-      }
-
-      inputStream.close();
+      // Run the CPU-heavy zip decode + file I/O in a background isolate so
+      // the main/UI thread stays responsive throughout extraction.
+      await Isolate.run(() => _extractZipFile([normalizedSource, normalizedDest]));
 
       print('[PACKAGE] ✓ Extraction complete: $normalizedDest');
       return 'success';

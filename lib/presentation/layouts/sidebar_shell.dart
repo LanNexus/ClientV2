@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show lerpDouble;
 import 'package:desktop_updater/updater_controller.dart';
 import 'package:flutter/foundation.dart';
@@ -1011,6 +1012,8 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
   bool _mandatoryUpdatePending = false;
   bool _updateSigVerified = false;
   bool _updateSnackbarShown = false;
+  StreamSubscription<bool>? _sigStatusSub;
+  VoidCallback? _controllerListener;
 
   @override
   void initState() {
@@ -1107,6 +1110,10 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
     print('SidebarShell.dispose: DISPOSING sidebar shell!');
     AppNotificationService().removeListener(_onNotificationChanged);
     _animationController.dispose();
+    _sigStatusSub?.cancel();
+    if (_controllerListener != null) {
+      _updateController?.removeListener(_controllerListener!);
+    }
     AppUpdateService().dispose();
     super.dispose();
     print('SidebarShell.dispose: Sidebar shell disposed');
@@ -1130,7 +1137,7 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
 
         // Signature must be verified before mandatory block is allowed.
         // This prevents a rogue server from using mandatory:true to lock the app.
-        service.sigStatusStream?.listen((sigVerified) {
+        _sigStatusSub = service.sigStatusStream?.listen((sigVerified) {
           if (!mounted) return;
           setState(() {
             _updateSigVerified = sigVerified;
@@ -1169,12 +1176,13 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
           }
         }
 
-        controller.addListener(() {
+        _controllerListener = () {
           if (!mounted) return;
           setState(() {
             _mandatoryUpdatePending = _updateSigVerified && controller.needUpdate && controller.isMandatory;
           });
-        });
+        };
+        controller.addListener(_controllerListener!);
       } catch (e) {
         debugPrint('Failed to initialize update checker: $e');
       }

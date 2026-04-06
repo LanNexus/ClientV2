@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:leak_tracker/leak_tracker.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:system_theme/system_theme.dart';
@@ -39,6 +40,11 @@ void main(List<String> args) async {
   }
 
   SentryWidgetsFlutterBinding.ensureInitialized();
+
+  // Start leak tracking in debug/profile mode only
+  if (!kReleaseMode) {
+    LeakTracking.start();
+  }
 
   // Set up BLoC observer for Sentry
   Bloc.observer = SentryBlocObserver();

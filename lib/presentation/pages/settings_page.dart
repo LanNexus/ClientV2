@@ -666,6 +666,27 @@ class _SettingsPageState extends State<SettingsPage> {
               contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
             ),
           ),
+          const SizedBox(height: 12),
+
+          // ── Memory Leaks ─────────────────────────────────────────────────
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+            child: ListTile(
+              leading: Icon(Icons.memory_rounded, color: colorScheme.primary),
+              title: const Text('Memory Leaks'),
+              subtitle: Text(
+                'Collect and inspect live leak tracking data',
+                style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+              ),
+              trailing: FilledButton.icon(
+                onPressed: () => context.push('/debug-leak-tracker'),
+                icon: const Icon(Icons.arrow_forward),
+                label: const Text('Open'),
+              ),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            ),
+          ),
           const SizedBox(height: 32),
 
           // ── SIP UA Test ──────────────────────────────────────────────────

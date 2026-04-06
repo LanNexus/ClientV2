@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 /// Dialog showing installation progress
@@ -23,11 +25,12 @@ class InstallProgressDialog extends StatefulWidget {
 
 class _InstallProgressDialogState extends State<InstallProgressDialog> {
   InstallProgress _progress = InstallProgress(status: 'Initializing...', downloadProgress: 0.0, isComplete: false);
+  StreamSubscription<InstallProgress>? _progressSub;
 
   @override
   void initState() {
     super.initState();
-    widget.progressStream.listen(
+    _progressSub = widget.progressStream.listen(
       (progress) {
         if (mounted) {
           setState(() {
@@ -57,6 +60,12 @@ class _InstallProgressDialogState extends State<InstallProgressDialog> {
         }
       },
     );
+  }
+
+  @override
+  void dispose() {
+    _progressSub?.cancel();
+    super.dispose();
   }
 
   @override
