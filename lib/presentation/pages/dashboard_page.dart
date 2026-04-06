@@ -299,25 +299,23 @@ class _DashboardPageState extends State<DashboardPage> {
 
             return Container(
               color: Theme.of(context).colorScheme.surface,
-              child: Padding(
+              child: AnimatedGrid(
                 padding: const EdgeInsets.all(16),
-                child: AnimatedGrid(
-                  key: _gridKey,
-                  initialItemCount: state.games.length,
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 180,
-                    childAspectRatio: 0.667, // 300x450 aspect ratio (2:3)
-                    crossAxisSpacing: 16,
-                    mainAxisSpacing: 16,
-                  ),
-                  itemBuilder: (context, index, animation) {
-                    if (index >= state.games.length) {
-                      return const SizedBox.shrink();
-                    }
-                    final game = state.games[index];
-                    return _buildAnimatedGameCard(context, game, animation);
-                  },
+                key: _gridKey,
+                initialItemCount: state.games.length,
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 180,
+                  childAspectRatio: 0.667, // 300x450 aspect ratio (2:3)
+                  crossAxisSpacing: 16,
+                  mainAxisSpacing: 16,
                 ),
+                itemBuilder: (context, index, animation) {
+                  if (index >= state.games.length) {
+                    return const SizedBox.shrink();
+                  }
+                  final game = state.games[index];
+                  return _buildAnimatedGameCard(context, game, animation);
+                },
               ),
             );
           }
