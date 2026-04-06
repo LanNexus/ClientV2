@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../domain/entities/download_queue_item.dart';
 import '../providers/download_queue_provider.dart';
 import '../widgets/download_speed_graph.dart';
@@ -331,14 +332,19 @@ class _DownloadsPageState extends State<DownloadsPage> {
           bottom: 38,
           left: 14,
           right: 80,
-          child: Text(
-            game.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: tt.titleLarge?.copyWith(
-              color: Colors.white,
-              fontWeight: FontWeight.w800,
-              shadows: const [Shadow(blurRadius: 6, color: Colors.black87)],
+          child: GestureDetector(
+            onTap: () => context.go('/game/${game.id}', extra: game),
+            child: Text(
+              game.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: tt.titleLarge?.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.w800,
+                shadows: const [Shadow(blurRadius: 6, color: Colors.black87)],
+                decoration: TextDecoration.underline,
+                decorationColor: Colors.white54,
+              ),
             ),
           ),
         ),
@@ -564,17 +570,28 @@ class _DownloadItemCard extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     // Banner image
-                    _buildBanner(context),
+                    if (item.status == DownloadStatus.complete)
+                      MouseRegion(
+                        cursor: SystemMouseCursors.click,
+                        child: GestureDetector(
+                          onTap: () => context.go('/game/${item.game.id}', extra: item.game),
+                          child: _buildBanner(context),
+                        ),
+                      )
+                    else
+                      _buildBanner(context),
 
                     // Dark gradient overlay (bottom)
                     Positioned.fill(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Colors.transparent, Colors.black.withValues(alpha: 0.75)],
-                            stops: const [0.3, 1.0],
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Colors.transparent, Colors.black.withValues(alpha: 0.75)],
+                              stops: const [0.3, 1.0],
+                            ),
                           ),
                         ),
                       ),
@@ -603,14 +620,19 @@ class _DownloadItemCard extends StatelessWidget {
                       bottom: 8,
                       left: 10,
                       right: 48,
-                      child: Text(
-                        item.game.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: tt.titleMedium?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                          shadows: const [Shadow(blurRadius: 4, color: Colors.black54)],
+                      child: GestureDetector(
+                        onTap: () => context.go('/game/${item.game.id}', extra: item.game),
+                        child: Text(
+                          item.game.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tt.titleMedium?.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            shadows: const [Shadow(blurRadius: 4, color: Colors.black54)],
+                            decoration: TextDecoration.underline,
+                            decorationColor: Colors.white54,
+                          ),
                         ),
                       ),
                     ),
@@ -802,11 +824,18 @@ class _DownloadItemCard extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Expanded(
-                              child: Text(
-                                game.name,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                              child: GestureDetector(
+                                onTap: () => context.go('/game/${game.id}', extra: game),
+                                child: Text(
+                                  game.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: tt.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    decoration: TextDecoration.underline,
+                                    decorationColor: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.4),
+                                  ),
+                                ),
                               ),
                             ),
                             _buildActions(context),
