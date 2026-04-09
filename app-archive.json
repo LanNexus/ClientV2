@@ -4,20 +4,16 @@
   "items": [
     {
       "version": "2.0.12",
-      "shortVersion": 12,
+      "shortVersion": 13,
       "changes": [
         {
           "type": "enhancement",
-          "message": "Add clickable game links and image tap to downloads page"
-        },
-        {
-          "type": "fix",
-          "message": "Fix gradient overlay blocking tap events on completed download cards"
+          "message": "Remove deprecated versions from app archive"
         }
       ],
-      "date": "2026-04-06",
+      "date": "2026-04-09",
       "mandatory": false,
-      "url": "https://deploy.lannexus.cloud/updates/2.0.12+12-windows",
+      "url": "https://deploy.lannexus.cloud/updates/2.0.12+13-windows",
       "platform": "windows"
     },
     {
