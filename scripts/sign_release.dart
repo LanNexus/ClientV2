@@ -5,10 +5,8 @@ import 'dart:io';
 import 'package:cryptography_plus/cryptography_plus.dart';
 import 'package:path/path.dart' as p;
 
-const _cloudBase = 'https://deploy.lannexus.cloud';
-
-/// Signs the hashes.json for a given platform, producing hashes.json.sig,
-/// and upserts the entry for this version+platform in app-archive.json.
+/// Regenerates hashes.json for a given platform and signs it, producing
+/// hashes.json.sig without modifying app-archive.json.
 ///
 /// Usage:  dart run scripts/sign_release.dart <platform>
 /// Example: dart run scripts/sign_release.dart windows
@@ -32,7 +30,7 @@ void main(List<String> args) async {
   }
 
   final seedBytes = _loadPrivateKey();
-  final (hashesFile, version, buildNumber) = await _findHashesFile(platform);
+  final hashesFile = await _findHashesFile(platform);
   final hashesBytes = await hashesFile.readAsBytes();
 
   // Sign hashes.json
@@ -45,46 +43,6 @@ void main(List<String> args) async {
 
   print('Signed:    ${hashesFile.path}');
   print('Signature: ${sigFile.path}');
-
-  // Update app-archive.json
-  _upsertAppArchive(version: version, buildNumber: buildNumber, platform: platform);
-}
-
-void _upsertAppArchive({required String version, required String buildNumber, required String platform}) {
-  final archiveFile = File('app-archive.json');
-  Map<String, dynamic> archive;
-
-  if (archiveFile.existsSync()) {
-    archive = jsonDecode(archiveFile.readAsStringSync()) as Map<String, dynamic>;
-  } else {
-    archive = {'appName': 'LAN Nexus', 'description': 'Game launcher for LAN parties', 'items': <dynamic>[]};
-  }
-
-  final items = (archive['items'] as List<dynamic>).map((e) => Map<String, dynamic>.from(e as Map)).toList();
-
-  // Remove existing entry for same version+platform (upsert)
-  items.removeWhere((e) => e['version'] == version.split('+').first && e['platform'] == platform);
-
-  final today = DateTime.now();
-  final dateStr = '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
-
-  final newEntry = {
-    'version': version.split('+').first,
-    'shortVersion': int.parse(buildNumber),
-    'changes': <dynamic>[],
-    'date': dateStr,
-    'mandatory': false,
-    'url': '$_cloudBase/updates/$version-$platform',
-    'platform': platform,
-  };
-
-  // Newest first
-  items.insert(0, newEntry);
-  archive['items'] = items;
-
-  const encoder = JsonEncoder.withIndent('  ');
-  archiveFile.writeAsStringSync(encoder.convert(archive));
-  print('Updated:   app-archive.json  (version $version, platform $platform)');
 }
 
 List<int> _loadPrivateKey() {
@@ -129,7 +87,7 @@ Future<void> _generateHashes(Directory archiveDir) async {
   print('Generated: ${out.path}');
 }
 
-Future<(File, String, String)> _findHashesFile(String platform) async {
+Future<File> _findHashesFile(String platform) async {
   final pubspec = File('pubspec.yaml').readAsStringSync();
   final versionMatch = RegExp(r'^version:\s*(.+)$', multiLine: true).firstMatch(pubspec);
   if (versionMatch == null) {
@@ -162,11 +120,8 @@ Future<(File, String, String)> _findHashesFile(String platform) async {
     exit(1);
   }
 
+  await _generateHashes(archiveDir);
   final hashesFile = File(p.join(archiveDir.path, 'hashes.json'));
-  if (!hashesFile.existsSync()) {
-    print('hashes.json not found — generating...');
-    await _generateHashes(archiveDir);
-  }
 
-  return (hashesFile, version, buildNumber);
+  return hashesFile;
 }

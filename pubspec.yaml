@@ -31,8 +31,7 @@ scripts:
     updater:
       $description: Full pipeline - build, archive and sign (windows)
       $before: dart run desktop_updater:release windows
-      $script: dart run desktop_updater:archive windows
-      $after: dart run scripts/sign_release.dart windows
+      $script: dart run scripts/archive_release.dart windows
     exe:
       $script: dart pub global run flutter_distributor:main package --platform windows --targets exe
       $after: >-
@@ -42,8 +41,8 @@ scripts:
         $dest = \"dist/$build/$ver-windows\";
         New-Item -ItemType Directory -Force -Path $dest | Out-Null;
         Move-Item -Force dist/$ver/* $dest;
-        Remove-Item -Force -Recurse dist/$ver;
-        Remove-Item -Force -Recurse dist/$build/LanNexus-$ver-windows"
+        Remove-Item -Force -Recurse dist/$ver";
+        dart run scripts/sign_release.dart windows
       $description: Build EXE installer (requires flutter_distributor - run "dart pub global activate flutter_distributor")
       $before: flutter build windows --release
 
@@ -63,7 +62,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 2.0.12+13
+version: 2.0.12+15
 
 environment:
   sdk: ^3.10.7

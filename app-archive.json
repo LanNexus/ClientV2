@@ -4,16 +4,16 @@
   "items": [
     {
       "version": "2.0.12",
-      "shortVersion": 13,
+      "shortVersion": 15,
       "changes": [
         {
-          "type": "enhancement",
-          "message": "Remove deprecated versions from app archive"
+          "type": "fix",
+          "message": "Restore full Windows update archives so hashes include the complete app payload"
         }
       ],
-      "date": "2026-04-09",
+      "date": "2026-04-10",
       "mandatory": false,
-      "url": "https://deploy.lannexus.cloud/updates/2.0.12+13-windows",
+      "url": "https://deploy.lannexus.cloud/updates/2.0.12+15-windows",
       "platform": "windows"
     },
     {
