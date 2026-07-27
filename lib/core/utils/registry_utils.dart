@@ -2,42 +2,27 @@ import 'dart:io';
 import 'package:win32_registry/win32_registry.dart';
 import 'exit_codes.dart';
 
-RegistryKey _openOrCreatePath(RegistryHive hive, String path) {
-  // Start at the hive root
-  RegistryKey current = Registry.openPath(hive, path: '', desiredAccessRights: AccessRights.allAccess);
+RegistryKey _openOrCreatePath(PredefinedRegistryKey hive, String path) =>
+    hive.open(path, config: const RegistryOpenConfig(access: RegistryAccess.all, create: true));
 
-  final parts = path.split(r'\\').where((part) => part.isNotEmpty);
-  for (final part in parts) {
-    final parent = current;
-    try {
-      current = (parent as dynamic).createKey(part) as RegistryKey;
-    } on NoSuchMethodError {
-      current = (parent as dynamic).createSubKey(part) as RegistryKey;
-    }
-    parent.close();
-  }
-
-  return current;
-}
-
-/// Map hive string to RegistryHive enum
-RegistryHive _mapHiveStringToRegistryHive(String hive) {
+/// Map hive string to predefined registry root key.
+PredefinedRegistryKey _mapHiveStringToRegistryHive(String hive) {
   switch (hive.toUpperCase()) {
     case 'HKEY_CURRENT_USER':
     case 'HKCU':
-      return RegistryHive.currentUser;
+      return CURRENT_USER;
     case 'HKEY_LOCAL_MACHINE':
     case 'HKLM':
-      return RegistryHive.localMachine;
+      return LOCAL_MACHINE;
     case 'HKEY_CLASSES_ROOT':
     case 'HKCR':
-      return RegistryHive.classesRoot;
+      return CLASSES_ROOT;
     case 'HKEY_USERS':
     case 'HKU':
-      return RegistryHive.allUsers;
+      return USERS;
     case 'HKEY_CURRENT_CONFIG':
     case 'HKCC':
-      return RegistryHive.currentConfig;
+      return CURRENT_CONFIG;
     default:
       throw Exception('Unknown registry hive: $hive');
   }
@@ -58,7 +43,7 @@ Future<void> updateWindowsRegistry(String hive, String key, String nameVar, Stri
     final regKey = _openOrCreatePath(registryHive, key);
 
     // Set the value
-    regKey.createValue(RegistryValue(nameVar, RegistryValueType.string, value));
+    regKey.setValue(nameVar, RegistryValue.string(value));
 
     // Close the key
     regKey.close();
@@ -79,10 +64,10 @@ Future<void> deleteWindowsRegistryValue(String hive, String key, String nameVar)
     final registryHive = _mapHiveStringToRegistryHive(hive);
 
     // Open the registry key with write access
-    final regKey = Registry.openPath(registryHive, path: key, desiredAccessRights: AccessRights.allAccess);
+    final regKey = registryHive.open(key, config: const RegistryOpenConfig(access: RegistryAccess.all));
 
     // Delete the value
-    regKey.deleteValue(nameVar);
+    regKey.removeValue(nameVar);
 
     // Close the key
     regKey.close();
@@ -102,10 +87,10 @@ Future<String?> readWindowsRegistryValue(String hive, String key, String nameVar
     final registryHive = _mapHiveStringToRegistryHive(hive);
 
     // Open the registry key with read access
-    final regKey = Registry.openPath(registryHive, path: key, desiredAccessRights: AccessRights.readOnly);
+    final regKey = registryHive.open(key, config: const RegistryOpenConfig(access: RegistryAccess.read));
 
     // Read the value
-    final value = regKey.getValueAsString(nameVar);
+    final value = regKey.getString(nameVar);
 
     // Close the key
     regKey.close();

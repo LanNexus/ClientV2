@@ -36,7 +36,7 @@ class _InstallLocationPickerDialogState extends State<InstallLocationPickerDialo
   }
 
   Future<void> _addNewLocation() async {
-    String? selectedDirectory = await FilePicker.platform.getDirectoryPath(dialogTitle: 'Select Install Location');
+    String? selectedDirectory = await FilePicker.getDirectoryPath(dialogTitle: 'Select Install Location');
 
     if (selectedDirectory != null && mounted) {
       widget.provider.addDirectory(selectedDirectory);

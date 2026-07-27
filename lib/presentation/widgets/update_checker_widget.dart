@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:desktop_updater/updater_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:desktop_updater/desktop_updater.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -43,6 +42,16 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
   String? _activeSourceUrl;
   StreamSubscription<bool>? _sigSubscription;
   VoidCallback? _skipWatcher;
+
+  bool _hasPendingUpdate(DesktopUpdaterController controller) {
+    final state = controller.state;
+    return state is UpdateAvailable ||
+        state is UpdateFreshInstallRequired ||
+        state is UpdateBlockedBySupportPolicy ||
+        state is UpdateDownloading ||
+        state is UpdateReadyToInstall ||
+        state is UpdateInstalling;
+  }
 
   @override
   void initState() {
@@ -129,7 +138,7 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
   /// Restores a persisted skip if the available version matches the stored one.
   void _restoreSkipFromPrefs(DesktopUpdaterController controller) {
     void tryRestore() {
-      if (!controller.needUpdate) return;
+      if (!_hasPendingUpdate(controller)) return;
       SharedPreferences.getInstance().then((prefs) {
         final skipped = prefs.getString(_skippedVersionKey);
         if (skipped != null && skipped == controller.appVersion && !controller.skipUpdate) {
@@ -139,7 +148,7 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
     }
 
     // If version check already completed, restore immediately.
-    if (controller.needUpdate || controller.appVersion != null) {
+    if (_hasPendingUpdate(controller) || controller.appVersion != null) {
       tryRestore();
     } else {
       // Otherwise wait for the first notification from checkVersion.
@@ -333,7 +342,7 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
             child: ListenableBuilder(
               listenable: _controller!,
               builder: (context, _) {
-                final needUpdate = _controller!.needUpdate;
+                final needUpdate = _hasPendingUpdate(_controller!);
                 final skipped = _controller!.skipUpdate;
 
                 // Checking in progress
@@ -355,27 +364,6 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
                         Text(
                           'Checking for updates…',
                           style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
-                        ),
-                      ],
-                    ),
-                  );
-                }
-
-                // No update available
-                if (!needUpdate) {
-                  return Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: colorScheme.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.check_circle_outline, color: colorScheme.primary, size: 20),
-                        const SizedBox(width: 8),
-                        Text(
-                          "You're up to date!",
-                          style: textTheme.bodySmall?.copyWith(color: colorScheme.primary, fontWeight: FontWeight.w600),
                         ),
                       ],
                     ),
@@ -408,6 +396,27 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
                             _manuallyCheckForUpdates();
                           },
                           child: const Text('View update'),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                // No update available
+                if (!needUpdate) {
+                  return Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: colorScheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.check_circle_outline, color: colorScheme.primary, size: 20),
+                        const SizedBox(width: 8),
+                        Text(
+                          "You're up to date!",
+                          style: textTheme.bodySmall?.copyWith(color: colorScheme.primary, fontWeight: FontWeight.w600),
                         ),
                       ],
                     ),

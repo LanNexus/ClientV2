@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:ui' show lerpDouble;
-import 'package:desktop_updater/updater_controller.dart';
+import 'package:desktop_updater/desktop_updater.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -1123,6 +1123,26 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
     if (mounted) setState(() {});
   }
 
+  bool _stateHasPendingUpdate(UpdateState state) {
+    return state is UpdateAvailable ||
+        state is UpdateFreshInstallRequired ||
+        state is UpdateBlockedBySupportPolicy ||
+        state is UpdateDownloading ||
+        state is UpdateReadyToInstall ||
+        state is UpdateInstalling;
+  }
+
+  bool _stateIsMandatory(UpdateState state, {required bool previousMandatory}) {
+    return switch (state) {
+      UpdateAvailable(:final mandatory) => mandatory,
+      UpdateFreshInstallRequired(:final mandatory) => mandatory,
+      UpdateBlockedBySupportPolicy() => true,
+      UpdateReadyToInstall(:final mandatory) => mandatory,
+      UpdateDownloading() || UpdateInstalling() => previousMandatory,
+      _ => false,
+    };
+  }
+
   void _initUpdateChecker() {
     Future.microtask(() async {
       try {
@@ -1140,8 +1160,10 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
         _sigStatusSub = service.sigStatusStream?.listen((sigVerified) {
           if (!mounted) return;
           setState(() {
+            final state = controller.state;
             _updateSigVerified = sigVerified;
-            _mandatoryUpdatePending = sigVerified && controller.needUpdate && controller.isMandatory;
+            _mandatoryUpdatePending =
+                sigVerified && _stateIsMandatory(state, previousMandatory: _mandatoryUpdatePending);
           });
         });
 
@@ -1149,14 +1171,18 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
         if (!mounted) return;
         final sigVerified = service.latestSigResult ?? false;
         setState(() {
+          final state = controller.state;
           _updateController = controller;
           _updateSigVerified = sigVerified;
-          _mandatoryUpdatePending = sigVerified && controller.needUpdate && controller.isMandatory;
+          _mandatoryUpdatePending = sigVerified && _stateIsMandatory(state, previousMandatory: _mandatoryUpdatePending);
         });
 
         // Show a banner for non-mandatory updates (once per session),
         // but only if the user hasn't already skipped this version.
-        if (!_updateSnackbarShown && controller.needUpdate && !controller.isMandatory) {
+        final state = controller.state;
+        final hasUpdate = _stateHasPendingUpdate(state);
+        final isMandatory = _stateIsMandatory(state, previousMandatory: _mandatoryUpdatePending);
+        if (!_updateSnackbarShown && hasUpdate && !isMandatory) {
           final prefs = await SharedPreferences.getInstance();
           final skippedVersion = prefs.getString('update_skipped_version');
           final alreadySkipped = skippedVersion != null && skippedVersion == controller.appVersion;
@@ -1179,7 +1205,8 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
         _controllerListener = () {
           if (!mounted) return;
           setState(() {
-            _mandatoryUpdatePending = _updateSigVerified && controller.needUpdate && controller.isMandatory;
+            _mandatoryUpdatePending =
+                _updateSigVerified && _stateIsMandatory(controller.state, previousMandatory: _mandatoryUpdatePending);
           });
         };
         controller.addListener(_controllerListener!);
@@ -1524,22 +1551,28 @@ class _MandatoryUpdateOverlay extends StatelessWidget {
                 ListenableBuilder(
                   listenable: controller,
                   builder: (context, _) {
-                    if (controller.isDownloading) {
+                    final state = controller.state;
+
+                    if (state is UpdateDownloading) {
+                      final total = state.totalBytes;
+                      final progress = total > 0 ? state.receivedBytes / total : null;
+                      final receivedKb = state.receivedBytes / 1024;
+                      final totalKb = total / 1024;
                       return Column(
                         children: [
-                          LinearProgressIndicator(value: controller.downloadProgress / 100),
+                          LinearProgressIndicator(value: progress),
                           const SizedBox(height: 12),
                           Text(
-                            '${controller.downloadProgress.toStringAsFixed(0)}%  '
-                            '(${controller.downloadedSize.toStringAsFixed(1)} / '
-                            '${(controller.downloadSize ?? 0).toStringAsFixed(1)} KB)',
+                            '${((progress ?? 0) * 100).toStringAsFixed(0)}%  '
+                            '(${receivedKb.toStringAsFixed(1)} / '
+                            '${totalKb.toStringAsFixed(1)} KB)',
                             style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
                           ),
                         ],
                       );
                     }
 
-                    if (controller.isDownloaded) {
+                    if (state is UpdateReadyToInstall) {
                       return Column(
                         children: [
                           Icon(Icons.check_circle_outline, color: colorScheme.primary, size: 40),
@@ -1555,13 +1588,33 @@ class _MandatoryUpdateOverlay extends StatelessWidget {
                       );
                     }
 
+                    if (state is UpdateInstalling) {
+                      return Column(
+                        children: [
+                          const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)),
+                          const SizedBox(height: 12),
+                          Text('Installing update…', style: textTheme.bodyMedium),
+                        ],
+                      );
+                    }
+
+                    if (state is UpdateFreshInstallRequired) {
+                      return FilledButton.icon(
+                        onPressed: () => controller.openFreshInstallDownload(),
+                        icon: const Icon(Icons.open_in_new_rounded),
+                        label: const Text('Open Download Page'),
+                      );
+                    }
+
+                    final sizeKb = controller.activeDescriptor != null
+                        ? controller.activeDescriptor!.artifact.length / 1024
+                        : null;
+
                     return FilledButton.icon(
                       onPressed: () => controller.downloadUpdate(),
                       icon: const Icon(Icons.download_rounded),
                       label: Text(
-                        controller.downloadSize != null
-                            ? 'Install Update  (${(controller.downloadSize!).toStringAsFixed(1)} KB)'
-                            : 'Install Update',
+                        sizeKb != null ? 'Install Update  (${sizeKb.toStringAsFixed(1)} KB)' : 'Install Update',
                       ),
                     );
                   },

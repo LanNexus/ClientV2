@@ -183,7 +183,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _addDirectory() async {
-    String? selectedDirectory = await FilePicker.platform.getDirectoryPath();
+    String? selectedDirectory = await FilePicker.getDirectoryPath();
 
     if (selectedDirectory != null) {
       _provider.addDirectory(selectedDirectory);

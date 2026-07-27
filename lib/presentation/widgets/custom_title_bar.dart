@@ -1,11 +1,9 @@
 import 'dart:io' show File, Platform;
 
 import 'package:flutter/material.dart';
-import 'package:libadwaita/libadwaita.dart';
 import 'package:snap_layouts/snap_layouts.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:yaru/yaru.dart';
-import '../providers/download_state_provider.dart';
 import '../providers/download_queue_provider.dart';
 import '../../domain/entities/download_queue_item.dart';
 
@@ -573,16 +571,20 @@ class LinuxTitleBar extends StatelessWidget {
               return Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  AdwWindowButton(
-                    buttonType: WindowButtonType.minimize,
+                  _WindowButton(
+                    icon: Icons.remove,
+                    tooltip: 'Minimize',
+                    foregroundColor: foregroundColor,
                     onPressed: windowManager.minimize,
-                    nativeControls: false,
                   ),
                   FutureBuilder(
                     future: windowManager.isMaximized(),
                     builder: (context, maximizeSnapshot) {
-                      return AdwWindowButton(
-                        buttonType: WindowButtonType.maximize,
+                      final isMaximized = maximizeSnapshot.data ?? false;
+                      return _WindowButton(
+                        icon: isMaximized ? Icons.filter_none : Icons.crop_square,
+                        tooltip: isMaximized ? 'Restore' : 'Maximize',
+                        foregroundColor: foregroundColor,
                         onPressed: () async {
                           if (await windowManager.isMaximized()) {
                             windowManager.unmaximize();
@@ -590,14 +592,15 @@ class LinuxTitleBar extends StatelessWidget {
                             windowManager.maximize();
                           }
                         },
-                        nativeControls: false,
                       );
                     },
                   ),
-                  AdwWindowButton(
-                    buttonType: WindowButtonType.close,
+                  _WindowButton(
+                    icon: Icons.close,
+                    tooltip: 'Close',
+                    foregroundColor: foregroundColor,
+                    isClose: true,
                     onPressed: windowManager.close,
-                    nativeControls: false,
                   ),
                 ],
               );

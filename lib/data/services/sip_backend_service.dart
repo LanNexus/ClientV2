@@ -969,7 +969,10 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
       windows: windowsSettings,
     );
 
-    await _notifications.initialize(initializationSettings, onDidReceiveNotificationResponse: _onNotificationResponse);
+    await _notifications.initialize(
+      settings: initializationSettings,
+      onDidReceiveNotificationResponse: _onNotificationResponse,
+    );
     _notificationsReady = true;
   }
 
@@ -1087,17 +1090,17 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
     );
 
     await _notifications.show(
-      _incomingCallNotificationId,
-      'Incoming Call',
-      _incomingCallBody(call),
-      details,
+      id: _incomingCallNotificationId,
+      title: 'Incoming Call',
+      body: _incomingCallBody(call),
+      notificationDetails: details,
       payload: callId,
     );
   }
 
   Future<void> _clearIncomingNotification() async {
     if (!_notificationsReady) return;
-    await _notifications.cancel(_incomingCallNotificationId);
+    await _notifications.cancel(id: _incomingCallNotificationId);
     if (Platform.isWindows) {
       await _notifications.cancelAll();
     }
