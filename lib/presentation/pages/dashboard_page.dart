@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -17,11 +19,361 @@ class DashboardPage extends StatefulWidget {
   State<DashboardPage> createState() => _DashboardPageState();
 }
 
+class _AnimatedGameGrid extends StatefulWidget {
+  final List<Game> games;
+  final Widget Function(BuildContext context, Game game, Animation<double> animation) itemBuilder;
+  final SliverGridDelegate gridDelegate;
+  final EdgeInsetsGeometry padding;
+  final ScrollPhysics? physics;
+
+  const _AnimatedGameGrid({
+    required this.games,
+    required this.itemBuilder,
+    required this.gridDelegate,
+    this.padding = EdgeInsets.zero,
+    this.physics,
+    super.key,
+  });
+
+  @override
+  State<_AnimatedGameGrid> createState() => _AnimatedGameGridState();
+}
+
+class _MoveSnapshot {
+  final int oldIndex;
+  final int newIndex;
+  final int oldColumnCount;
+  final double oldTileWidth;
+  final double oldTileHeight;
+  final double oldCrossSpacing;
+  final double oldMainSpacing;
+
+  const _MoveSnapshot({
+    required this.oldIndex,
+    required this.newIndex,
+    required this.oldColumnCount,
+    required this.oldTileWidth,
+    required this.oldTileHeight,
+    required this.oldCrossSpacing,
+    required this.oldMainSpacing,
+  });
+}
+
+class _AnimatedGameGridState extends State<_AnimatedGameGrid> {
+  late List<Game> _items;
+  final Map<String, _MoveSnapshot> _moveSnapshotsById = {};
+  final Map<String, int> _moveRevisionById = {};
+  final Map<String, int> _insertRevisionById = {};
+  final Map<String, Offset> _moveStartOffsetByKey = {};
+  final Set<String> _pendingMoveDiscardKeys = {};
+  int _moveRevision = 0;
+  int _lastColumnCount = 1;
+  double _lastTileWidth = 0;
+  double _lastTileHeight = 0;
+  double _lastCrossSpacing = 0;
+  double _lastMainSpacing = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _items = List<Game>.from(widget.games);
+  }
+
+  String _gameIdentity(Game game) {
+    final id = game.id.trim();
+    if (id.isNotEmpty) {
+      return 'id:$id';
+    }
+
+    final gameId = (game.gameID ?? '').trim();
+    if (gameId.isNotEmpty) {
+      return 'game-id:$gameId';
+    }
+
+    // Fallback identity for malformed records that miss ids.
+    final normalizedName = game.name.trim().toLowerCase();
+    final normalizedType = (game.type ?? '').trim().toLowerCase();
+    final normalizedInstallPath = (game.installPath ?? '').trim().toLowerCase();
+    return 'fallback:$normalizedName|$normalizedType|$normalizedInstallPath';
+  }
+
+  @override
+  void didUpdateWidget(covariant _AnimatedGameGrid oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldSignature = oldWidget.games.map(_gameIdentity).join('|');
+    final newSignature = widget.games.map(_gameIdentity).join('|');
+    if (oldWidget.games.length != widget.games.length || oldSignature != newSignature) {
+      _syncItems(widget.games);
+    }
+  }
+
+  void _syncItems(List<Game> nextGames) {
+    final currentGames = List<Game>.from(_items);
+    final currentIdentities = currentGames.map(_gameIdentity).toList();
+    final nextIdentities = nextGames.map(_gameIdentity).toList();
+
+    final hasCurrentDuplicateIds = currentIdentities.toSet().length != currentIdentities.length;
+    final hasNextDuplicateIds = nextIdentities.toSet().length != nextIdentities.length;
+
+    // Duplicate identities make index mapping ambiguous; avoid animating moves
+    // in that case so cards never get assigned the wrong origin slot.
+    if (hasCurrentDuplicateIds || hasNextDuplicateIds) {
+      _moveRevision++;
+      _moveSnapshotsById.clear();
+      _moveRevisionById.clear();
+      _insertRevisionById.clear();
+      _moveStartOffsetByKey.clear();
+      _pendingMoveDiscardKeys.clear();
+
+      if (!mounted) return;
+      setState(() {
+        _items = List<Game>.from(nextGames);
+      });
+      return;
+    }
+
+    final previousIndexById = <String, int>{
+      for (int i = 0; i < currentGames.length; i++) _gameIdentity(currentGames[i]): i,
+    };
+
+    // Large diffs are usually caused by search/filter changes. In those cases,
+    // skip move-origin animation to avoid cards flying from stale far positions.
+    final removedCount = currentIdentities.where((id) => !nextIdentities.contains(id)).length;
+    final addedCount = nextIdentities.where((id) => !currentIdentities.contains(id)).length;
+    final isMajorReshuffle = removedCount + addedCount > 3;
+
+    _moveRevision++;
+    _moveSnapshotsById.clear();
+    _insertRevisionById.clear();
+    _moveStartOffsetByKey.clear();
+
+    final nextIds = nextGames.map(_gameIdentity).toSet();
+
+    for (int i = 0; i < nextGames.length; i++) {
+      final game = nextGames[i];
+      final gameId = _gameIdentity(game);
+      final previousIndex = previousIndexById[gameId];
+      if (previousIndex == null) {
+        _insertRevisionById[gameId] = _moveRevision;
+        continue;
+      }
+      if (previousIndex == i) continue;
+
+      if (isMajorReshuffle) {
+        continue;
+      }
+
+      if (_lastTileWidth > 0 && _lastTileHeight > 0) {
+        _moveSnapshotsById[gameId] = _MoveSnapshot(
+          oldIndex: previousIndex,
+          newIndex: i,
+          oldColumnCount: _lastColumnCount <= 0 ? 1 : _lastColumnCount,
+          oldTileWidth: _lastTileWidth,
+          oldTileHeight: _lastTileHeight,
+          oldCrossSpacing: _lastCrossSpacing,
+          oldMainSpacing: _lastMainSpacing,
+        );
+      }
+      _moveRevisionById[gameId] = _moveRevision;
+    }
+
+    _moveRevisionById.removeWhere((gameId, _) => !nextIds.contains(gameId));
+    _insertRevisionById.removeWhere((gameId, _) => !nextIds.contains(gameId));
+
+    if (!mounted) return;
+    setState(() {
+      _items = List<Game>.from(nextGames);
+    });
+  }
+
+  String _moveKey(String gameId, int revision) => '$gameId-$revision';
+
+  void _completeMoveAnimation(String gameId, int revision) {
+    if (!mounted || _moveRevisionById[gameId] != revision) {
+      return;
+    }
+
+    setState(() {
+      _moveRevisionById.remove(gameId);
+      _moveSnapshotsById.remove(gameId);
+      _moveStartOffsetByKey.remove(_moveKey(gameId, revision));
+    });
+  }
+
+  void _scheduleDiscardMoveAnimation(String gameId, int revision) {
+    final moveKey = _moveKey(gameId, revision);
+    if (_pendingMoveDiscardKeys.contains(moveKey)) {
+      return;
+    }
+
+    _pendingMoveDiscardKeys.add(moveKey);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pendingMoveDiscardKeys.remove(moveKey);
+      if (!mounted || _moveRevisionById[gameId] != revision) {
+        return;
+      }
+
+      setState(() {
+        _moveRevisionById.remove(gameId);
+        _moveSnapshotsById.remove(gameId);
+        _moveStartOffsetByKey.remove(moveKey);
+      });
+    });
+  }
+
+  void _completeInsertAnimation(String gameId, int revision) {
+    if (!mounted || _insertRevisionById[gameId] != revision) {
+      return;
+    }
+
+    setState(() {
+      _insertRevisionById.remove(gameId);
+    });
+  }
+
+  @override
+  void dispose() {
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final resolvedPadding = widget.padding.resolve(Directionality.of(context));
+        final contentWidth = math.max(0.0, constraints.maxWidth - resolvedPadding.horizontal);
+
+        final delegate = widget.gridDelegate;
+        double crossSpacing = 0;
+        double mainSpacing = 0;
+        double tileWidth = contentWidth;
+        double tileHeight = contentWidth;
+
+        if (delegate is SliverGridDelegateWithMaxCrossAxisExtent) {
+          crossSpacing = delegate.crossAxisSpacing;
+          mainSpacing = delegate.mainAxisSpacing;
+
+          final availableWidth = contentWidth;
+          final maxExtent = delegate.maxCrossAxisExtent;
+          if (availableWidth <= 0) {
+            _lastColumnCount = 1;
+            tileWidth = 0;
+            tileHeight = 0;
+          } else {
+            _lastColumnCount = math.max(1, (availableWidth / (maxExtent + crossSpacing)).ceil());
+
+            tileWidth = (availableWidth - (_lastColumnCount - 1) * crossSpacing) / _lastColumnCount;
+            tileHeight = tileWidth / delegate.childAspectRatio;
+          }
+        }
+
+        _lastTileWidth = tileWidth;
+        _lastTileHeight = tileHeight;
+        _lastCrossSpacing = crossSpacing;
+        _lastMainSpacing = mainSpacing;
+
+        return GridView.builder(
+          padding: widget.padding,
+          gridDelegate: widget.gridDelegate,
+          physics: widget.physics,
+          itemCount: _items.length,
+          itemBuilder: (context, index) {
+            final game = _items[index];
+            final gameIdentity = _gameIdentity(game);
+
+            Widget child = KeyedSubtree(
+              key: ValueKey(gameIdentity),
+              child: widget.itemBuilder(context, game, const AlwaysStoppedAnimation<double>(1)),
+            );
+
+            final moveSnapshot = _moveSnapshotsById[gameIdentity];
+            final moveRevision = _moveRevisionById[gameIdentity];
+            final isCurrentMove = moveRevision == _moveRevision;
+            if (moveSnapshot != null && isCurrentMove && moveRevision != null) {
+              final oldColumns = moveSnapshot.oldColumnCount <= 0 ? 1 : moveSnapshot.oldColumnCount;
+              final newColumns = _lastColumnCount <= 0 ? 1 : _lastColumnCount;
+
+              final oldRow = moveSnapshot.oldIndex ~/ oldColumns;
+              final oldCol = moveSnapshot.oldIndex % oldColumns;
+              final newRow = moveSnapshot.newIndex ~/ newColumns;
+              final newCol = moveSnapshot.newIndex % newColumns;
+
+              final oldX = oldCol * (moveSnapshot.oldTileWidth + moveSnapshot.oldCrossSpacing);
+              final oldY = oldRow * (moveSnapshot.oldTileHeight + moveSnapshot.oldMainSpacing);
+              final newX = newCol * (tileWidth + crossSpacing);
+              final newY = newRow * (tileHeight + mainSpacing);
+
+              final pixelOffset = Offset(oldX - newX, oldY - newY);
+              final moveCacheKey = _moveKey(gameIdentity, moveRevision);
+              final columnsChanged = oldColumns != newColumns;
+              final oldGridWidth =
+                  oldColumns * moveSnapshot.oldTileWidth + math.max(0, oldColumns - 1) * moveSnapshot.oldCrossSpacing;
+              final newGridWidth = newColumns * tileWidth + math.max(0, newColumns - 1) * crossSpacing;
+              final maxReasonableDx = math.max(oldGridWidth, newGridWidth) * 1.05;
+
+              final rowDelta = (oldRow - newRow).abs();
+              final rowStep = math.max(
+                moveSnapshot.oldTileHeight + moveSnapshot.oldMainSpacing,
+                tileHeight + mainSpacing,
+              );
+              final maxReasonableDy = rowStep * math.max(1, rowDelta + 1) * 1.1;
+
+              final offsetLooksInvalid =
+                  pixelOffset.dx.abs() > maxReasonableDx || pixelOffset.dy.abs() > maxReasonableDy;
+
+              if (!columnsChanged && !offsetLooksInvalid && pixelOffset != Offset.zero) {
+                final moveStartOffset = _moveStartOffsetByKey[moveCacheKey] ?? pixelOffset;
+                _moveStartOffsetByKey[moveCacheKey] = moveStartOffset;
+
+                child = TweenAnimationBuilder<Offset>(
+                  key: ValueKey('move-$gameIdentity-$moveRevision'),
+                  tween: Tween(begin: moveStartOffset, end: Offset.zero),
+                  duration: const Duration(milliseconds: 500),
+                  curve: Curves.easeInOutCubic,
+                  onEnd: () => _completeMoveAnimation(gameIdentity, moveRevision),
+                  child: child,
+                  builder: (context, value, child) {
+                    return Transform.translate(offset: value, child: child);
+                  },
+                );
+              } else {
+                _scheduleDiscardMoveAnimation(gameIdentity, moveRevision);
+              }
+            }
+
+            final insertRevision = _insertRevisionById[gameIdentity];
+            final isNewlyInserted = insertRevision == _moveRevision;
+            if (isNewlyInserted && insertRevision != null) {
+              child = TweenAnimationBuilder<Offset>(
+                key: ValueKey('insert-$gameIdentity-$insertRevision'),
+                tween: Tween(begin: const Offset(0, 0.12), end: Offset.zero),
+                duration: const Duration(milliseconds: 350),
+                curve: Curves.easeOutCubic,
+                onEnd: () => _completeInsertAnimation(gameIdentity, insertRevision),
+                child: child,
+                builder: (context, value, child) {
+                  return FractionalTranslation(translation: value, child: child);
+                },
+              );
+            }
+
+            return child;
+          },
+        );
+      },
+    );
+  }
+}
+
+enum GameLibraryFilter { all, platform, readyToPlay, lastPlayed }
+
 class _DashboardPageState extends State<DashboardPage> {
-  final GlobalKey<AnimatedGridState> _gridKey = GlobalKey<AnimatedGridState>();
+  final TextEditingController _searchController = TextEditingController();
   List<Game> _games = [];
   Timer? _sessionCheckTimer;
   final Set<String> _launchingGames = {};
+  String _searchQuery = '';
+  GameLibraryFilter _selectedFilter = GameLibraryFilter.platform;
 
   @override
   void initState() {
@@ -44,10 +396,346 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   void dispose() {
     _sessionCheckTimer?.cancel();
+    _searchController.dispose();
     super.dispose();
   }
 
-  void _onPlayGame(BuildContext context, Game game) {
+  List<Game> _filterGames(List<Game> games) {
+    Iterable<Game> filtered = games;
+    final query = _searchQuery.trim().toLowerCase();
+
+    if (query.isNotEmpty) {
+      filtered = filtered.where((game) {
+        final name = game.name.toLowerCase();
+        final description = (game.description ?? '').toLowerCase();
+        return name.contains(query) || description.contains(query);
+      });
+    }
+
+    return filtered.toList();
+  }
+
+  Widget _buildLibraryControls(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Spacer(),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 360),
+                child: TextField(
+                  controller: _searchController,
+                  onChanged: (value) {
+                    setState(() {
+                      _searchQuery = value;
+                    });
+                  },
+                  decoration: InputDecoration(
+                    hintText: 'Search games',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            tooltip: 'Clear search',
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() {
+                                _searchQuery = '';
+                              });
+                            },
+                            icon: const Icon(Icons.close),
+                          )
+                        : null,
+                    filled: true,
+                    fillColor: colorScheme.surfaceContainerLow,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            alignment: WrapAlignment.center,
+            runAlignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ChoiceChip(
+                label: const Text('All Games'),
+                selected: _selectedFilter == GameLibraryFilter.all,
+                onSelected: (_) {
+                  setState(() {
+                    _selectedFilter = GameLibraryFilter.all;
+                  });
+                },
+              ),
+              ChoiceChip(
+                label: const Text('Platform'),
+                selected: _selectedFilter == GameLibraryFilter.platform,
+                onSelected: (_) {
+                  setState(() {
+                    _selectedFilter = GameLibraryFilter.platform;
+                  });
+                },
+              ),
+              ChoiceChip(
+                label: const Text('Ready to Play'),
+                selected: _selectedFilter == GameLibraryFilter.readyToPlay,
+                onSelected: (_) {
+                  setState(() {
+                    _selectedFilter = GameLibraryFilter.readyToPlay;
+                  });
+                },
+              ),
+              ChoiceChip(
+                label: const Text('Last Played'),
+                selected: _selectedFilter == GameLibraryFilter.lastPlayed,
+                onSelected: (_) {
+                  setState(() {
+                    _selectedFilter = GameLibraryFilter.lastPlayed;
+                  });
+                },
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Game> _applySelectedFilter(List<Game> games) {
+    switch (_selectedFilter) {
+      case GameLibraryFilter.all:
+      case GameLibraryFilter.platform:
+        return List<Game>.from(games);
+      case GameLibraryFilter.readyToPlay:
+        return games.where(_isGameReadyToPlay).toList();
+      case GameLibraryFilter.lastPlayed:
+        final playedGames = games.where((game) => game.lastPlayed != null).toList();
+        playedGames.sort((a, b) => b.lastPlayed!.compareTo(a.lastPlayed!));
+        return playedGames;
+    }
+  }
+
+  bool _isGameReadyToPlay(Game game) {
+    if (game.type?.toLowerCase() == 'steam') {
+      return true;
+    }
+    final installPath = game.installPath;
+    if (installPath == null || installPath.isEmpty) {
+      return false;
+    }
+    return Directory(installPath).existsSync();
+  }
+
+  Widget _buildFlatGamesGrid(List<Game> games) {
+    if (games.isEmpty) {
+      final colorScheme = Theme.of(context).colorScheme;
+      return Expanded(
+        child: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.search_off, size: 56, color: colorScheme.onSurfaceVariant),
+              const SizedBox(height: 12),
+              Text('No matching games', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 4),
+              Text(
+                'Try a different search or filter.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Expanded(
+      child: _AnimatedGameGrid(
+        key: ValueKey('flat-grid-${_selectedFilter.name}'),
+        games: games,
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 180,
+          childAspectRatio: 0.667,
+          crossAxisSpacing: 16,
+          mainAxisSpacing: 16,
+        ),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        itemBuilder: (context, game, animation) {
+          return _buildAnimatedGameCard(context, game, animation);
+        },
+      ),
+    );
+  }
+
+  Widget _buildGamesBySource(List<Game> games) {
+    if (games.isEmpty) {
+      final colorScheme = Theme.of(context).colorScheme;
+      return Expanded(
+        child: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.search_off, size: 56, color: colorScheme.onSurfaceVariant),
+              const SizedBox(height: 12),
+              Text('No matching games', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 4),
+              Text(
+                'Try a different search.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final groupedGames = <String, List<Game>>{};
+    for (final game in games) {
+      final group = _platformGroupLabel(game.type);
+      groupedGames.putIfAbsent(group, () => <Game>[]).add(game);
+    }
+
+    const preferredOrder = <String>['Local', 'Steam', 'Epic', 'GOG'];
+    final sortedGroups = groupedGames.entries.toList()
+      ..sort((a, b) {
+        final aIndex = preferredOrder.indexOf(a.key);
+        final bIndex = preferredOrder.indexOf(b.key);
+        final aRank = aIndex == -1 ? preferredOrder.length : aIndex;
+        final bRank = bIndex == -1 ? preferredOrder.length : bIndex;
+        if (aRank != bRank) {
+          return aRank.compareTo(bRank);
+        }
+        return a.key.compareTo(b.key);
+      });
+
+    return Expanded(
+      child: SingleChildScrollView(
+        key: const ValueKey('source-list-platform'),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var index = 0; index < sortedGroups.length; index++) ...[
+              _buildGamesSection(sortedGroups[index].key, sortedGroups[index].value),
+              if (index < sortedGroups.length - 1) const SizedBox(height: 20),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _platformGroupLabel(String? rawType) {
+    final normalized = rawType?.trim().toLowerCase() ?? '';
+    if (normalized.isEmpty ||
+        normalized == 'local' ||
+        normalized == 'custom' ||
+        normalized == 'archive' ||
+        normalized == 'standalone') {
+      return 'Local';
+    }
+
+    if (normalized == 'steam') {
+      return 'Steam';
+    }
+
+    if (normalized == 'epic') {
+      return 'Epic';
+    }
+
+    if (normalized == 'gog') {
+      return 'GOG';
+    }
+
+    return normalized
+        .split(RegExp(r'[_\s-]+'))
+        .where((part) => part.isNotEmpty)
+        .map((part) => '${part[0].toUpperCase()}${part.substring(1)}')
+        .join(' ');
+  }
+
+  Widget _buildGamesSection(String title, List<Game> games) {
+    final textTheme = Theme.of(context).textTheme;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 12),
+        if (games.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+            decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+            child: Text(
+              'No games in this category',
+              style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+            ),
+          )
+        else
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const maxCrossAxisExtent = 180.0;
+              const spacing = 16.0;
+              const childAspectRatio = 0.667;
+
+              final columns = math.max(1, (constraints.maxWidth / (maxCrossAxisExtent + spacing)).ceil());
+              final tileWidth = (constraints.maxWidth - (columns - 1) * spacing) / columns;
+              final tileHeight = tileWidth / childAspectRatio;
+              final rows = (games.length / columns).ceil();
+              final gridHeight = rows * tileHeight + math.max(0, rows - 1) * spacing;
+
+              return SizedBox(
+                height: gridHeight,
+                child: _AnimatedGameGrid(
+                  key: ValueKey('group-grid-$title'),
+                  games: games,
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: maxCrossAxisExtent,
+                    childAspectRatio: childAspectRatio,
+                    crossAxisSpacing: spacing,
+                    mainAxisSpacing: spacing,
+                  ),
+                  padding: EdgeInsets.zero,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemBuilder: (context, game, animation) {
+                    return _buildAnimatedGameCard(context, game, animation);
+                  },
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  void _updateCurrentGames(List<Game> newGames) {
+    if (!mounted) return;
+    _games = List<Game>.from(newGames);
+  }
+
+  Widget _buildContentFromGames(List<Game> games) {
+    final filteredGames = _applySelectedFilter(games);
+
+    return Column(
+      children: [
+        _buildLibraryControls(context),
+        if (_selectedFilter == GameLibraryFilter.platform)
+          _buildGamesBySource(filteredGames)
+        else
+          _buildFlatGamesGrid(filteredGames),
+      ],
+    );
+  }
+
+  void _onLaunchGame(BuildContext context, Game game) {
     // Prevent launching if already in progress
     if (_launchingGames.contains(game.id)) return;
 
@@ -115,42 +803,7 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
-  void _updateGameList(List<Game> newGames) {
-    if (!mounted) return;
-
-    final oldGames = List<Game>.from(_games);
-    final oldIds = oldGames.map((g) => g.id).toSet();
-    final newIds = newGames.map((g) => g.id).toSet();
-
-    // Find removed games
-    final removedIds = oldIds.difference(newIds);
-    for (final id in removedIds) {
-      final index = _games.indexWhere((g) => g.id == id);
-      if (index != -1) {
-        final removedGame = _games[index];
-        _games.removeAt(index);
-        _gridKey.currentState?.removeItem(
-          index,
-          (context, animation) => _buildAnimatedGameCard(context, removedGame, animation),
-          duration: const Duration(milliseconds: 300),
-        );
-      }
-    }
-
-    // Find added games
-    final addedIds = newIds.difference(oldIds);
-    for (final id in addedIds) {
-      final game = newGames.firstWhere((g) => g.id == id);
-      final newIndex = newGames.indexOf(game);
-      _games.insert(newIndex, game);
-      _gridKey.currentState?.insertItem(newIndex, duration: const Duration(milliseconds: 400));
-    }
-
-    // Update the list to match the new order
-    _games = List<Game>.from(newGames);
-  }
-
-  Widget _buildAnimatedGameCard(BuildContext context, Game game, Animation<double> animation) {
+  Widget _buildAnimatedGameCard(BuildContext context, Game game, Animation<double> animation, {Key? key}) {
     final gameBloc = context.read<GameBloc>();
     final isRunning = gameBloc.launcherService?.sessionTracker?.isTracking(game.id) ?? false;
     final isLaunching = _launchingGames.contains(game.id);
@@ -167,13 +820,14 @@ class _DashboardPageState extends State<DashboardPage> {
     }
 
     return ScaleTransition(
+      key: key,
       scale: CurvedAnimation(parent: animation, curve: Curves.easeOutBack, reverseCurve: Curves.easeInBack),
       child: FadeTransition(
         opacity: animation,
         child: GameCard(
           game: game,
           onTap: () => context.push('/game/${game.id}', extra: game),
-          onPlay: () => _onPlayGame(context, game),
+          onPlay: () => _onLaunchGame(context, game),
           onStop: () => _onStopGame(context, game),
           isRunning: isRunning,
           isLaunching: isLaunching,
@@ -210,26 +864,7 @@ class _DashboardPageState extends State<DashboardPage> {
             if (state.message.contains('Failed to launch')) {
               // Keep showing the current games - don't reload the entire page
               if (_games.isNotEmpty) {
-                return Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: AnimatedGrid(
-                    key: _gridKey,
-                    initialItemCount: _games.length,
-                    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 180,
-                      childAspectRatio: 0.667,
-                      crossAxisSpacing: 16,
-                      mainAxisSpacing: 16,
-                    ),
-                    itemBuilder: (context, index, animation) {
-                      if (index >= _games.length) {
-                        return const SizedBox.shrink();
-                      }
-                      final game = _games[index];
-                      return _buildAnimatedGameCard(context, game, animation);
-                    },
-                  ),
-                );
+                return _buildContentFromGames(_games);
               }
               return const SizedBox.shrink();
             }
@@ -292,32 +927,15 @@ class _DashboardPageState extends State<DashboardPage> {
                 ),
               );
             }
-            // Update the game list and trigger animations
+
+            final visibleGames = _filterGames(state.games);
+
+            // Keep cached view data for launch-failure fallback state.
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              _updateGameList(state.games);
+              _updateCurrentGames(visibleGames);
             });
 
-            return Container(
-              color: Theme.of(context).colorScheme.surface,
-              child: AnimatedGrid(
-                padding: const EdgeInsets.all(16),
-                key: _gridKey,
-                initialItemCount: state.games.length,
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 180,
-                  childAspectRatio: 0.667, // 300x450 aspect ratio (2:3)
-                  crossAxisSpacing: 16,
-                  mainAxisSpacing: 16,
-                ),
-                itemBuilder: (context, index, animation) {
-                  if (index >= state.games.length) {
-                    return const SizedBox.shrink();
-                  }
-                  final game = state.games[index];
-                  return _buildAnimatedGameCard(context, game, animation);
-                },
-              ),
-            );
+            return Container(color: Theme.of(context).colorScheme.surface, child: _buildContentFromGames(visibleGames));
           }
           return const SizedBox.shrink();
         },

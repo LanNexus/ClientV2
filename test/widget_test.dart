@@ -6,7 +6,7 @@
 // tree, read text, and verify that the values of widget properties are correct.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:LanNexus/app.dart';
+import 'package:lannexus/app.dart';
 
 void main() {
   testWidgets('App smoke test - renders without crashing', (WidgetTester tester) async {
