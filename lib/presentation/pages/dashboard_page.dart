@@ -59,6 +59,110 @@ class _MoveSnapshot {
   });
 }
 
+class _PlatformSectionData {
+  final String id;
+  final String title;
+  final List<Game> games;
+
+  const _PlatformSectionData({required this.id, required this.title, required this.games});
+}
+
+class _AnimatedPlatformSectionList extends StatefulWidget {
+  final List<_PlatformSectionData> sections;
+  final Widget Function(String title, List<Game> games) sectionBuilder;
+
+  const _AnimatedPlatformSectionList({required this.sections, required this.sectionBuilder});
+
+  @override
+  State<_AnimatedPlatformSectionList> createState() => _AnimatedPlatformSectionListState();
+}
+
+class _AnimatedPlatformSectionListState extends State<_AnimatedPlatformSectionList> {
+  final GlobalKey<AnimatedListState> _listKey = GlobalKey<AnimatedListState>();
+  late List<_PlatformSectionData> _sections;
+
+  @override
+  void initState() {
+    super.initState();
+    _sections = List<_PlatformSectionData>.from(widget.sections);
+  }
+
+  @override
+  void didUpdateWidget(covariant _AnimatedPlatformSectionList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncSections(widget.sections);
+  }
+
+  void _syncSections(List<_PlatformSectionData> nextSections) {
+    final nextIds = nextSections.map((section) => section.id).toSet();
+
+    for (int i = _sections.length - 1; i >= 0; i--) {
+      final removed = _sections[i];
+      if (nextIds.contains(removed.id)) {
+        continue;
+      }
+
+      _sections.removeAt(i);
+      _listKey.currentState?.removeItem(
+        i,
+        (context, animation) => _buildAnimatedSection(removed, animation),
+        duration: const Duration(milliseconds: 320),
+      );
+    }
+
+    for (int i = 0; i < nextSections.length; i++) {
+      final next = nextSections[i];
+      if (i < _sections.length && _sections[i].id == next.id) {
+        _sections[i] = next;
+        continue;
+      }
+
+      final existingIndex = _sections.indexWhere((section) => section.id == next.id);
+      if (existingIndex != -1) {
+        _sections.removeAt(existingIndex);
+        _sections.insert(i, next);
+        continue;
+      }
+
+      _sections.insert(i, next);
+      _listKey.currentState?.insertItem(i, duration: const Duration(milliseconds: 320));
+    }
+
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  Widget _buildAnimatedSection(_PlatformSectionData section, Animation<double> animation) {
+    final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+
+    return SizeTransition(
+      sizeFactor: curved,
+      alignment: Alignment.topCenter,
+      child: FadeTransition(
+        opacity: curved,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 20),
+          child: widget.sectionBuilder(section.title, section.games),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedList(
+      key: _listKey,
+      initialItemCount: _sections.length,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemBuilder: (context, index, animation) {
+        final section = _sections[index];
+        return _buildAnimatedSection(section, animation);
+      },
+    );
+  }
+}
+
 class _AnimatedGameGridState extends State<_AnimatedGameGrid> {
   late List<Game> _items;
   final Map<String, _MoveSnapshot> _moveSnapshotsById = {};
@@ -136,12 +240,6 @@ class _AnimatedGameGridState extends State<_AnimatedGameGrid> {
       for (int i = 0; i < currentGames.length; i++) _gameIdentity(currentGames[i]): i,
     };
 
-    // Large diffs are usually caused by search/filter changes. In those cases,
-    // skip move-origin animation to avoid cards flying from stale far positions.
-    final removedCount = currentIdentities.where((id) => !nextIdentities.contains(id)).length;
-    final addedCount = nextIdentities.where((id) => !currentIdentities.contains(id)).length;
-    final isMajorReshuffle = removedCount + addedCount > 3;
-
     _moveRevision++;
     _moveSnapshotsById.clear();
     _insertRevisionById.clear();
@@ -158,10 +256,6 @@ class _AnimatedGameGridState extends State<_AnimatedGameGrid> {
         continue;
       }
       if (previousIndex == i) continue;
-
-      if (isMajorReshuffle) {
-        continue;
-      }
 
       if (_lastTileWidth > 0 && _lastTileHeight > 0) {
         _moveSnapshotsById[gameId] = _MoveSnapshot(
@@ -371,6 +465,7 @@ class _DashboardPageState extends State<DashboardPage> {
   final TextEditingController _searchController = TextEditingController();
   List<Game> _games = [];
   Timer? _sessionCheckTimer;
+  Timer? _searchDebounceTimer;
   final Set<String> _launchingGames = {};
   String _searchQuery = '';
   GameLibraryFilter _selectedFilter = GameLibraryFilter.platform;
@@ -396,8 +491,26 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   void dispose() {
     _sessionCheckTimer?.cancel();
+    _searchDebounceTimer?.cancel();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounceTimer?.cancel();
+    _searchDebounceTimer = Timer(const Duration(milliseconds: 120), () {
+      if (!mounted) return;
+
+      final currentNormalized = _searchQuery.trim().toLowerCase();
+      final nextNormalized = value.trim().toLowerCase();
+      if (currentNormalized == nextNormalized) {
+        return;
+      }
+
+      setState(() {
+        _searchQuery = value;
+      });
+    });
   }
 
   List<Game> _filterGames(List<Game> games) {
@@ -430,11 +543,7 @@ class _DashboardPageState extends State<DashboardPage> {
                 constraints: const BoxConstraints(maxWidth: 360),
                 child: TextField(
                   controller: _searchController,
-                  onChanged: (value) {
-                    setState(() {
-                      _searchQuery = value;
-                    });
-                  },
+                  onChanged: _onSearchChanged,
                   decoration: InputDecoration(
                     hintText: 'Search games',
                     prefixIcon: const Icon(Icons.search),
@@ -442,6 +551,7 @@ class _DashboardPageState extends State<DashboardPage> {
                         ? IconButton(
                             tooltip: 'Clear search',
                             onPressed: () {
+                              _searchDebounceTimer?.cancel();
                               _searchController.clear();
                               setState(() {
                                 _searchQuery = '';
@@ -614,19 +724,15 @@ class _DashboardPageState extends State<DashboardPage> {
         return a.key.compareTo(b.key);
       });
 
+    final sections = sortedGroups
+        .map((entry) => _PlatformSectionData(id: entry.key, title: entry.key, games: entry.value))
+        .toList();
+
     return Expanded(
       child: SingleChildScrollView(
         key: const ValueKey('source-list-platform'),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (var index = 0; index < sortedGroups.length; index++) ...[
-              _buildGamesSection(sortedGroups[index].key, sortedGroups[index].value),
-              if (index < sortedGroups.length - 1) const SizedBox(height: 20),
-            ],
-          ],
-        ),
+        child: _AnimatedPlatformSectionList(sections: sections, sectionBuilder: _buildGamesSection),
       ),
     );
   }
