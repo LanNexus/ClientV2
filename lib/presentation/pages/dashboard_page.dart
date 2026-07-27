@@ -106,7 +106,7 @@ class _AnimatedPlatformSectionListState extends State<_AnimatedPlatformSectionLi
       _listKey.currentState?.removeItem(
         i,
         (context, animation) => _buildAnimatedSection(removed, animation),
-        duration: const Duration(milliseconds: 320),
+        duration: const Duration(milliseconds: 350),
       );
     }
 
@@ -125,7 +125,7 @@ class _AnimatedPlatformSectionListState extends State<_AnimatedPlatformSectionLi
       }
 
       _sections.insert(i, next);
-      _listKey.currentState?.insertItem(i, duration: const Duration(milliseconds: 320));
+      _listKey.currentState?.insertItem(i, duration: const Duration(milliseconds: 350));
     }
 
     if (!mounted) return;
@@ -422,7 +422,7 @@ class _AnimatedGameGridState extends State<_AnimatedGameGrid> {
                 child = TweenAnimationBuilder<Offset>(
                   key: ValueKey('move-$gameIdentity-$moveRevision'),
                   tween: Tween(begin: moveStartOffset, end: Offset.zero),
-                  duration: const Duration(milliseconds: 500),
+                  duration: const Duration(milliseconds: 350),
                   curve: Curves.easeInOutCubic,
                   onEnd: () => _completeMoveAnimation(gameIdentity, moveRevision),
                   child: child,
