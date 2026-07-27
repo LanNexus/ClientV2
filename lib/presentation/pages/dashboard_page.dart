@@ -4,13 +4,16 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import '../../data/services/app_settings_service.dart';
 import '../../domain/entities/game.dart';
 import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
 import '../bloc/game/game_state.dart';
+import '../widgets/cached_network_image.dart';
 import '../widgets/game_card.dart';
 import '../widgets/server_booting_dialog.dart';
 import '../../core/utils/app_notification_service.dart';
+import '../../core/utils/platform_section_state_store.dart';
 
 class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key});
@@ -57,6 +60,380 @@ class _MoveSnapshot {
     required this.oldCrossSpacing,
     required this.oldMainSpacing,
   });
+}
+
+class _ListMoveSnapshot {
+  final int oldIndex;
+  final int newIndex;
+
+  const _ListMoveSnapshot({required this.oldIndex, required this.newIndex});
+}
+
+class _AnimatedGameList extends StatefulWidget {
+  final List<Game> games;
+  final Widget Function(BuildContext context, Game game) itemBuilder;
+  final EdgeInsetsGeometry padding;
+  final ScrollPhysics? physics;
+  final bool shrinkWrap;
+  final double separatorHeight;
+
+  const _AnimatedGameList({
+    required this.games,
+    required this.itemBuilder,
+    this.padding = EdgeInsets.zero,
+    this.physics,
+    this.shrinkWrap = false,
+    this.separatorHeight = 4,
+    super.key,
+  });
+
+  @override
+  State<_AnimatedGameList> createState() => _AnimatedGameListState();
+}
+
+class _AnimatedGameListState extends State<_AnimatedGameList> {
+  static const double _estimatedRowHeight = 42;
+
+  late List<Game> _items;
+  final Map<String, _ListMoveSnapshot> _moveSnapshotsById = {};
+  final Map<String, int> _moveRevisionById = {};
+  final Map<String, int> _insertRevisionById = {};
+  final Map<String, double> _moveStartDyByKey = {};
+  final Set<String> _pendingMoveDiscardKeys = {};
+  int _moveRevision = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _items = List<Game>.from(widget.games);
+  }
+
+  String _gameIdentity(Game game) {
+    final id = game.id.trim();
+    if (id.isNotEmpty) {
+      return 'id:$id';
+    }
+
+    final gameId = (game.gameID ?? '').trim();
+    if (gameId.isNotEmpty) {
+      return 'game-id:$gameId';
+    }
+
+    final normalizedName = game.name.trim().toLowerCase();
+    final normalizedType = (game.type ?? '').trim().toLowerCase();
+    final normalizedInstallPath = (game.installPath ?? '').trim().toLowerCase();
+    return 'fallback:$normalizedName|$normalizedType|$normalizedInstallPath';
+  }
+
+  @override
+  void didUpdateWidget(covariant _AnimatedGameList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldSignature = oldWidget.games.map(_gameIdentity).join('|');
+    final newSignature = widget.games.map(_gameIdentity).join('|');
+    if (oldWidget.games.length != widget.games.length || oldSignature != newSignature) {
+      _syncItems(widget.games);
+    }
+  }
+
+  void _syncItems(List<Game> nextGames) {
+    final currentGames = List<Game>.from(_items);
+    final currentIdentities = currentGames.map(_gameIdentity).toList();
+    final nextIdentities = nextGames.map(_gameIdentity).toList();
+
+    final hasCurrentDuplicateIds = currentIdentities.toSet().length != currentIdentities.length;
+    final hasNextDuplicateIds = nextIdentities.toSet().length != nextIdentities.length;
+
+    if (hasCurrentDuplicateIds || hasNextDuplicateIds) {
+      _moveRevision++;
+      _moveSnapshotsById.clear();
+      _moveRevisionById.clear();
+      _insertRevisionById.clear();
+      _moveStartDyByKey.clear();
+      _pendingMoveDiscardKeys.clear();
+      if (!mounted) return;
+      setState(() {
+        _items = List<Game>.from(nextGames);
+      });
+      return;
+    }
+
+    final previousIndexById = <String, int>{
+      for (int i = 0; i < currentGames.length; i++) _gameIdentity(currentGames[i]): i,
+    };
+
+    _moveRevision++;
+    _moveSnapshotsById.clear();
+    _insertRevisionById.clear();
+    _moveStartDyByKey.clear();
+
+    final nextIds = nextGames.map(_gameIdentity).toSet();
+
+    for (int i = 0; i < nextGames.length; i++) {
+      final game = nextGames[i];
+      final gameId = _gameIdentity(game);
+      final previousIndex = previousIndexById[gameId];
+      if (previousIndex == null) {
+        _insertRevisionById[gameId] = _moveRevision;
+        continue;
+      }
+      if (previousIndex == i) continue;
+
+      _moveSnapshotsById[gameId] = _ListMoveSnapshot(oldIndex: previousIndex, newIndex: i);
+      _moveRevisionById[gameId] = _moveRevision;
+    }
+
+    _moveRevisionById.removeWhere((gameId, _) => !nextIds.contains(gameId));
+    _insertRevisionById.removeWhere((gameId, _) => !nextIds.contains(gameId));
+
+    if (!mounted) return;
+    setState(() {
+      _items = List<Game>.from(nextGames);
+    });
+  }
+
+  String _moveKey(String gameId, int revision) => '$gameId-$revision';
+
+  void _completeMoveAnimation(String gameId, int revision) {
+    if (!mounted || _moveRevisionById[gameId] != revision) {
+      return;
+    }
+
+    setState(() {
+      _moveRevisionById.remove(gameId);
+      _moveSnapshotsById.remove(gameId);
+      _moveStartDyByKey.remove(_moveKey(gameId, revision));
+    });
+  }
+
+  void _scheduleDiscardMoveAnimation(String gameId, int revision) {
+    final moveKey = _moveKey(gameId, revision);
+    if (_pendingMoveDiscardKeys.contains(moveKey)) {
+      return;
+    }
+
+    _pendingMoveDiscardKeys.add(moveKey);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pendingMoveDiscardKeys.remove(moveKey);
+      if (!mounted || _moveRevisionById[gameId] != revision) {
+        return;
+      }
+
+      setState(() {
+        _moveRevisionById.remove(gameId);
+        _moveSnapshotsById.remove(gameId);
+        _moveStartDyByKey.remove(moveKey);
+      });
+    });
+  }
+
+  void _completeInsertAnimation(String gameId, int revision) {
+    if (!mounted || _insertRevisionById[gameId] != revision) {
+      return;
+    }
+
+    setState(() {
+      _insertRevisionById.remove(gameId);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rowStep = _estimatedRowHeight + widget.separatorHeight;
+
+    return ListView.separated(
+      padding: widget.padding,
+      physics: widget.physics,
+      shrinkWrap: widget.shrinkWrap,
+      itemCount: _items.length,
+      itemBuilder: (context, index) {
+        final game = _items[index];
+        final gameIdentity = _gameIdentity(game);
+
+        Widget child = KeyedSubtree(key: ValueKey(gameIdentity), child: widget.itemBuilder(context, game));
+
+        final moveSnapshot = _moveSnapshotsById[gameIdentity];
+        final moveRevision = _moveRevisionById[gameIdentity];
+        final isCurrentMove = moveRevision == _moveRevision;
+        if (moveSnapshot != null && isCurrentMove && moveRevision != null) {
+          final pixelDy = (moveSnapshot.oldIndex - moveSnapshot.newIndex) * rowStep;
+          final moveCacheKey = _moveKey(gameIdentity, moveRevision);
+          final maxReasonableDy = rowStep * (_items.length + 1);
+          final offsetLooksInvalid = pixelDy.abs() > maxReasonableDy;
+
+          if (!offsetLooksInvalid && pixelDy != 0) {
+            final moveStartDy = _moveStartDyByKey[moveCacheKey] ?? pixelDy;
+            _moveStartDyByKey[moveCacheKey] = moveStartDy;
+
+            child = TweenAnimationBuilder<double>(
+              key: ValueKey('list-move-$gameIdentity-$moveRevision'),
+              tween: Tween(begin: moveStartDy, end: 0),
+              duration: const Duration(milliseconds: 350),
+              curve: Curves.easeInOutCubic,
+              onEnd: () => _completeMoveAnimation(gameIdentity, moveRevision),
+              child: child,
+              builder: (context, value, child) {
+                return Transform.translate(offset: Offset(0, value), child: child);
+              },
+            );
+          } else {
+            _scheduleDiscardMoveAnimation(gameIdentity, moveRevision);
+          }
+        }
+
+        final insertRevision = _insertRevisionById[gameIdentity];
+        final isNewlyInserted = insertRevision == _moveRevision;
+        if (isNewlyInserted && insertRevision != null) {
+          child = TweenAnimationBuilder<Offset>(
+            key: ValueKey('list-insert-$gameIdentity-$insertRevision'),
+            tween: Tween(begin: const Offset(0, 0.08), end: Offset.zero),
+            duration: const Duration(milliseconds: 350),
+            curve: Curves.easeOutCubic,
+            onEnd: () => _completeInsertAnimation(gameIdentity, insertRevision),
+            child: child,
+            builder: (context, value, child) {
+              return FractionalTranslation(translation: value, child: child);
+            },
+          );
+        }
+
+        return child;
+      },
+      separatorBuilder: (_, _) => SizedBox(height: widget.separatorHeight),
+    );
+  }
+}
+
+class _AnimatedFlatGameList extends StatefulWidget {
+  final List<Game> games;
+  final Widget Function(BuildContext context, Game game) itemBuilder;
+  final EdgeInsetsGeometry padding;
+  final double separatorHeight;
+
+  const _AnimatedFlatGameList({
+    required this.games,
+    required this.itemBuilder,
+    this.padding = EdgeInsets.zero,
+    this.separatorHeight = 4,
+    super.key,
+  });
+
+  @override
+  State<_AnimatedFlatGameList> createState() => _AnimatedFlatGameListState();
+}
+
+class _AnimatedFlatGameListState extends State<_AnimatedFlatGameList> {
+  final GlobalKey<AnimatedListState> _listKey = GlobalKey<AnimatedListState>();
+  late List<Game> _items;
+
+  @override
+  void initState() {
+    super.initState();
+    _items = List<Game>.from(widget.games);
+  }
+
+  String _gameIdentity(Game game) {
+    final id = game.id.trim();
+    if (id.isNotEmpty) {
+      return 'id:$id';
+    }
+
+    final gameId = (game.gameID ?? '').trim();
+    if (gameId.isNotEmpty) {
+      return 'game-id:$gameId';
+    }
+
+    final normalizedName = game.name.trim().toLowerCase();
+    final normalizedType = (game.type ?? '').trim().toLowerCase();
+    final normalizedInstallPath = (game.installPath ?? '').trim().toLowerCase();
+    return 'fallback:$normalizedName|$normalizedType|$normalizedInstallPath';
+  }
+
+  @override
+  void didUpdateWidget(covariant _AnimatedFlatGameList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldSignature = oldWidget.games.map(_gameIdentity).join('|');
+    final newSignature = widget.games.map(_gameIdentity).join('|');
+    if (oldWidget.games.length != widget.games.length || oldSignature != newSignature) {
+      _syncItems(widget.games);
+    }
+  }
+
+  void _syncItems(List<Game> nextGames) {
+    final nextIds = nextGames.map(_gameIdentity).toSet();
+
+    for (int i = _items.length - 1; i >= 0; i--) {
+      final removed = _items[i];
+      if (nextIds.contains(_gameIdentity(removed))) {
+        continue;
+      }
+
+      _items.removeAt(i);
+      _listKey.currentState?.removeItem(
+        i,
+        (context, animation) => _buildAnimatedRow(context, removed, animation),
+        duration: const Duration(milliseconds: 350),
+      );
+    }
+
+    for (int i = 0; i < nextGames.length; i++) {
+      final next = nextGames[i];
+      final nextId = _gameIdentity(next);
+
+      if (i < _items.length && _gameIdentity(_items[i]) == nextId) {
+        _items[i] = next;
+        continue;
+      }
+
+      final existingIndex = _items.indexWhere((game) => _gameIdentity(game) == nextId);
+      if (existingIndex != -1) {
+        final moved = _items.removeAt(existingIndex);
+        _listKey.currentState?.removeItem(
+          existingIndex,
+          (context, animation) => _buildAnimatedRow(context, moved, animation),
+          duration: const Duration(milliseconds: 350),
+        );
+
+        _items.insert(i, next);
+        _listKey.currentState?.insertItem(i, duration: const Duration(milliseconds: 350));
+        continue;
+      }
+
+      _items.insert(i, next);
+      _listKey.currentState?.insertItem(i, duration: const Duration(milliseconds: 350));
+    }
+
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  Widget _buildAnimatedRow(BuildContext context, Game game, Animation<double> animation) {
+    final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+
+    return SizeTransition(
+      sizeFactor: curved,
+      alignment: Alignment.topCenter,
+      child: FadeTransition(
+        opacity: curved,
+        child: Padding(
+          padding: EdgeInsets.only(bottom: widget.separatorHeight),
+          child: widget.itemBuilder(context, game),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedList(
+      key: _listKey,
+      initialItemCount: _items.length,
+      padding: widget.padding,
+      itemBuilder: (context, index, animation) {
+        final game = _items[index];
+        return _buildAnimatedRow(context, game, animation);
+      },
+    );
+  }
 }
 
 class _PlatformSectionData {
@@ -461,7 +838,10 @@ class _AnimatedGameGridState extends State<_AnimatedGameGrid> {
 
 enum GameLibraryFilter { all, platform, readyToPlay, lastPlayed }
 
+enum GameLayoutMode { cards, list }
+
 class _DashboardPageState extends State<DashboardPage> {
+  final AppSettingsService _settingsService = AppSettingsService();
   final TextEditingController _searchController = TextEditingController();
   List<Game> _games = [];
   Timer? _sessionCheckTimer;
@@ -469,10 +849,16 @@ class _DashboardPageState extends State<DashboardPage> {
   final Set<String> _launchingGames = {};
   String _searchQuery = '';
   GameLibraryFilter _selectedFilter = GameLibraryFilter.platform;
+  GameLayoutMode _selectedLayoutMode = GameLayoutMode.cards;
+  final Map<String, bool> _sectionExpandedState = <String, bool>{};
 
   @override
   void initState() {
     super.initState();
+    _loadSectionExpansionState();
+    _loadDashboardLayoutMode();
+    _loadDashboardLibraryFilter();
+
     // Trigger load games when dashboard is opened
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<GameBloc>().add(LoadGames(context: context));
@@ -486,6 +872,21 @@ class _DashboardPageState extends State<DashboardPage> {
         });
       }
     });
+  }
+
+  Future<void> _loadSectionExpansionState() async {
+    final loadedStates = await PlatformSectionStateStore.loadStates();
+    if (!mounted) return;
+    setState(() {
+      _sectionExpandedState.addAll(loadedStates);
+    });
+  }
+
+  Future<void> _toggleSectionState(String sectionId, bool nextExpanded) async {
+    setState(() {
+      _sectionExpandedState[sectionId] = nextExpanded;
+    });
+    await PlatformSectionStateStore.updateState(sectionId, nextExpanded);
   }
 
   @override
@@ -511,6 +912,90 @@ class _DashboardPageState extends State<DashboardPage> {
         _searchQuery = value;
       });
     });
+  }
+
+  Future<void> _loadDashboardLayoutMode() async {
+    final modeValue = await _settingsService.getDashboardLayoutMode();
+    final mode = _dashboardLayoutModeFromValue(modeValue);
+    if (!mounted || _selectedLayoutMode == mode) return;
+
+    setState(() {
+      _selectedLayoutMode = mode;
+    });
+  }
+
+  Future<void> _loadDashboardLibraryFilter() async {
+    final filterValue = await _settingsService.getDashboardLibraryFilter();
+    final filter = _dashboardLibraryFilterFromValue(filterValue);
+    if (!mounted || _selectedFilter == filter) return;
+
+    setState(() {
+      _selectedFilter = filter;
+    });
+  }
+
+  GameLayoutMode _dashboardLayoutModeFromValue(String value) {
+    switch (value) {
+      case 'list':
+        return GameLayoutMode.list;
+      case 'cards':
+      default:
+        return GameLayoutMode.cards;
+    }
+  }
+
+  String _dashboardLayoutModeToValue(GameLayoutMode mode) {
+    switch (mode) {
+      case GameLayoutMode.list:
+        return 'list';
+      case GameLayoutMode.cards:
+        return 'cards';
+    }
+  }
+
+  GameLibraryFilter _dashboardLibraryFilterFromValue(String value) {
+    switch (value) {
+      case 'all':
+        return GameLibraryFilter.all;
+      case 'readyToPlay':
+        return GameLibraryFilter.readyToPlay;
+      case 'lastPlayed':
+        return GameLibraryFilter.lastPlayed;
+      case 'platform':
+      default:
+        return GameLibraryFilter.platform;
+    }
+  }
+
+  String _dashboardLibraryFilterToValue(GameLibraryFilter filter) {
+    switch (filter) {
+      case GameLibraryFilter.all:
+        return 'all';
+      case GameLibraryFilter.platform:
+        return 'platform';
+      case GameLibraryFilter.readyToPlay:
+        return 'readyToPlay';
+      case GameLibraryFilter.lastPlayed:
+        return 'lastPlayed';
+    }
+  }
+
+  Future<void> _updateLayoutMode(GameLayoutMode mode) async {
+    if (_selectedLayoutMode == mode) return;
+
+    setState(() {
+      _selectedLayoutMode = mode;
+    });
+    await _settingsService.setDashboardLayoutMode(_dashboardLayoutModeToValue(mode));
+  }
+
+  Future<void> _updateSelectedFilter(GameLibraryFilter filter) async {
+    if (_selectedFilter == filter) return;
+
+    setState(() {
+      _selectedFilter = filter;
+    });
+    await _settingsService.setDashboardLibraryFilter(_dashboardLibraryFilterToValue(filter));
   }
 
   List<Game> _filterGames(List<Game> games) {
@@ -568,6 +1053,33 @@ class _DashboardPageState extends State<DashboardPage> {
               ),
             ],
           ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(
+              spacing: 8,
+              children: [
+                Tooltip(
+                  message: 'Cards view',
+                  child: ChoiceChip(
+                    label: const Icon(Icons.grid_view_rounded, size: 18),
+                    showCheckmark: false,
+                    selected: _selectedLayoutMode == GameLayoutMode.cards,
+                    onSelected: (_) => _updateLayoutMode(GameLayoutMode.cards),
+                  ),
+                ),
+                Tooltip(
+                  message: 'List view',
+                  child: ChoiceChip(
+                    label: const Icon(Icons.view_list_rounded, size: 18),
+                    showCheckmark: false,
+                    selected: _selectedLayoutMode == GameLayoutMode.list,
+                    onSelected: (_) => _updateLayoutMode(GameLayoutMode.list),
+                  ),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 12),
           Wrap(
             alignment: WrapAlignment.center,
@@ -577,39 +1089,27 @@ class _DashboardPageState extends State<DashboardPage> {
             children: [
               ChoiceChip(
                 label: const Text('All Games'),
+                showCheckmark: false,
                 selected: _selectedFilter == GameLibraryFilter.all,
-                onSelected: (_) {
-                  setState(() {
-                    _selectedFilter = GameLibraryFilter.all;
-                  });
-                },
+                onSelected: (_) => _updateSelectedFilter(GameLibraryFilter.all),
               ),
               ChoiceChip(
                 label: const Text('Platform'),
+                showCheckmark: false,
                 selected: _selectedFilter == GameLibraryFilter.platform,
-                onSelected: (_) {
-                  setState(() {
-                    _selectedFilter = GameLibraryFilter.platform;
-                  });
-                },
+                onSelected: (_) => _updateSelectedFilter(GameLibraryFilter.platform),
               ),
               ChoiceChip(
                 label: const Text('Ready to Play'),
+                showCheckmark: false,
                 selected: _selectedFilter == GameLibraryFilter.readyToPlay,
-                onSelected: (_) {
-                  setState(() {
-                    _selectedFilter = GameLibraryFilter.readyToPlay;
-                  });
-                },
+                onSelected: (_) => _updateSelectedFilter(GameLibraryFilter.readyToPlay),
               ),
               ChoiceChip(
                 label: const Text('Last Played'),
+                showCheckmark: false,
                 selected: _selectedFilter == GameLibraryFilter.lastPlayed,
-                onSelected: (_) {
-                  setState(() {
-                    _selectedFilter = GameLibraryFilter.lastPlayed;
-                  });
-                },
+                onSelected: (_) => _updateSelectedFilter(GameLibraryFilter.lastPlayed),
               ),
             ],
           ),
@@ -665,20 +1165,32 @@ class _DashboardPageState extends State<DashboardPage> {
       );
     }
 
-    return Expanded(
-      child: _AnimatedGameGrid(
-        key: ValueKey('flat-grid-${_selectedFilter.name}'),
-        games: games,
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 180,
-          childAspectRatio: 0.667,
-          crossAxisSpacing: 16,
-          mainAxisSpacing: 16,
+    if (_selectedLayoutMode == GameLayoutMode.cards) {
+      return Expanded(
+        child: _AnimatedGameGrid(
+          key: ValueKey('flat-grid-${_selectedFilter.name}'),
+          games: games,
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 180,
+            childAspectRatio: 0.667,
+            crossAxisSpacing: 16,
+            mainAxisSpacing: 16,
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          itemBuilder: (context, game, animation) {
+            return _buildAnimatedGameCard(context, game, animation);
+          },
         ),
+      );
+    }
+
+    return Expanded(
+      child: _AnimatedFlatGameList(
+        key: ValueKey('flat-list-${_selectedFilter.name}'),
+        games: games,
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        itemBuilder: (context, game, animation) {
-          return _buildAnimatedGameCard(context, game, animation);
-        },
+        itemBuilder: _buildGameListTile,
+        separatorHeight: 4,
       ),
     );
   }
@@ -767,58 +1279,140 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   Widget _buildGamesSection(String title, List<Game> games) {
-    final textTheme = Theme.of(context).textTheme;
+    final sectionId = title.toLowerCase();
+    final isExpanded = _sectionExpandedState[sectionId] ?? true;
+
+    return _CollapsiblePlatformSection(
+      title: title,
+      games: games,
+      isExpanded: isExpanded,
+      onExpandedChanged: (expanded) async {
+        await _toggleSectionState(sectionId, expanded);
+      },
+      layoutMode: _selectedLayoutMode,
+      itemBuilder: _buildAnimatedGameCard,
+      listItemBuilder: _buildGameListTile,
+    );
+  }
+
+  String _formatLastPlayed(DateTime? lastPlayed) {
+    if (lastPlayed == null) return 'Never played';
+    final diff = DateTime.now().difference(lastPlayed);
+    if (diff.inSeconds < 60) return 'Just now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    if (diff.inDays < 7) return '${diff.inDays}d ago';
+    return '${(diff.inDays / 7).floor()}w ago';
+  }
+
+  Widget _buildIconImage(String imagePath, {String? cachedPath}) {
+    if (imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
+      return CachedNetworkImage(
+        networkUrl: imagePath,
+        cachedPath: cachedPath,
+        fit: BoxFit.cover,
+        placeholder: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+        errorWidget: const Icon(Icons.broken_image_rounded),
+      );
+    }
+
+    if (imagePath.startsWith('assets/')) {
+      return Image.asset(imagePath, fit: BoxFit.cover);
+    }
+
+    return Image.file(File(imagePath), fit: BoxFit.cover);
+  }
+
+  Widget _buildGameListLeading(BuildContext context, Game game) {
     final colorScheme = Theme.of(context).colorScheme;
+    final iconPath = game.cachedIconPath ?? game.icon;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(title, style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 12),
-        if (games.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-            decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
-            child: Text(
-              'No games in this category',
-              style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
-            ),
-          )
-        else
-          LayoutBuilder(
-            builder: (context, constraints) {
-              const maxCrossAxisExtent = 180.0;
-              const spacing = 16.0;
-              const childAspectRatio = 0.667;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        width: 30,
+        height: 30,
+        color: colorScheme.surfaceContainerHigh,
+        alignment: Alignment.center,
+        child: (iconPath != null && iconPath.isNotEmpty)
+            ? _buildIconImage(iconPath, cachedPath: game.cachedIconPath)
+            : Icon(Icons.sports_esports_rounded, size: 16, color: colorScheme.onSurfaceVariant),
+      ),
+    );
+  }
 
-              final columns = math.max(1, (constraints.maxWidth / (maxCrossAxisExtent + spacing)).ceil());
-              final tileWidth = (constraints.maxWidth - (columns - 1) * spacing) / columns;
-              final tileHeight = tileWidth / childAspectRatio;
-              final rows = (games.length / columns).ceil();
-              final gridHeight = rows * tileHeight + math.max(0, rows - 1) * spacing;
+  Widget _buildGameListTile(BuildContext context, Game game) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final gameBloc = context.read<GameBloc>();
+    final isRunning = gameBloc.launcherService?.sessionTracker?.isTracking(game.id) ?? false;
+    final isLaunching = _launchingGames.contains(game.id);
+    final isReady = _isGameReadyToPlay(game);
 
-              return SizedBox(
-                height: gridHeight,
-                child: _AnimatedGameGrid(
-                  key: ValueKey('group-grid-$title'),
-                  games: games,
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: maxCrossAxisExtent,
-                    childAspectRatio: childAspectRatio,
-                    crossAxisSpacing: spacing,
-                    mainAxisSpacing: spacing,
-                  ),
-                  padding: EdgeInsets.zero,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemBuilder: (context, game, animation) {
-                    return _buildAnimatedGameCard(context, game, animation);
-                  },
+    if (isRunning && isLaunching) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() {
+          _launchingGames.remove(game.id);
+        });
+      });
+    }
+
+    final playersText = game.playersOnline.isEmpty ? 'offline' : '${game.playersOnline.length} online';
+    final subtitle = '${_platformGroupLabel(game.type)} • $playersText • ${_formatLastPlayed(game.lastPlayed)}';
+
+    return Material(
+      color: colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => context.push('/game/${game.id}', extra: game),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: Row(
+            children: [
+              _buildGameListLeading(context, game),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${game.name} • $subtitle',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600, color: colorScheme.onSurface),
                 ),
-              );
-            },
+              ),
+              if (isReady)
+                IconButton.filledTonal(
+                  tooltip: isRunning ? 'Stop game' : 'Play game',
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 16,
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(28, 28),
+                    maximumSize: const Size(28, 28),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: isLaunching
+                      ? null
+                      : () {
+                          if (isRunning) {
+                            _onStopGame(context, game);
+                          } else {
+                            _onLaunchGame(context, game);
+                          }
+                        },
+                  icon: isLaunching
+                      ? SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: colorScheme.onSecondaryContainer),
+                        )
+                      : Icon(isRunning ? Icons.stop_rounded : Icons.play_arrow_rounded),
+                ),
+            ],
           ),
-      ],
+        ),
+      ),
     );
   }
 
@@ -1046,6 +1640,159 @@ class _DashboardPageState extends State<DashboardPage> {
           return const SizedBox.shrink();
         },
       ),
+    );
+  }
+}
+
+class _CollapsiblePlatformSection extends StatefulWidget {
+  final String title;
+  final List<Game> games;
+  final bool isExpanded;
+  final Future<void> Function(bool expanded)? onExpandedChanged;
+  final GameLayoutMode layoutMode;
+  final Widget Function(BuildContext context, Game game, Animation<double> animation) itemBuilder;
+  final Widget Function(BuildContext context, Game game) listItemBuilder;
+
+  const _CollapsiblePlatformSection({
+    required this.title,
+    required this.games,
+    required this.isExpanded,
+    this.onExpandedChanged,
+    required this.layoutMode,
+    required this.itemBuilder,
+    required this.listItemBuilder,
+  });
+
+  @override
+  State<_CollapsiblePlatformSection> createState() => _CollapsiblePlatformSectionState();
+}
+
+class _CollapsiblePlatformSectionState extends State<_CollapsiblePlatformSection> {
+  late bool _isExpanded;
+
+  @override
+  void initState() {
+    super.initState();
+    _isExpanded = widget.isExpanded;
+  }
+
+  @override
+  void didUpdateWidget(covariant _CollapsiblePlatformSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isExpanded != widget.isExpanded) {
+      _isExpanded = widget.isExpanded;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            IconButton(
+              tooltip: _isExpanded ? 'Collapse ${widget.title}' : 'Expand ${widget.title}',
+              visualDensity: VisualDensity.compact,
+              style: IconButton.styleFrom(
+                minimumSize: const Size(28, 28),
+                maximumSize: const Size(28, 28),
+                padding: EdgeInsets.zero,
+              ),
+              onPressed: () async {
+                final nextExpanded = !_isExpanded;
+                setState(() {
+                  _isExpanded = nextExpanded;
+                });
+                await widget.onExpandedChanged?.call(nextExpanded);
+              },
+              icon: Icon(
+                _isExpanded ? Icons.remove_rounded : Icons.add_rounded,
+                size: 18,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(widget.title, style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            ),
+          ],
+        ),
+        if (_isExpanded) ...[
+          const SizedBox(height: 12),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 350),
+            curve: Curves.easeInOutCubic,
+            alignment: Alignment.topCenter,
+            child: _buildSectionContent(context),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildSectionContent(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    if (widget.games.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+        decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+        child: Text(
+          'No games in this category',
+          style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+        ),
+      );
+    }
+
+    if (widget.layoutMode == GameLayoutMode.list) {
+      return _AnimatedGameList(
+        key: ValueKey('group-list-${widget.title}'),
+        games: widget.games,
+        padding: EdgeInsets.zero,
+        physics: const NeverScrollableScrollPhysics(),
+        shrinkWrap: true,
+        itemBuilder: widget.listItemBuilder,
+        separatorHeight: 4,
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const maxCrossAxisExtent = 180.0;
+        const spacing = 16.0;
+        const childAspectRatio = 0.667;
+
+        final columns = math.max(1, (constraints.maxWidth / (maxCrossAxisExtent + spacing)).ceil());
+        final tileWidth = (constraints.maxWidth - (columns - 1) * spacing) / columns;
+        final tileHeight = tileWidth / childAspectRatio;
+        final rows = (widget.games.length / columns).ceil();
+        final gridHeight = rows * tileHeight + math.max(0, rows - 1) * spacing;
+
+        return SizedBox(
+          height: gridHeight,
+          child: _AnimatedGameGrid(
+            key: ValueKey('group-grid-${widget.title}'),
+            games: widget.games,
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: maxCrossAxisExtent,
+              childAspectRatio: childAspectRatio,
+              crossAxisSpacing: spacing,
+              mainAxisSpacing: spacing,
+            ),
+            padding: EdgeInsets.zero,
+            physics: const NeverScrollableScrollPhysics(),
+            itemBuilder: (context, game, animation) {
+              return widget.itemBuilder(context, game, animation);
+            },
+          ),
+        );
+      },
     );
   }
 }

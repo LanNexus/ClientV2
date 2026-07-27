@@ -721,11 +721,10 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
     Widget withTopHighlight({required bool isSelected, required Widget child}) {
       return Padding(
         padding: const EdgeInsets.only(left: 4.0, right: 4.0, top: 4.0, bottom: 4.0),
-        child: Container(
-          decoration: BoxDecoration(
-            color: isSelected ? selectedTileColor : null,
-            borderRadius: BorderRadius.circular(12),
-          ),
+        child: Material(
+          color: isSelected ? selectedTileColor : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          clipBehavior: Clip.antiAlias,
           child: child,
         ),
       );
@@ -838,93 +837,96 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
                   ),
                 ),
               ),
-              ExpansionTile(
-                leading: const Icon(Icons.settings),
-                title: const Text('Settings'),
-                initiallyExpanded: isOnSettings,
-                children: [
-                  withTopHighlight(
-                    isSelected: isOnSettingsGeneral,
-                    child: ListTile(
-                      leading: const Icon(Icons.tune_rounded),
-                      title: const Text('General'),
-                      selected: isOnSettingsGeneral,
-                      shape: selectedTileShape,
-                      contentPadding: const EdgeInsets.only(left: 52, right: 16),
-                      onTap: () {
-                        if (!widget.isPermanent) {
-                          Navigator.pop(context);
-                        }
-                        context.go('/settings/general');
-                      },
-                    ),
-                  ),
-                  withTopHighlight(
-                    isSelected: isOnSettingsDirectories,
-                    child: ListTile(
-                      leading: const Icon(Icons.folder),
-                      title: const Text('Install Directories'),
-                      selected: isOnSettingsDirectories,
-                      shape: selectedTileShape,
-                      contentPadding: const EdgeInsets.only(left: 52, right: 16),
-                      onTap: () {
-                        if (!widget.isPermanent) {
-                          Navigator.pop(context);
-                        }
-                        context.go('/settings/directories');
-                      },
-                    ),
-                  ),
-                  withTopHighlight(
-                    isSelected: isOnSettingsAudio,
-                    child: ListTile(
-                      leading: const Icon(Icons.headset_mic_rounded),
-                      title: const Text('Audio'),
-                      selected: isOnSettingsAudio,
-                      shape: selectedTileShape,
-                      contentPadding: const EdgeInsets.only(left: 52, right: 16),
-                      onTap: () {
-                        if (!widget.isPermanent) {
-                          Navigator.pop(context);
-                        }
-                        context.go('/settings/audio');
-                      },
-                    ),
-                  ),
-                  withTopHighlight(
-                    isSelected: isOnSettingsAbout,
-                    child: ListTile(
-                      leading: const Icon(Icons.info),
-                      title: const Text('About'),
-                      selected: isOnSettingsAbout,
-                      shape: selectedTileShape,
-                      contentPadding: const EdgeInsets.only(left: 52, right: 16),
-                      onTap: () {
-                        if (!widget.isPermanent) {
-                          Navigator.pop(context);
-                        }
-                        context.go('/settings/about');
-                      },
-                    ),
-                  ),
-                  if (_devToolsState.isUnlocked || kDebugMode)
+              Material(
+                color: Colors.transparent,
+                child: ExpansionTile(
+                  leading: const Icon(Icons.settings),
+                  title: const Text('Settings'),
+                  initiallyExpanded: isOnSettings,
+                  children: [
                     withTopHighlight(
-                      isSelected: isOnSettingsDeveloper,
+                      isSelected: isOnSettingsGeneral,
                       child: ListTile(
-                        leading: const Icon(Icons.developer_board),
-                        title: const Text('Developer'),
-                        selected: isOnSettingsDeveloper,
+                        leading: const Icon(Icons.tune_rounded),
+                        title: const Text('General'),
+                        selected: isOnSettingsGeneral,
                         shape: selectedTileShape,
                         contentPadding: const EdgeInsets.only(left: 52, right: 16),
                         onTap: () {
                           if (!widget.isPermanent) {
                             Navigator.pop(context);
                           }
-                          context.go('/settings/developer');
+                          context.go('/settings/general');
                         },
                       ),
                     ),
-                ],
+                    withTopHighlight(
+                      isSelected: isOnSettingsDirectories,
+                      child: ListTile(
+                        leading: const Icon(Icons.folder),
+                        title: const Text('Install Directories'),
+                        selected: isOnSettingsDirectories,
+                        shape: selectedTileShape,
+                        contentPadding: const EdgeInsets.only(left: 52, right: 16),
+                        onTap: () {
+                          if (!widget.isPermanent) {
+                            Navigator.pop(context);
+                          }
+                          context.go('/settings/directories');
+                        },
+                      ),
+                    ),
+                    withTopHighlight(
+                      isSelected: isOnSettingsAudio,
+                      child: ListTile(
+                        leading: const Icon(Icons.headset_mic_rounded),
+                        title: const Text('Audio'),
+                        selected: isOnSettingsAudio,
+                        shape: selectedTileShape,
+                        contentPadding: const EdgeInsets.only(left: 52, right: 16),
+                        onTap: () {
+                          if (!widget.isPermanent) {
+                            Navigator.pop(context);
+                          }
+                          context.go('/settings/audio');
+                        },
+                      ),
+                    ),
+                    withTopHighlight(
+                      isSelected: isOnSettingsAbout,
+                      child: ListTile(
+                        leading: const Icon(Icons.info),
+                        title: const Text('About'),
+                        selected: isOnSettingsAbout,
+                        shape: selectedTileShape,
+                        contentPadding: const EdgeInsets.only(left: 52, right: 16),
+                        onTap: () {
+                          if (!widget.isPermanent) {
+                            Navigator.pop(context);
+                          }
+                          context.go('/settings/about');
+                        },
+                      ),
+                    ),
+                    if (_devToolsState.isUnlocked || kDebugMode)
+                      withTopHighlight(
+                        isSelected: isOnSettingsDeveloper,
+                        child: ListTile(
+                          leading: const Icon(Icons.developer_board),
+                          title: const Text('Developer'),
+                          selected: isOnSettingsDeveloper,
+                          shape: selectedTileShape,
+                          contentPadding: const EdgeInsets.only(left: 52, right: 16),
+                          onTap: () {
+                            if (!widget.isPermanent) {
+                              Navigator.pop(context);
+                            }
+                            context.go('/settings/developer');
+                          },
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ],
           ),

@@ -20,6 +20,8 @@ import 'package:sentry_flutter/sentry_flutter.dart';
 // Global navigator key for Sentry feedback
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
+const bool _sentrySdkDebugLogs = bool.fromEnvironment('SENTRY_SDK_DEBUG_LOGS', defaultValue: false);
+
 void main(List<String> args) async {
   SharedPreferences.setPrefix('ln.');
   // Check for command-line commands BEFORE any initialization or singleton checks
@@ -154,11 +156,11 @@ void main(List<String> args) async {
       options.dsn = 'https://d1850f981731320c681f5b702a153667@o4510737410228224.ingest.de.sentry.io/4510737411539024';
 
       // Performance monitoring
-      options.tracesSampleRate = kDebugMode ? 1.0 : 0.2; // 100% in debug, 20% in production
-      options.profilesSampleRate = kDebugMode ? 1.0 : 0.2; // Profile performance
+      options.tracesSampleRate = kDebugMode ? 0.1 : 0.2; // Lower volume in debug to avoid quota/rate-limit churn
+      options.profilesSampleRate = kDebugMode ? 0.0 : 0.2; // Disable profiling in debug unless explicitly needed
 
       // Session Replay - capture video-like recordings of user sessions
-      options.replay.sessionSampleRate = kDebugMode ? 1.0 : 0.1; // 100% in debug, 10% in production
+      options.replay.sessionSampleRate = kDebugMode ? 0.0 : 0.1; // Disable in debug by default to reduce noise
       options.replay.onErrorSampleRate = 1.0; // Always capture replay when errors occur
 
       // Environment and release info
@@ -166,18 +168,18 @@ void main(List<String> args) async {
       options.dist = '1';
 
       // Error tracking enhancements
-      options.attachScreenshot = true; // Capture screenshots on errors
-      options.attachViewHierarchy = true; // Capture widget tree
+      options.attachScreenshot = !kDebugMode; // Keep debug payloads smaller to reduce rate limiting
+      options.attachViewHierarchy = !kDebugMode; // Keep debug payloads smaller to reduce rate limiting
       options.enableAutoSessionTracking = true; // Track app sessions
       options.screenshotQuality = SentryScreenshotQuality.high; // High quality screenshots
-      options.enableUserInteractionTracing = true; // Track user interactions
+      options.enableUserInteractionTracing = !kDebugMode; // Reduce debug event volume
       // Breadcrumbs - track user actions leading to errors
       options.maxBreadcrumbs = 100; // Keep more breadcrumbs
       options.enableUserInteractionBreadcrumbs = true; // Track taps, scrolls, etc.
       options.enableAutoPerformanceTracing = true; // Track route changes automatically
       // Debug information
-      options.debug = kDebugMode; // Verbose logging in debug mode
-      options.diagnosticLevel = kDebugMode ? SentryLevel.debug : SentryLevel.info;
+      options.debug = _sentrySdkDebugLogs; // Opt-in via --dart-define=SENTRY_SDK_DEBUG_LOGS=true
+      options.diagnosticLevel = _sentrySdkDebugLogs ? SentryLevel.debug : SentryLevel.info;
 
       // Source context - include surrounding code lines in stack traces
       options.attachStacktrace = true;

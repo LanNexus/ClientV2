@@ -28,7 +28,12 @@ class AudioSettings {
   final double micGain;
   final double speakerVolume;
 
-  const AudioSettings({this.inputDeviceId, this.outputDeviceId, required this.micGain, required this.speakerVolume});
+  const AudioSettings({
+    this.inputDeviceId,
+    this.outputDeviceId,
+    required this.micGain,
+    required this.speakerVolume,
+  });
 
   AudioSettings copyWith({
     String? inputDeviceId,
@@ -39,8 +44,12 @@ class AudioSettings {
     bool clearOutputDeviceId = false,
   }) {
     return AudioSettings(
-      inputDeviceId: clearInputDeviceId ? null : (inputDeviceId ?? this.inputDeviceId),
-      outputDeviceId: clearOutputDeviceId ? null : (outputDeviceId ?? this.outputDeviceId),
+      inputDeviceId: clearInputDeviceId
+          ? null
+          : (inputDeviceId ?? this.inputDeviceId),
+      outputDeviceId: clearOutputDeviceId
+          ? null
+          : (outputDeviceId ?? this.outputDeviceId),
       micGain: micGain ?? this.micGain,
       speakerVolume: speakerVolume ?? this.speakerVolume,
     );
@@ -62,6 +71,8 @@ class AppSettingsService {
   static const String _sipPortKey = 'sip_port';
   static const String _sipUseSecureWebSocketKey = 'sip_use_secure_websocket';
   static const String _sidebarCollapsedKey = 'sidebar_collapsed';
+  static const String _dashboardLayoutModeKey = 'dashboard_layout_mode';
+  static const String _dashboardLibraryFilterKey = 'dashboard_library_filter';
 
   static const String _audioInputDeviceIdKey = 'audio_input_device_id';
   static const String _audioOutputDeviceIdKey = 'audio_output_device_id';
@@ -70,7 +81,8 @@ class AppSettingsService {
 
   Future<bool> getSetupCompleted() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_setupCompletedKey) ?? false; // Default to false (not completed)
+    return prefs.getBool(_setupCompletedKey) ??
+        false; // Default to false (not completed)
   }
 
   Future<void> setSetupCompleted(bool value) async {
@@ -90,7 +102,8 @@ class AppSettingsService {
 
   Future<bool> getStatsTracking() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_statsTrackingKey) ?? true; // Default to true (enabled)
+    return prefs.getBool(_statsTrackingKey) ??
+        true; // Default to true (enabled)
   }
 
   Future<void> setStatsTracking(bool value) async {
@@ -100,7 +113,8 @@ class AppSettingsService {
 
   Future<bool> getShowInstalledOnly() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_showInstalledOnlyKey) ?? false; // Default to false (show all)
+    return prefs.getBool(_showInstalledOnlyKey) ??
+        false; // Default to false (show all)
   }
 
   Future<void> setShowInstalledOnly(bool value) async {
@@ -110,7 +124,8 @@ class AppSettingsService {
 
   Future<bool> getSentryErrorReporting() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_sentryErrorReportingKey) ?? true; // Default to true (enabled)
+    return prefs.getBool(_sentryErrorReportingKey) ??
+        true; // Default to true (enabled)
   }
 
   Future<void> setSentryErrorReporting(bool value) async {
@@ -126,6 +141,26 @@ class AppSettingsService {
   Future<void> setSidebarCollapsed(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_sidebarCollapsedKey, value);
+  }
+
+  Future<String> getDashboardLayoutMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_dashboardLayoutModeKey) ?? 'cards';
+  }
+
+  Future<void> setDashboardLayoutMode(String value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_dashboardLayoutModeKey, value);
+  }
+
+  Future<String> getDashboardLibraryFilter() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_dashboardLibraryFilterKey) ?? 'platform';
+  }
+
+  Future<void> setDashboardLibraryFilter(String value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_dashboardLibraryFilterKey, value);
   }
 
   Future<SipSettings> getSipSettings() async {
@@ -162,8 +197,12 @@ class AppSettingsService {
     final speakerVolume = prefs.getDouble(_audioSpeakerVolumeKey) ?? 0.8;
 
     return AudioSettings(
-      inputDeviceId: (inputDeviceId == null || inputDeviceId.trim().isEmpty) ? null : inputDeviceId,
-      outputDeviceId: (outputDeviceId == null || outputDeviceId.trim().isEmpty) ? null : outputDeviceId,
+      inputDeviceId: (inputDeviceId == null || inputDeviceId.trim().isEmpty)
+          ? null
+          : inputDeviceId,
+      outputDeviceId: (outputDeviceId == null || outputDeviceId.trim().isEmpty)
+          ? null
+          : outputDeviceId,
       micGain: micGain.clamp(0.0, 2.0),
       speakerVolume: speakerVolume.clamp(0.0, 1.0),
     );
@@ -187,6 +226,9 @@ class AppSettingsService {
     }
 
     await prefs.setDouble(_audioMicGainKey, settings.micGain.clamp(0.0, 2.0));
-    await prefs.setDouble(_audioSpeakerVolumeKey, settings.speakerVolume.clamp(0.0, 1.0));
+    await prefs.setDouble(
+      _audioSpeakerVolumeKey,
+      settings.speakerVolume.clamp(0.0, 1.0),
+    );
   }
 }
