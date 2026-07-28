@@ -361,6 +361,7 @@ class ApiGameDataSource {
           _buildImageUrl(json['imageCard']?.toString()) ??
           _buildImageUrl(json['heroImage']?.toString()),
       archives: _buildImageUrl(json['archives']?.toString()),
+      archivesSizeBytes: _parseInt(json['archives_size_bytes']),
       type: json['type']?.toString(),
       installScript: json['install']?.toString(),
       uninstallScript: json['uninstall']?.toString(),
@@ -388,6 +389,13 @@ class ApiGameDataSource {
     // Ensure path starts with /
     final normalizedPath = path.startsWith('/') ? path : '/$path';
     return '$baseUrl$normalizedPath';
+  }
+
+  int? _parseInt(dynamic value) {
+    if (value == null) return null;
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value.toString());
   }
 
   void dispose() {

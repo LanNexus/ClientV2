@@ -370,7 +370,12 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     }
 
     // Ask user to select install location
-    final selectedPath = await InstallLocationPickerDialog.show(context, _provider, widget.game.name);
+    final selectedPath = await InstallLocationPickerDialog.show(
+      context,
+      _provider,
+      widget.game.name,
+      game: widget.game,
+    );
 
     if (selectedPath == null || !mounted) {
       return; // User cancelled

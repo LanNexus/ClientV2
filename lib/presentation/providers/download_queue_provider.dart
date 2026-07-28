@@ -6,6 +6,7 @@ import '../../data/services/archive_download_service.dart';
 import '../../data/services/auth_service.dart';
 import '../../data/services/game_operations_service.dart';
 import '../../data/services/game_storage_service.dart';
+import '../../data/services/install_requirements_service.dart';
 import '../../data/services/js_script_executor_service.dart';
 import 'download_state_provider.dart';
 
@@ -193,7 +194,7 @@ class DownloadQueueProvider extends ChangeNotifier {
       itemId,
       (i) => i.copyWith(
         status: DownloadStatus.downloading,
-        statusMessage: 'Connecting...',
+        statusMessage: 'Checking storage...',
         startedAt: DateTime.now(),
         speedSamples: [],
         extractSamples: [],
@@ -202,8 +203,35 @@ class DownloadQueueProvider extends ChangeNotifier {
       ),
     );
 
-    // Register with the window-close guard.
     final game = _itemById(itemId)!.game;
+    final installDir = _itemById(itemId)!.installDirectory;
+
+    // Preflight storage check so queued jobs also fail fast when the selected
+    // location does not have enough free space.
+    final requirementsService = InstallRequirementsService();
+    final estimate = await requirementsService.estimateDownloadBytes(game);
+    final freeBytes = await requirementsService.getAvailableBytes(installDir);
+
+    if (freeBytes != null && estimate.knownBytes > 0 && freeBytes < estimate.knownBytes) {
+      _updateItem(
+        itemId,
+        (i) => i.copyWith(
+          status: DownloadStatus.error,
+          statusMessage:
+              'Insufficient storage: ${InstallRequirementsService.formatBytes(freeBytes)} free, '
+              '${InstallRequirementsService.formatBytes(estimate.knownBytes)} required',
+          errorMessage: 'Insufficient storage in install location',
+          completedAt: DateTime.now(),
+          currentSpeedBps: 0,
+        ),
+      );
+      _isProcessing = false;
+      _cancelActive = false;
+      _processQueue();
+      return;
+    }
+
+    // Register with the window-close guard after preflight passes.
     DownloadStateProvider().startDownload(game.id, game.name);
 
     // Reset speed tracking.
@@ -218,7 +246,6 @@ class DownloadQueueProvider extends ChangeNotifier {
     try {
       final archiveService = ArchiveDownloadService(AuthService());
       final opsService = GameOperationsService(JsScriptExecutorService(), archiveDownloader: archiveService);
-      final installDir = _itemById(itemId)!.installDirectory;
 
       final result = await opsService.installGame(
         game,
@@ -237,7 +264,7 @@ class DownloadQueueProvider extends ChangeNotifier {
               packageProgress: combinedProgress.clamp(0.0, 1.0),
               currentPackageName: packageName,
               packageStatusMessage:
-                  '${packageName}${totalPackages > 1 ? " (${packageIndex + 1}/$totalPackages)" : ""}'
+                  '$packageName${totalPackages > 1 ? " (${packageIndex + 1}/$totalPackages)" : ""}'
                   '${total > 0 ? "  ${(received / (1024 * 1024)).toStringAsFixed(1)} / ${(total / (1024 * 1024)).toStringAsFixed(1)} MB" : ""}',
             ),
           );

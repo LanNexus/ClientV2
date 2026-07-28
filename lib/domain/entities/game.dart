@@ -17,6 +17,7 @@ class Game {
   final String? imageCard;
   final String? heroImage;
   final String? archives; // Location of the zip file
+  final int? archivesSizeBytes; // Archive size from API metadata
   final String? type; // archive, steam, etc.
   final String? installScript; // JS install script
   final String? uninstallScript; // JS uninstall script
@@ -50,6 +51,7 @@ class Game {
     this.imageCard,
     this.heroImage,
     this.archives,
+    this.archivesSizeBytes,
     this.type,
     this.installScript,
     this.uninstallScript,
@@ -82,6 +84,7 @@ class Game {
     String? imageCard,
     String? heroImage,
     String? archives,
+    int? archivesSizeBytes,
     String? type,
     String? installScript,
     String? uninstallScript,
@@ -113,6 +116,7 @@ class Game {
       imageCard: imageCard ?? this.imageCard,
       heroImage: heroImage ?? this.heroImage,
       archives: archives ?? this.archives,
+      archivesSizeBytes: archivesSizeBytes ?? this.archivesSizeBytes,
       type: type ?? this.type,
       installScript: installScript ?? this.installScript,
       uninstallScript: uninstallScript ?? this.uninstallScript,
