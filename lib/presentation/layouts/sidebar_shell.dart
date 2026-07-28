@@ -1012,9 +1012,7 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
   // Update checker
   DesktopUpdaterController? _updateController;
   bool _mandatoryUpdatePending = false;
-  bool _updateSigVerified = false;
   bool _updateSnackbarShown = false;
-  StreamSubscription<bool>? _sigStatusSub;
   VoidCallback? _controllerListener;
 
   @override
@@ -1112,7 +1110,6 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
     print('SidebarShell.dispose: DISPOSING sidebar shell!');
     AppNotificationService().removeListener(_onNotificationChanged);
     _animationController.dispose();
-    _sigStatusSub?.cancel();
     if (_controllerListener != null) {
       _updateController?.removeListener(_controllerListener!);
     }
@@ -1157,26 +1154,12 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
           cloudManifestUrl: 'https://deploy.lannexus.cloud/app-archive.json',
         );
 
-        // Signature must be verified before mandatory block is allowed.
-        // This prevents a rogue server from using mandatory:true to lock the app.
-        _sigStatusSub = service.sigStatusStream?.listen((sigVerified) {
-          if (!mounted) return;
-          setState(() {
-            final state = controller.state;
-            _updateSigVerified = sigVerified;
-            _mandatoryUpdatePending =
-                sigVerified && _stateIsMandatory(state, previousMandatory: _mandatoryUpdatePending);
-          });
-        });
-
         await Future.delayed(const Duration(seconds: 3));
         if (!mounted) return;
-        final sigVerified = service.latestSigResult ?? false;
         setState(() {
           final state = controller.state;
           _updateController = controller;
-          _updateSigVerified = sigVerified;
-          _mandatoryUpdatePending = sigVerified && _stateIsMandatory(state, previousMandatory: _mandatoryUpdatePending);
+          _mandatoryUpdatePending = _stateIsMandatory(state, previousMandatory: _mandatoryUpdatePending);
         });
 
         // Show a banner for non-mandatory updates (once per session),
@@ -1207,8 +1190,7 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
         _controllerListener = () {
           if (!mounted) return;
           setState(() {
-            _mandatoryUpdatePending =
-                _updateSigVerified && _stateIsMandatory(controller.state, previousMandatory: _mandatoryUpdatePending);
+            _mandatoryUpdatePending = _stateIsMandatory(controller.state, previousMandatory: _mandatoryUpdatePending);
           });
         };
         controller.addListener(_controllerListener!);

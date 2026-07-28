@@ -1,0 +1,110 @@
+name: bridge-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      mandatory:
+        description: Mark bridge update as mandatory for legacy clients
+        required: false
+        default: false
+        type: boolean
+      change_message:
+        description: Release note shown to legacy clients
+        required: false
+        default: Bridge release to migrate legacy updater clients to the new zip-first updater.
+        type: string
+
+jobs:
+  publish-legacy-bridge:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build legacy release payload
+        run: dart run desktop_updater:release windows
+
+      - name: Normalize legacy archive folder
+        run: dart run scripts/archive_release.dart windows
+
+      - name: Sign legacy hashes.json
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: dart run scripts/sign_release.dart windows
+
+      - name: Prepare legacy bridge manifest
+        shell: pwsh
+        env:
+          UPDATE_BASE_URL: ${{ vars.UPDATE_BASE_URL }}
+          BRIDGE_MANDATORY: ${{ inputs.mandatory }}
+          BRIDGE_CHANGE_MESSAGE: ${{ inputs.change_message }}
+        run: |
+          if (-not $env:UPDATE_BASE_URL) { throw 'Missing repository variable: UPDATE_BASE_URL' }
+          if ($env:BRIDGE_MANDATORY -eq 'true') {
+            dart run scripts/prepare_legacy_bridge_release.dart --base-url "$env:UPDATE_BASE_URL" --platform windows --manifest app-archive.json --output dist/legacy_bridge/app-archive.json --change-message "$env:BRIDGE_CHANGE_MESSAGE" --mandatory
+          } else {
+            dart run scripts/prepare_legacy_bridge_release.dart --base-url "$env:UPDATE_BASE_URL" --platform windows --manifest app-archive.json --output dist/legacy_bridge/app-archive.json --change-message "$env:BRIDGE_CHANGE_MESSAGE"
+          }
+
+      - name: Extract version metadata
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path pubspec.yaml -Pattern '^version:\s*(.+)$').Matches[0].Groups[1].Value.Trim()
+          $build = $version.Split('+')[-1]
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "build=$build" >> $env:GITHUB_OUTPUT
+
+      - name: Upload bridge artifacts and legacy manifest
+        shell: pwsh
+        env:
+          UPDATER_SFTP_HOST: ${{ secrets.UPDATER_SFTP_HOST }}
+          UPDATER_SFTP_USERNAME: ${{ secrets.UPDATER_SFTP_USERNAME }}
+          UPDATER_SFTP_REMOTE_PATH: ${{ secrets.UPDATER_SFTP_REMOTE_PATH }}
+          DESKTOP_UPDATER_SFTP_PRIVATE_KEY: ${{ secrets.DESKTOP_UPDATER_SFTP_PRIVATE_KEY }}
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD: ${{ steps.version.outputs.build }}
+        run: |
+          if (-not $env:UPDATER_SFTP_HOST) { throw 'Missing secret: UPDATER_SFTP_HOST' }
+          if (-not $env:UPDATER_SFTP_USERNAME) { throw 'Missing secret: UPDATER_SFTP_USERNAME' }
+          if (-not $env:UPDATER_SFTP_REMOTE_PATH) { throw 'Missing secret: UPDATER_SFTP_REMOTE_PATH' }
+          if (-not $env:DESKTOP_UPDATER_SFTP_PRIVATE_KEY) { throw 'Missing secret: DESKTOP_UPDATER_SFTP_PRIVATE_KEY' }
+
+          $keyPath = Join-Path $env:RUNNER_TEMP 'bridge_deploy_key'
+          [System.IO.File]::WriteAllText($keyPath, $env:DESKTOP_UPDATER_SFTP_PRIVATE_KEY)
+          icacls $keyPath /inheritance:r /grant:r "$env:USERNAME:F" | Out-Null
+
+          $releaseDirName = "$env:VERSION-windows"
+          $localReleaseDir = "dist/$env:BUILD/$releaseDirName"
+          $remoteReleaseRoot = $env:UPDATER_SFTP_REMOTE_PATH.TrimEnd('/')
+          $remoteReleaseDir = "$remoteReleaseRoot/$releaseDirName"
+
+          if (-not (Test-Path $localReleaseDir)) {
+            throw "Local release folder not found: $localReleaseDir"
+          }
+
+          ssh -i $keyPath -o StrictHostKeyChecking=no "$env:UPDATER_SFTP_USERNAME@$env:UPDATER_SFTP_HOST" "mkdir -p '$remoteReleaseDir'"
+          scp -i $keyPath -o StrictHostKeyChecking=no -r "$localReleaseDir" "$env:UPDATER_SFTP_USERNAME@$env:UPDATER_SFTP_HOST:$remoteReleaseRoot/"
+
+          $remoteBase = $remoteReleaseRoot -replace '/[^/]+$',''
+          if ([string]::IsNullOrWhiteSpace($remoteBase)) {
+            throw 'Could not derive remote base directory for app-archive.json upload.'
+          }
+
+          $localManifest = 'dist/legacy_bridge/app-archive.json'
+          if (-not (Test-Path $localManifest)) {
+            throw "Prepared legacy manifest not found: $localManifest"
+          }
+
+          scp -i $keyPath -o StrictHostKeyChecking=no "$localManifest" "$env:UPDATER_SFTP_USERNAME@$env:UPDATER_SFTP_HOST:$remoteBase/app-archive.json"
+
+          Remove-Item -Force $keyPath

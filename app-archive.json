@@ -3,6 +3,24 @@
   "description": "Game launcher for LAN parties",
   "items": [
     {
+      "version": "2.0.13",
+      "shortVersion": 16,
+      "changes": [
+        {
+          "type": "enhancement",
+          "message": "Improve dashboard search, filtering, and animated platform sections"
+        },
+        {
+          "type": "fix",
+          "message": "Refine animation timing and Sentry dashboard integration for a smoother experience"
+        }
+      ],
+      "date": "2026-07-28",
+      "mandatory": false,
+      "url": "https://deploy.lannexus.cloud/updates/2.0.13+16-windows",
+      "platform": "windows"
+    },
+    {
       "version": "2.0.12",
       "shortVersion": 15,
       "changes": [

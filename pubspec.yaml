@@ -14,24 +14,35 @@ scripts:
     build:
       $description: Bump build number and release (e.g. 2.0.4+4 → 2.0.4+5)
       $before: dart run scripts/bump_version.dart build
-      $script: rps build updater && rps build exe
+      $script: rps build updater
     patch:
       $description: Bump patch version and release (e.g. 2.0.4+4 → 2.0.5+5)
       $before: dart run scripts/bump_version.dart patch
-      $script: rps build updater && rps build exe
+      $script: rps build updater
     minor:
       $description: Bump minor version and release (e.g. 2.0.4+4 → 2.1.0+5)
       $before: dart run scripts/bump_version.dart minor
-      $script: rps build updater && rps build exe
+      $script: rps build updater
     major:
       $description: Bump major version and release (e.g. 2.0.4+4 → 3.0.0+5)
       $before: dart run scripts/bump_version.dart major
-      $script: rps build updater && rps build exe
+      $script: rps build updater
   build:
     updater:
-      $description: Full pipeline - build, archive and sign (windows)
-      $before: dart run desktop_updater:release windows
-      $script: dart run scripts/archive_release.dart windows
+      $description: Build and publish desktop updater release package (windows)
+      $before: rps build exe && dart run desktop_updater:release doctor --platform windows
+      $script: dart run desktop_updater:release publish --platform windows
+      $after: >-
+        powershell -NoProfile -Command
+        "$ver = (Select-String -Path pubspec.yaml -Pattern '^version:').Line -replace 'version: ','';
+        $build = $ver -replace '.*\+','';
+        $semver = $ver -replace '\+.*$','';
+        $srcDir = \"dist/$build/$ver-windows\";
+        $destDir = \"dist/desktop_updater/releases/$semver/windows\";
+        New-Item -ItemType Directory -Force -Path $destDir | Out-Null;
+        $exe = Get-ChildItem -Path $srcDir -Filter '*-setup.exe' | Select-Object -First 1;
+        if (-not $exe) { throw \"Setup exe not found in $srcDir\" }
+        Copy-Item -Force $exe.FullName $destDir"
     exe:
       $script: dart pub global run flutter_distributor:main package --platform windows --targets exe
       $after: >-
@@ -62,7 +73,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 2.0.12+15
+version: 2.1.0+22
 
 environment:
   sdk: ^3.12.0

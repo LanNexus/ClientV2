@@ -1,12 +1,9 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:desktop_updater/desktop_updater.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/services/app_update_service.dart';
 import '../../presentation/providers/server_provider.dart';
-import '../../core/utils/update_trust_config.dart';
 
 /// Widget that displays update status and allows checking for updates
 ///
@@ -38,9 +35,7 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
   bool _isManuallyChecking = false;
   bool _isCheckingVersion = false;
   int _controllerKey = 0;
-  bool? _sigVerified;
   String? _activeSourceUrl;
-  StreamSubscription<bool>? _sigSubscription;
   VoidCallback? _skipWatcher;
 
   bool _hasPendingUpdate(DesktopUpdaterController controller) {
@@ -61,7 +56,6 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
 
   @override
   void dispose() {
-    _sigSubscription?.cancel();
     if (_skipWatcher != null) _controller?.removeListener(_skipWatcher!);
     AppUpdateService().dispose();
     super.dispose();
@@ -79,10 +73,6 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
           lanBaseUrl: lanBase,
           cloudManifestUrl: widget.cloudManifestUrl,
         );
-        _sigSubscription?.cancel();
-        _sigSubscription = service.sigStatusStream?.listen((verified) {
-          if (mounted) setState(() => _sigVerified = verified);
-        });
         if (mounted) {
           setState(() {
             _controller = controller;
@@ -165,7 +155,6 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
     setState(() {
       _isManuallyChecking = true;
       _isCheckingVersion = true;
-      _sigVerified = null;
     });
 
     try {
@@ -175,10 +164,6 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
         lanBaseUrl: lanBase,
         cloudManifestUrl: widget.cloudManifestUrl,
       );
-      _sigSubscription?.cancel();
-      _sigSubscription = service.sigStatusStream?.listen((verified) {
-        if (mounted) setState(() => _sigVerified = verified);
-      });
       if (mounted) {
         setState(() {
           _controller = controller;
@@ -269,42 +254,19 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('Software Updates', style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-                    if (_sigVerified != null) ...[
+                    if (_activeSourceUrl != null) ...[
                       const SizedBox(height: 2),
                       Row(
                         children: [
-                          Icon(
-                            _sigVerified! ? Icons.verified_user_outlined : Icons.gpp_maybe_outlined,
-                            size: 12,
-                            color: _sigVerified!
-                                ? colorScheme.primary
-                                : UpdateTrustConfig.enforceSignature
-                                ? colorScheme.error
-                                : colorScheme.tertiary,
-                          ),
+                          Icon(Icons.dns_outlined, size: 12, color: colorScheme.onSurfaceVariant),
                           const SizedBox(width: 4),
-                          Text(
-                            _sigVerified! ? 'Signature verified' : 'No valid signature',
-                            style: textTheme.labelSmall?.copyWith(
-                              color: _sigVerified!
-                                  ? colorScheme.primary
-                                  : UpdateTrustConfig.enforceSignature
-                                  ? colorScheme.error
-                                  : colorScheme.tertiary,
+                          Flexible(
+                            child: Text(
+                              _activeSourceUrl!,
+                              style: textTheme.labelSmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          if (_activeSourceUrl != null) ...[
-                            const SizedBox(width: 8),
-                            Icon(Icons.dns_outlined, size: 12, color: colorScheme.onSurfaceVariant),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: Text(
-                                _activeSourceUrl!,
-                                style: textTheme.labelSmall?.copyWith(color: colorScheme.onSurfaceVariant),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
                         ],
                       ),
                     ],
@@ -344,6 +306,7 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
               builder: (context, _) {
                 final needUpdate = _hasPendingUpdate(_controller!);
                 final skipped = _controller!.skipUpdate;
+                final state = _controller!.state;
 
                 // Checking in progress
                 if (_isCheckingVersion) {
@@ -396,6 +359,44 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
                             _manuallyCheckForUpdates();
                           },
                           child: const Text('View update'),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                if (state is UpdateFailed) {
+                  return Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: colorScheme.errorContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.error_outline, color: colorScheme.onErrorContainer, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Update check failed',
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: colorScheme.onErrorContainer,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '${state.error}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.bodySmall?.copyWith(color: colorScheme.onErrorContainer),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),

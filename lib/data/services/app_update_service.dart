@@ -1,7 +1,8 @@
+import 'dart:convert';
+
 import 'package:desktop_updater/desktop_updater.dart';
 import 'package:desktop_updater/updater_controller.dart';
-
-import 'trusted_update_proxy_service.dart';
+import 'package:http/http.dart' as http;
 
 /// Service for managing application updates using desktop_updater
 ///
@@ -9,24 +10,20 @@ import 'trusted_update_proxy_service.dart';
 /// ---------------------------
 /// Before using this service, you need to:
 ///
-/// 1. Create app-archive.json file:
-///    Host a JSON file at a public URL with your app version information.
+/// 1. Create and host app-archive.json:
+///    Host a JSON file at a public URL with release descriptors.
 ///    Example structure:
 ///    ```json
 ///    {
+///      "schemaVersion": 3,
 ///      "appName": "LAN Nexus",
-///      "description": "Game launcher for LAN parties",
 ///      "items": [
 ///        {
-///          "version": "1.0.1",
-///          "shortVersion": 2,
-///          "changes": [
-///            {"type": "feat", "message": "Added new features"},
-///            {"type": "fix", "message": "Bug fixes"}
-///          ],
-///          "date": "2026-01-20",
+///          "version": "2.1.0",
+///          "buildNumber": 17,
+///          "channel": "stable",
 ///          "mandatory": false,
-///          "url": "https://yoursite.com/archive/lan_nexus/1.0.1+2-windows",
+///          "release": "https://deploy.lannexus.cloud/releases/2.1.0/windows/release.json",
 ///          "platform": "windows"
 ///        }
 ///      ]
@@ -35,15 +32,8 @@ import 'trusted_update_proxy_service.dart';
 ///
 /// 2. Build and prepare updates:
 ///    ```bash
-///    # Update version in pubspec.yaml first
-///    dart run desktop_updater:release windows
-///    dart run desktop_updater:archive windows
-///    # Upload the generated dist folder to your server
+///    dart run desktop_updater:release publish --platform windows
 ///    ```
-///
-/// 3. The URL in app-archive.json should point to the folder containing:
-///    - The built application files
-///    - Must be directly accessible (public URL)
 ///
 /// For more info: https://pub.dev/packages/desktop_updater
 class AppUpdateService {
@@ -52,20 +42,15 @@ class AppUpdateService {
   AppUpdateService._internal();
 
   DesktopUpdaterController? _controller;
-  TrustedUpdateProxyService? _proxyService;
+  final _httpClient = http.Client();
 
-  /// Stream of Ed25519 signature results emitted each time hashes.json is fetched.
-  /// Null if no trusted controller is active.
-  Stream<bool>? get sigStatusStream => _proxyService?.sigStatusStream;
-
-  /// The result of the most recent signature verification. Null = not yet checked.
-  bool? get latestSigResult => _proxyService?.latestSigResult;
+  Uri? _activeManifestUrl;
 
   /// The URL of the server being used for updates (LAN or cloud).
-  String? get activeSourceUrl => _proxyService?.activeSourceUrl;
+  String? get activeSourceUrl => _activeManifestUrl?.toString();
 
-  /// Creates a controller backed by a trusted localhost proxy that verifies
-  /// the Ed25519 signature on hashes.json and Blake2b on every file.
+  /// Creates a controller that prefers LAN-hosted `app-archive.json` and
+  /// falls back to cloud when LAN is unavailable.
   ///
   /// [lanBaseUrl] is tried first (e.g. "http://lannexus.local" or a discovered
   /// server IP). Pass null to always use [cloudManifestUrl].
@@ -73,17 +58,14 @@ class AppUpdateService {
     String? lanBaseUrl,
     String cloudManifestUrl = 'https://deploy.lannexus.cloud/app-archive.json',
   }) async {
-    await _proxyService?.stop();
-    _proxyService = TrustedUpdateProxyService(cloudManifestUrl: cloudManifestUrl, lanBaseUrl: lanBaseUrl);
-    final proxyManifestUrl = await _proxyService!.start();
-
-    _controller = DesktopUpdaterController(appArchiveUrl: proxyManifestUrl, localization: _localization);
+    final selectedManifest = await _resolveManifestUrl(cloudManifestUrl: cloudManifestUrl, lanBaseUrl: lanBaseUrl);
+    _activeManifestUrl = selectedManifest;
+    _controller = DesktopUpdaterController(appArchiveUrl: selectedManifest, localization: _localization);
     return _controller!;
   }
 
   Future<void> dispose() async {
-    await _proxyService?.stop();
-    _proxyService = null;
+    _activeManifestUrl = null;
     _controller = null;
   }
 
@@ -96,6 +78,52 @@ class AppUpdateService {
 
   /// Check if controller is initialized
   bool get isInitialized => _controller != null;
+
+  Future<Uri> _resolveManifestUrl({required String cloudManifestUrl, String? lanBaseUrl}) async {
+    final cloudUri = Uri.parse(cloudManifestUrl);
+    final lanBase = lanBaseUrl?.trim();
+    if (lanBase == null || lanBase.isEmpty) {
+      return cloudUri;
+    }
+
+    final lanUri = Uri.parse(lanBase);
+    final localManifestUri = Uri(
+      scheme: lanUri.scheme,
+      userInfo: lanUri.userInfo,
+      host: lanUri.host,
+      port: lanUri.hasPort ? lanUri.port : null,
+      path: cloudUri.path,
+    );
+
+    final usable = await _isManifestUsable(localManifestUri);
+    return usable ? localManifestUri : cloudUri;
+  }
+
+  Future<bool> _isManifestUsable(Uri manifestUri) async {
+    try {
+      final response = await _httpClient.get(manifestUri).timeout(const Duration(seconds: 3));
+      if (response.statusCode != 200) return false;
+
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) return false;
+      if (decoded['schemaVersion'] != 3) return false;
+
+      final items = decoded['items'];
+      if (items is! List || items.isEmpty) return false;
+
+      // Require at least one v3-style item with a release descriptor URL.
+      for (final item in items) {
+        if (item is Map<String, dynamic>) {
+          final release = item['release']?.toString();
+          if (release != null && release.isNotEmpty) return true;
+        }
+      }
+
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
 
   static const _localization = DesktopUpdateLocalization(
     updateAvailableText: "Update Available",
