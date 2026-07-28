@@ -10,6 +10,7 @@ class ServerProvider {
   Timer? _cleanupTimer;
   StreamSubscription? _subscription;
   bool _isRunning = false;
+  List<String> _lastEmittedServerKeys = const [];
 
   // Cloud server that's always available
   static final DiscoveredServer cloudServer = DiscoveredServer(
@@ -49,11 +50,7 @@ class ServerProvider {
   void _onServerDiscovered(DiscoveredServer server) {
     final key = _serverKey(server);
     _servers[key] = server.copyWith(lastSeen: DateTime.now());
-
-    // Remove duplicates based on resolved IP
-    final deduplicated = _deduplicateByIp(_servers.values.toList());
-
-    _serversController.add([cloudServer, ...deduplicated]);
+    _emitServersIfChanged();
   }
 
   /// Remove duplicate servers that have the same resolved IP
@@ -83,10 +80,34 @@ class ServerProvider {
     final now = DateTime.now();
     _servers.removeWhere((_, server) => now.difference(server.lastSeen) > serverTimeout);
 
-    // Remove duplicates based on resolved IP
-    final deduplicated = _deduplicateByIp(_servers.values.toList());
+    _emitServersIfChanged();
+  }
 
-    _serversController.add([cloudServer, ...deduplicated]);
+  void _emitServersIfChanged() {
+    final deduplicated = _deduplicateByIp(_servers.values.toList());
+    final emittedList = [cloudServer, ...deduplicated];
+    final nextKeys = emittedList.map(_serverEmissionKey).toList(growable: false);
+
+    if (_listEquals(_lastEmittedServerKeys, nextKeys)) {
+      return;
+    }
+
+    _lastEmittedServerKeys = nextKeys;
+    _serversController.add(emittedList);
+  }
+
+  String _serverEmissionKey(DiscoveredServer server) {
+    final resolvedIp = server.resolvedIp ?? server.ipAddress;
+    return '${server.protocol}|${server.port}|$resolvedIp|${server.serverName}|${server.version}';
+  }
+
+  bool _listEquals(List<String> a, List<String> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   Future<void> stop() async {
@@ -96,6 +117,7 @@ class ServerProvider {
     _subscription = null;
     _cleanupTimer = null;
     _isRunning = false;
+    _lastEmittedServerKeys = const [];
   }
 
   void dispose() {
@@ -105,6 +127,7 @@ class ServerProvider {
     _cleanupTimer = null;
     _subscription = null;
     _isRunning = false;
+    _lastEmittedServerKeys = const [];
     repository.dispose();
   }
 

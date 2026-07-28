@@ -16,6 +16,8 @@ class GameRepositoryImpl implements GameRepository {
 
   // Cache for last successful API response
   List<Game>? _cachedGames;
+  bool _isCachingImages = false;
+  String? _lastImageCacheSignature;
   LocalStorageDataSource? _localStorage;
 
   GameRepositoryImpl(
@@ -77,17 +79,25 @@ class GameRepositoryImpl implements GameRepository {
         _cachedGames = gamesWithPaths;
 
         // Cache images in background so UI loading is not blocked.
-        unawaited(
-          _cacheGameImages(gamesWithPaths)
-              .then((gamesWithCachedImages) async {
-                _cachedGames = gamesWithCachedImages;
-                await _saveCachedGames(gamesWithCachedImages);
-              })
-              .catchError((error) {
-                print('=== Background image caching failed ===');
-                print('Error: $error');
-              }),
-        );
+        final imageSignature = _buildImageCacheSignature(gamesWithPaths);
+        if (!_isCachingImages && imageSignature != _lastImageCacheSignature) {
+          _isCachingImages = true;
+          _lastImageCacheSignature = imageSignature;
+          unawaited(
+            _cacheGameImages(gamesWithPaths)
+                .then((gamesWithCachedImages) async {
+                  _cachedGames = gamesWithCachedImages;
+                  await _saveCachedGames(gamesWithCachedImages);
+                })
+                .catchError((error) {
+                  print('=== Background image caching failed ===');
+                  print('Error: $error');
+                })
+                .whenComplete(() {
+                  _isCachingImages = false;
+                }),
+          );
+        }
 
         // Filter by installed if needed
         if (installedOnly) {
@@ -205,6 +215,19 @@ class GameRepositoryImpl implements GameRepository {
     }
 
     return updatedGames;
+  }
+
+  String _buildImageCacheSignature(List<Game> games) {
+    final entries = <String>[];
+    for (final game in games) {
+      entries.add(game.id);
+      if (game.icon != null) entries.add(game.icon!);
+      if (game.logo != null) entries.add(game.logo!);
+      if (game.headerImage != null) entries.add(game.headerImage!);
+      if (game.imageCard != null) entries.add(game.imageCard!);
+      if (game.heroImage != null) entries.add(game.heroImage!);
+    }
+    return entries.join('|');
   }
 
   /// Convert Game to JSON

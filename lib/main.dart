@@ -11,6 +11,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:path/path.dart' as path;
 import 'app.dart';
 import 'core/commands/command_handler.dart';
+import 'core/utils/app_logger.dart';
 import 'core/utils/exit_codes.dart';
 import 'core/utils/sentry_bloc_observer.dart';
 import 'data/services/app_settings_service.dart';
@@ -30,7 +31,7 @@ void main(List<String> args) async {
       final normalizedArgs = _normalizeCommandArgs(args);
       await handleCommand(normalizedArgs);
     } catch (e, stackTrace) {
-      print('Error handling command: $e');
+      stderr.writeln('Error handling command: $e');
       await Sentry.captureException(
         e,
         stackTrace: stackTrace,
@@ -53,6 +54,11 @@ void main(List<String> args) async {
 
   // Initialize SystemTheme to access accent colors
   await SystemTheme.accentColor.load();
+
+  // Keep Flutter's in-memory image cache bounded to reduce RAM growth on long sessions.
+  final imageCache = PaintingBinding.instance.imageCache;
+  imageCache.maximumSize = 250;
+  imageCache.maximumSizeBytes = 120 * 1024 * 1024;
 
   // Initialize window manager
   await windowManager.ensureInitialized();
@@ -104,16 +110,16 @@ void main(List<String> args) async {
       if (details.stack.toString().contains('getUserMedia') ||
           details.stack.toString().contains('MediaDevice') ||
           formatError.toString().contains('Unexpected extension byte')) {
-        debugPrint('🎤 Microphone error detected in FlutterError.onError');
+        AppLogger.debug('🎤 Microphone error detected in FlutterError.onError');
         // Route to microphone error stream
         try {
           SipBackendService.instance.emitMicrophoneError(
             'Unable to access microphone. This may be caused by special characters in your audio device name. '
             'Try renaming your audio devices to use only standard characters, or select a different default microphone in your system settings.',
           );
-          debugPrint('🎤 Microphone error emitted successfully');
+          AppLogger.debug('🎤 Microphone error emitted successfully');
         } catch (e) {
-          debugPrint('🎤 Failed to emit microphone error: $e');
+          AppLogger.debug('🎤 Failed to emit microphone error: $e');
         }
       }
     }
@@ -129,16 +135,16 @@ void main(List<String> args) async {
           stack.toString().contains('MediaDevice') ||
           stack.toString().contains('mediadevices_impl') ||
           error.toString().contains('Unexpected extension byte')) {
-        debugPrint('🎤 Microphone error detected in PlatformDispatcher.onError');
+        AppLogger.debug('🎤 Microphone error detected in PlatformDispatcher.onError');
         // Route to microphone error stream
         try {
           SipBackendService.instance.emitMicrophoneError(
             'Unable to access microphone. This may be caused by special characters in your audio device name. '
             'Try renaming your audio devices to use only standard characters, or select a different default microphone in your system settings.',
           );
-          debugPrint('🎤 Microphone error emitted successfully');
+          AppLogger.debug('🎤 Microphone error emitted successfully');
         } catch (e) {
-          debugPrint('🎤 Failed to emit microphone error: $e');
+          AppLogger.debug('🎤 Failed to emit microphone error: $e');
         }
       }
     }
@@ -226,7 +232,7 @@ List<String> _normalizeCommandArgs(List<String> args) {
   if (base64Index == -1) return args;
 
   if (base64Index + 1 >= args.length) {
-    print('Error: Missing base64 argument');
+    stderr.writeln('Error: Missing base64 argument');
     exit(ExitCode.missingArguments);
   }
 
@@ -244,7 +250,7 @@ List<String> _normalizeCommandArgs(List<String> args) {
     }
     return normalized;
   } on FormatException catch (e) {
-    print('Error: Invalid base64 argument: $e');
+    stderr.writeln('Error: Invalid base64 argument: $e');
     exit(ExitCode.jsonParseError);
   }
 }
@@ -272,7 +278,7 @@ Future<bool> _checkSingleInstance() async {
     await lockFile.writeAsString(pid.toString());
     return true; // We are the first instance
   } catch (e, stackTrace) {
-    print('Error checking single instance: $e');
+    AppLogger.debug('Error checking single instance: $e');
     await Sentry.captureException(e, stackTrace: stackTrace, hint: Hint.withMap({'context': 'Single instance check'}));
     return true; // Assume single instance on error
   }
@@ -306,7 +312,7 @@ Future<void> _signalExistingInstance() async {
     final signalFile = File(path.join(Platform.environment['TEMP'] ?? '/tmp', 'lan_nexus.show'));
     await signalFile.writeAsString(DateTime.now().millisecondsSinceEpoch.toString());
   } catch (e, stackTrace) {
-    print('Error signaling existing instance: $e');
+    AppLogger.debug('Error signaling existing instance: $e');
     await Sentry.captureException(
       e,
       stackTrace: stackTrace,

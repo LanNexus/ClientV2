@@ -540,13 +540,22 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
   Future<ImageInfo> _getImageInfo(ImageProvider imageProvider) async {
     final completer = Completer<ImageInfo>();
     final stream = imageProvider.resolve(const ImageConfiguration());
-    stream.addListener(
-      ImageStreamListener((ImageInfo info, bool _) {
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener(
+      (ImageInfo info, bool _) {
         if (!completer.isCompleted) {
           completer.complete(info);
         }
-      }),
+        stream.removeListener(listener);
+      },
+      onError: (Object error, StackTrace? stackTrace) {
+        if (!completer.isCompleted) {
+          completer.completeError(error, stackTrace);
+        }
+        stream.removeListener(listener);
+      },
     );
+    stream.addListener(listener);
     return completer.future;
   }
 

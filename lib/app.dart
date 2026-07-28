@@ -49,6 +49,7 @@ import 'presentation/layouts/title_bar_shell.dart';
 import 'presentation/layouts/sidebar_shell.dart';
 import 'presentation/providers/server_provider.dart';
 import 'core/utils/developer_tools_state.dart';
+import 'core/utils/app_logger.dart';
 import 'presentation/providers/download_state_provider.dart';
 import 'domain/entities/game.dart';
 
@@ -163,7 +164,7 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
         'textBlue': (textColor.b * 255.0).round().clamp(0, 255),
       });
     } catch (e) {
-      debugPrint('Failed to set title bar color: $e');
+      AppLogger.debug('Failed to set title bar color: $e');
     }
   }
 
@@ -230,15 +231,15 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
     for (String tryPath in iconPaths) {
       if (await File(tryPath).exists()) {
         iconPath = tryPath;
-        print('Found tray icon at: $iconPath');
+        AppLogger.debug('Found tray icon at: $iconPath');
         break;
       }
     }
 
     if (iconPath == null) {
-      print('Warning: Could not find tray icon file. Tried paths:');
+      AppLogger.debug('Warning: Could not find tray icon file. Tried paths:');
       for (String tryPath in iconPaths) {
-        print('  - $tryPath');
+        AppLogger.debug('  - $tryPath');
       }
       return;
     }

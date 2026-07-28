@@ -7,11 +7,15 @@ import '../../../domain/repositories/game_repository.dart';
 import '../../../data/repositories/game_repository_impl.dart';
 import '../../../data/services/game_launcher_service.dart';
 import '../../../data/services/app_settings_service.dart';
+import '../../../core/utils/app_logger.dart';
 import '../../widgets/cached_network_image.dart';
 import 'game_event.dart';
 import 'game_state.dart';
 
 class GameBloc extends Bloc<GameEvent, GameState> {
+  static const int _maxPrecacheGames = 12;
+  static const int _maxHeroPrecacheGames = 4;
+
   GameRepository repository;
   final GameLauncherService? launcherService;
   final AppSettingsService _settingsService = AppSettingsService();
@@ -53,7 +57,7 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       if (apiDataSource != null) {
         _gameUpdatesSubscription = apiDataSource.gameUpdates.listen(
           (game) {
-            print('Received WebSocket update for game: ${game.name}');
+            AppLogger.debug('Received WebSocket update for game: ${game.name}');
             Sentry.addBreadcrumb(Breadcrumb(message: 'WebSocket update for game: ${game.name}'));
             add(GameUpdatedFromWebSocket(game));
           },
@@ -68,7 +72,7 @@ class GameBloc extends Bloc<GameEvent, GameState> {
 
         _gameDeletionsSubscription = apiDataSource.gameDeletions.listen(
           (gameId) {
-            print('Received WebSocket deletion for game ID: $gameId');
+            AppLogger.debug('Received WebSocket deletion for game ID: $gameId');
             Sentry.addBreadcrumb(Breadcrumb(message: 'WebSocket deletion for game ID: $gameId'));
             add(GameDeletedFromWebSocket(gameId));
           },
@@ -96,14 +100,27 @@ class GameBloc extends Bloc<GameEvent, GameState> {
   }
 
   Future<void> _onGameUpdatedFromWebSocket(GameUpdatedFromWebSocket event, Emitter<GameState> emit) async {
-    // Reload all games when a WebSocket update is received
+    // Apply updates incrementally to avoid repeated full API reload/image cache churn.
+    if (state is GameLoaded) {
+      final current = (state as GameLoaded);
+      final updated = List<Game>.from(current.games);
+      final index = updated.indexWhere((g) => g.id == event.game.id || g.gameID == event.game.id);
+      if (index >= 0) {
+        updated[index] = event.game;
+      } else {
+        updated.add(event.game);
+      }
+      emit(GameLoaded(_sortGames(updated), hiddenGamesCount: current.hiddenGamesCount));
+      return;
+    }
+
+    // Fallback: if the list is not loaded yet, refresh once.
     try {
       final games = await repository.getGames();
       final sortedGames = _sortGames(games);
       emit(GameLoaded(sortedGames));
     } catch (e, stackTrace) {
-      // Don't emit error for WebSocket updates, just log
-      print('Error reloading games after WebSocket update: $e');
+      AppLogger.debug('Error reloading games after WebSocket update: $e');
       await Sentry.captureException(
         e,
         stackTrace: stackTrace,
@@ -121,18 +138,21 @@ class GameBloc extends Bloc<GameEvent, GameState> {
           .toList();
       final sortedGames = _sortGames(updatedGames);
       emit(GameLoaded(sortedGames));
-      print('Game ${event.gameId} removed from list via WebSocket');
+      AppLogger.debug('Game ${event.gameId} removed from list via WebSocket');
     }
   }
 
   Future<void> _precacheGameImages(List<Game> games, BuildContext? context) async {
     if (context == null || !context.mounted) return;
 
-    for (final game in games) {
+    final visibleGames = games.take(_maxPrecacheGames).toList();
+    for (int index = 0; index < visibleGames.length; index++) {
+      if (!context.mounted) return;
+      final game = visibleGames[index];
       try {
-        // Cache header/card image (prioritize cached path)
+        // Cache only the most visible assets first.
         if (game.imagePath != null && game.imagePath!.startsWith('http')) {
-          precacheImage(
+          await precacheImage(
             CachedNetworkImageProvider(
               networkUrl: game.imagePath,
               cachedPath: game.cachedHeaderImagePath ?? game.cachedImageCardPath,
@@ -140,23 +160,13 @@ class GameBloc extends Bloc<GameEvent, GameState> {
             context,
           );
         }
-        // Cache hero image
-        if (game.heroImage != null && game.heroImage!.startsWith('http')) {
-          precacheImage(
+
+        if (!context.mounted) return;
+        if (index < _maxHeroPrecacheGames && game.heroImage != null && game.heroImage!.startsWith('http')) {
+          await precacheImage(
             CachedNetworkImageProvider(networkUrl: game.heroImage, cachedPath: game.cachedHeroImagePath),
             context,
           );
-        }
-        // Cache header image
-        if (game.headerImage != null && game.headerImage!.startsWith('http')) {
-          precacheImage(
-            CachedNetworkImageProvider(networkUrl: game.headerImage, cachedPath: game.cachedHeaderImagePath),
-            context,
-          );
-        }
-        // Cache logo
-        if (game.logo != null && game.logo!.startsWith('http')) {
-          precacheImage(CachedNetworkImageProvider(networkUrl: game.logo, cachedPath: game.cachedLogoPath), context);
         }
       } catch (e, stackTrace) {
         // Silently ignore caching errors but log to Sentry
@@ -257,7 +267,7 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       if (launcherService != null) {
         try {
           await launcherService!.launchGame(game, serverInfo: event.serverInfo);
-          print('Successfully launched game: ${game.name}');
+          AppLogger.debug('Successfully launched game: ${game.name}');
 
           // Check if there was an error during launch (from JavaScript)
           final error = launcherService!.getLastError();
@@ -287,7 +297,7 @@ class GameBloc extends Bloc<GameEvent, GameState> {
           return;
         }
       } else {
-        print('Warning: No launcher service available, cannot launch game');
+        AppLogger.debug('Warning: No launcher service available, cannot launch game');
         emit(GameError('Launcher service not available'));
         // Restore previous state after brief delay to allow listener to trigger
         if (currentGames != null) {
@@ -313,7 +323,7 @@ class GameBloc extends Bloc<GameEvent, GameState> {
         emit(GameLoaded(sortedGames));
       }
     } catch (e, stackTrace) {
-      print('Error launching game: $e');
+      AppLogger.debug('Error launching game: $e');
       await Sentry.captureException(
         e,
         stackTrace: stackTrace,
@@ -360,14 +370,14 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       // Stop the game using the session tracker if available
       if (launcherService?.sessionTracker != null) {
         await launcherService!.sessionTracker!.stopTrackingGame(event.gameId, killProcess: true);
-        print('Successfully stopped game: ${event.gameId}');
+        AppLogger.debug('Successfully stopped game: ${event.gameId}');
       } else {
-        print('Warning: No session tracker available, cannot stop game');
+        AppLogger.debug('Warning: No session tracker available, cannot stop game');
       }
 
       // Stop script is executed by session tracker when the process ends.
     } catch (e, stackTrace) {
-      print('Error stopping game: $e');
+      AppLogger.debug('Error stopping game: $e');
       await Sentry.captureException(
         e,
         stackTrace: stackTrace,

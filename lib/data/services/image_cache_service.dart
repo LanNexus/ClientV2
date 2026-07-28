@@ -124,11 +124,8 @@ class ImageCacheService {
     final cachedPath = await getCachedImagePath(imageUrl);
 
     if (cachedPath != null) {
-      // Check if update is needed
-      final shouldUpdate = await needsUpdate(imageUrl);
-      if (!shouldUpdate) {
-        return cachedPath;
-      }
+      // Avoid frequent full-image checksum checks; return cached image path.
+      return cachedPath;
     }
 
     // Download and cache
