@@ -21,6 +21,7 @@ class GameBloc extends Bloc<GameEvent, GameState> {
   final AppSettingsService _settingsService = AppSettingsService();
   StreamSubscription<Game>? _gameUpdatesSubscription;
   StreamSubscription<String>? _gameDeletionsSubscription;
+  Timer? _webSocketRefreshTimer;
 
   GameBloc(this.repository, {this.launcherService}) : super(const GameInitial()) {
     on<LoadGames>(_onLoadGames);
@@ -99,18 +100,81 @@ class GameBloc extends Bloc<GameEvent, GameState> {
     return sortedGames;
   }
 
+  bool _sameGameIdentity(Game a, Game b) {
+    final aId = a.id.trim();
+    final bId = b.id.trim();
+    if (aId.isNotEmpty) {
+      if (bId.isNotEmpty && aId == bId) return true;
+      final bGameId = (b.gameID ?? '').trim();
+      if (bGameId.isNotEmpty && aId == bGameId) return true;
+    }
+
+    final aGameId = (a.gameID ?? '').trim();
+    if (aGameId.isNotEmpty) {
+      if (bId.isNotEmpty && aGameId == bId) return true;
+      final bGameId = (b.gameID ?? '').trim();
+      if (bGameId.isNotEmpty && aGameId == bGameId) return true;
+    }
+
+    return false;
+  }
+
+  void _scheduleWebSocketReconcile() {
+    _webSocketRefreshTimer?.cancel();
+    _webSocketRefreshTimer = Timer(const Duration(milliseconds: 400), () {
+      if (!isClosed) {
+        add(const LoadGames(silent: true));
+      }
+    });
+  }
+
   Future<void> _onGameUpdatedFromWebSocket(GameUpdatedFromWebSocket event, Emitter<GameState> emit) async {
     // Apply updates incrementally to avoid repeated full API reload/image cache churn.
     if (state is GameLoaded) {
       final current = (state as GameLoaded);
       final updated = List<Game>.from(current.games);
-      final index = updated.indexWhere((g) => g.id == event.game.id || g.gameID == event.game.id);
+      final index = updated.indexWhere((g) => _sameGameIdentity(g, event.game));
+      Game mergedGame = event.game;
       if (index >= 0) {
-        updated[index] = event.game;
+        final existing = updated[index];
+        mergedGame = existing.copyWith(
+          id: event.game.id.isNotEmpty ? event.game.id : existing.id,
+          gameID: event.game.gameID ?? existing.gameID,
+          name: event.game.name.isNotEmpty && event.game.name != 'Unnamed Game' ? event.game.name : existing.name,
+          imagePath: event.game.imagePath ?? existing.imagePath,
+          description: event.game.description ?? existing.description,
+          lastPlayed: event.game.lastPlayed ?? existing.lastPlayed,
+          playersOnline: event.game.playersOnline.isNotEmpty ? event.game.playersOnline : existing.playersOnline,
+          installPath: event.game.installPath ?? existing.installPath,
+          icon: event.game.icon ?? existing.icon,
+          logo: event.game.logo ?? existing.logo,
+          headerImage: event.game.headerImage ?? existing.headerImage,
+          imageCard: event.game.imageCard ?? existing.imageCard,
+          heroImage: event.game.heroImage ?? existing.heroImage,
+          archives: event.game.archives ?? existing.archives,
+          archivesSizeBytes: event.game.archivesSizeBytes ?? existing.archivesSizeBytes,
+          type: event.game.type ?? existing.type,
+          installScript: event.game.installScript ?? existing.installScript,
+          uninstallScript: event.game.uninstallScript ?? existing.uninstallScript,
+          playScript: event.game.playScript ?? existing.playScript,
+          stopScript: event.game.stopScript ?? existing.stopScript,
+          needKeys: event.game.needKeys ?? existing.needKeys,
+          executable: event.game.executable ?? existing.executable,
+          executables: event.game.executables ?? existing.executables,
+          status: event.game.status ?? existing.status,
+          packages: event.game.packages ?? existing.packages,
+          cachedIconPath: existing.cachedIconPath,
+          cachedLogoPath: existing.cachedLogoPath,
+          cachedHeaderImagePath: existing.cachedHeaderImagePath,
+          cachedImageCardPath: existing.cachedImageCardPath,
+          cachedHeroImagePath: existing.cachedHeroImagePath,
+        );
+        updated[index] = mergedGame;
       } else {
-        updated.add(event.game);
+        updated.add(mergedGame);
       }
       emit(GameLoaded(_sortGames(updated), hiddenGamesCount: current.hiddenGamesCount));
+      _scheduleWebSocketReconcile();
       return;
     }
 
@@ -139,6 +203,7 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       final sortedGames = _sortGames(updatedGames);
       emit(GameLoaded(sortedGames));
       AppLogger.debug('Game ${event.gameId} removed from list via WebSocket');
+      _scheduleWebSocketReconcile();
     }
   }
 
@@ -180,7 +245,10 @@ class GameBloc extends Bloc<GameEvent, GameState> {
   }
 
   Future<void> _onLoadGames(LoadGames event, Emitter<GameState> emit) async {
-    emit(const GameLoading());
+    final shouldShowLoading = !(event.silent && state is GameLoaded);
+    if (shouldShowLoading) {
+      emit(const GameLoading());
+    }
     try {
       // Read settings
       final showInstalledOnly = await _settingsService.getShowInstalledOnly();
@@ -211,7 +279,9 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       }
     } catch (e, stackTrace) {
       await Sentry.captureException(e, stackTrace: stackTrace, hint: Hint.withMap({'context': 'Loading games'}));
-      emit(GameError(e.toString()));
+      if (shouldShowLoading || state is! GameLoaded) {
+        emit(GameError(e.toString()));
+      }
     }
   }
 
@@ -228,6 +298,7 @@ class GameBloc extends Bloc<GameEvent, GameState> {
   Future<void> close() {
     _gameUpdatesSubscription?.cancel();
     _gameDeletionsSubscription?.cancel();
+    _webSocketRefreshTimer?.cancel();
     return super.close();
   }
 

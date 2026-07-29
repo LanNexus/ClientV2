@@ -12,11 +12,12 @@ abstract class GameEvent extends Equatable {
 
 class LoadGames extends GameEvent {
   final BuildContext? context;
+  final bool silent;
 
-  const LoadGames({this.context});
+  const LoadGames({this.context, this.silent = false});
 
   @override
-  List<Object?> get props => [context];
+  List<Object?> get props => [context, silent];
 }
 
 class LaunchGame extends GameEvent {

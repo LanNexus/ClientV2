@@ -287,13 +287,8 @@ class ReverbWebSocketService {
   void _handleGameEvent(dynamic data, String eventType) {
     try {
       print('Received game.$eventType event');
-      Map<String, dynamic> gameData;
-
-      if (data is String) {
-        gameData = json.decode(data) as Map<String, dynamic>;
-      } else if (data is Map<String, dynamic>) {
-        gameData = data;
-      } else {
+      final gameData = _unwrapGamePayload(data);
+      if (gameData == null) {
         print('Unknown data format: ${data.runtimeType}');
         return;
       }
@@ -311,21 +306,13 @@ class ReverbWebSocketService {
   void _handleGameDeletion(dynamic data) {
     try {
       print('Processing game deletion');
-      String gameId;
-
-      if (data is String) {
-        final parsedData = json.decode(data);
-        if (parsedData is Map<String, dynamic>) {
-          gameId = parsedData['game']['id']?.toString() ?? '';
-        } else {
-          gameId = data;
-        }
-      } else if (data is Map<String, dynamic>) {
-        gameId = data['id']?.toString() ?? data['gameID']?.toString() ?? '';
-      } else {
+      final deletionData = _unwrapGamePayload(data);
+      if (deletionData == null) {
         print('Unknown deletion data format: ${data.runtimeType}');
         return;
       }
+
+      final gameId = _readString(deletionData, const ['id', 'gameID', 'game_id', 'gameId']);
 
       if (gameId.isNotEmpty && !_gameDeletionController.isClosed) {
         _gameDeletionController.add(gameId);
@@ -338,28 +325,193 @@ class ReverbWebSocketService {
     }
   }
 
+  Map<String, dynamic>? _unwrapGamePayload(dynamic data) {
+    dynamic payload = data;
+
+    if (payload is String) {
+      payload = json.decode(payload);
+    }
+
+    if (payload is! Map<String, dynamic>) {
+      return null;
+    }
+
+    final lifecyclePayload = payload['payload'];
+    if (lifecyclePayload is Map<String, dynamic>) {
+      final normalized = _normalizeLifecyclePayload(payload, lifecyclePayload);
+      if (normalized != null) {
+        return normalized;
+      }
+    }
+
+    if (payload['game'] is Map<String, dynamic>) {
+      return payload['game'] as Map<String, dynamic>;
+    }
+
+    if (payload['data'] is Map<String, dynamic>) {
+      final dataMap = payload['data'] as Map<String, dynamic>;
+      if (dataMap['game'] is Map<String, dynamic>) {
+        return dataMap['game'] as Map<String, dynamic>;
+      }
+      return dataMap;
+    }
+
+    return payload;
+  }
+
+  Map<String, dynamic>? _normalizeLifecyclePayload(Map<String, dynamic> envelope, Map<String, dynamic> payload) {
+    final game = payload['game'];
+    if (game is! Map<String, dynamic>) {
+      return null;
+    }
+
+    final core = game['core'] is Map<String, dynamic>
+        ? game['core'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    final profile = game['profile'] is Map<String, dynamic>
+        ? game['profile'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    final security = game['security'] is Map<String, dynamic>
+        ? game['security'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    final presentation = envelope['presentation'] is Map<String, dynamic>
+        ? envelope['presentation'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    final visualIdentity = presentation['visual_identity'] is Map<String, dynamic>
+        ? presentation['visual_identity'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    final primaryAssets = visualIdentity['primary_assets'] is Map<String, dynamic>
+        ? visualIdentity['primary_assets'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    final gallery = visualIdentity['gallery'] is Map<String, dynamic>
+        ? visualIdentity['gallery'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    final changes = payload['changes'] is Map<String, dynamic>
+        ? payload['changes'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    final modifiedFields = changes['modified_fields'] is Map<String, dynamic>
+        ? changes['modified_fields'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+
+    final normalized = <String, dynamic>{
+      'id': core['id'] ?? core['game_id'] ?? core['gameId'],
+      'gameID': core['game_id'] ?? core['gameId'] ?? core['id'],
+      'game_id': core['game_id'] ?? core['gameId'],
+      'gameId': core['gameId'] ?? core['game_id'],
+      'name': profile['title'] ?? profile['name'] ?? core['slug'],
+      'title': profile['title'],
+      'description': profile['subtitle'],
+      'type': profile['category'],
+      'status': modifiedFields['status'] ?? profile['lifecycle_status'],
+      'needKeys': security['requires_authentication'],
+      'needs_key': security['requires_authentication'],
+      'icon': primaryAssets['icon_url'],
+      'logo': primaryAssets['logo_url'],
+      'headerImage': gallery['header_artwork'],
+      'header_image': gallery['header_artwork'],
+      'imageCard': gallery['card_preview'],
+      'image_card': gallery['card_preview'],
+      'heroImage': gallery['hero_banner'] ?? gallery['header_artwork'],
+      'hero_image': gallery['hero_banner'] ?? gallery['header_artwork'],
+      'imagePath': gallery['header_artwork'] ?? gallery['card_preview'] ?? gallery['hero_banner'],
+      'image_path': gallery['header_artwork'] ?? gallery['card_preview'] ?? gallery['hero_banner'],
+      'changes': changes,
+      'metadata': envelope['metadata'],
+      'event': envelope['event'],
+      'presentation': presentation,
+    };
+
+    return normalized;
+  }
+
+  String _readString(Map<String, dynamic> json, List<String> keys) {
+    for (final key in keys) {
+      final value = json[key];
+      if (value != null) {
+        final text = value.toString().trim();
+        if (text.isNotEmpty) {
+          return text;
+        }
+      }
+    }
+    return '';
+  }
+
+  bool _readBool(Map<String, dynamic> json, List<String> keys) {
+    for (final key in keys) {
+      final value = json[key];
+      if (value == null) continue;
+      if (value is bool) return value;
+      if (value is num) return value != 0;
+      final text = value.toString().trim().toLowerCase();
+      if (text.isEmpty) continue;
+      if (text == 'true' || text == '1' || text == 'yes') return true;
+      if (text == 'false' || text == '0' || text == 'no') return false;
+    }
+    return false;
+  }
+
   /// Convert JSON to Game entity
   Game _gameFromJson(Map<String, dynamic> json) {
     return Game(
-      id: json['id']?.toString() ?? '',
-      gameID: json['gameID']?.toString(),
-      name: json['name']?.toString() ?? 'Unnamed Game',
-      description: json['description']?.toString(),
-      icon: json['icon']?.toString(),
-      logo: json['logo']?.toString(),
-      headerImage: json['headerImage']?.toString(),
-      imageCard: json['imageCard']?.toString(),
-      heroImage: json['heroImage']?.toString(),
-      imagePath: json['headerImage']?.toString() ?? json['imageCard']?.toString() ?? json['heroImage']?.toString(),
-      archives: json['archives']?.toString(),
-      type: json['type']?.toString(),
-      installScript: json['install']?.toString(),
-      uninstallScript: json['uninstall']?.toString(),
-      playScript: json['play']?.toString(),
-      needKeys: (json['needs_key'] as int?) == 1,
-      executable: json['executable']?.toString(),
+      id: _readString(json, const ['id', 'gameID', 'game_id', 'gameId']),
+      gameID: _readString(json, const ['gameID', 'game_id', 'gameId']).isNotEmpty
+          ? _readString(json, const ['gameID', 'game_id', 'gameId'])
+          : null,
+      name: _readString(json, const ['name', 'title']).isNotEmpty
+          ? _readString(json, const ['name', 'title'])
+          : 'Unnamed Game',
+      description: _readString(json, const ['description', 'desc']).isNotEmpty
+          ? _readString(json, const ['description', 'desc'])
+          : null,
+      icon: _readString(json, const ['icon']).isNotEmpty ? _readString(json, const ['icon']) : null,
+      logo: _readString(json, const ['logo']).isNotEmpty ? _readString(json, const ['logo']) : null,
+      headerImage: _readString(json, const ['headerImage', 'header_image']).isNotEmpty
+          ? _readString(json, const ['headerImage', 'header_image'])
+          : null,
+      imageCard: _readString(json, const ['imageCard', 'image_card']).isNotEmpty
+          ? _readString(json, const ['imageCard', 'image_card'])
+          : null,
+      heroImage: _readString(json, const ['heroImage', 'hero_image']).isNotEmpty
+          ? _readString(json, const ['heroImage', 'hero_image'])
+          : null,
+      imagePath:
+          _readString(json, const [
+            'imagePath',
+            'image_path',
+            'headerImage',
+            'header_image',
+            'imageCard',
+            'image_card',
+            'heroImage',
+            'hero_image',
+          ]).isNotEmpty
+          ? _readString(json, const [
+              'imagePath',
+              'image_path',
+              'headerImage',
+              'header_image',
+              'imageCard',
+              'image_card',
+              'heroImage',
+              'hero_image',
+            ])
+          : null,
+      archives: _readString(json, const ['archives']).isNotEmpty ? _readString(json, const ['archives']) : null,
+      type: _readString(json, const ['type']).isNotEmpty ? _readString(json, const ['type']) : null,
+      installScript: _readString(json, const ['install', 'installScript', 'install_script']).isNotEmpty
+          ? _readString(json, const ['install', 'installScript', 'install_script'])
+          : null,
+      uninstallScript: _readString(json, const ['uninstall', 'uninstallScript', 'uninstall_script']).isNotEmpty
+          ? _readString(json, const ['uninstall', 'uninstallScript', 'uninstall_script'])
+          : null,
+      playScript: _readString(json, const ['play', 'playScript', 'play_script']).isNotEmpty
+          ? _readString(json, const ['play', 'playScript', 'play_script'])
+          : null,
+      needKeys: _readBool(json, const ['needs_key', 'needKeys', 'need_keys']),
+      executable: _readString(json, const ['executable']).isNotEmpty ? _readString(json, const ['executable']) : null,
       executables: (json['executables'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
-      status: json['status']?.toString(),
+      status: _readString(json, const ['status']).isNotEmpty ? _readString(json, const ['status']) : null,
       packages: (json['packages'] as List<dynamic>?)
           ?.map((p) => GamePackage.fromJson(p as Map<String, dynamic>))
           .toList(),
