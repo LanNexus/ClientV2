@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import '../../data/services/install_requirements_service.dart';
 import '../../domain/entities/game.dart';
 import '../providers/install_directories_provider.dart';
@@ -37,6 +38,7 @@ class InstallLocationPickerDialog extends StatefulWidget {
 
 class _InstallLocationPickerDialogState extends State<InstallLocationPickerDialog> {
   final InstallRequirementsService _requirementsService = InstallRequirementsService();
+  final ScrollController _locationsScrollController = ScrollController();
 
   String? _selectedPath;
   List<InstallDirectory> _directories = [];
@@ -63,6 +65,12 @@ class _InstallLocationPickerDialogState extends State<InstallLocationPickerDialo
     final defaultDir = _directories.where((dir) => dir.isDefault).firstOrNull;
     _selectedPath = defaultDir?.path;
     _loadInstallRequirements();
+  }
+
+  @override
+  void dispose() {
+    _locationsScrollController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadInstallRequirements() async {
@@ -122,185 +130,203 @@ class _InstallLocationPickerDialogState extends State<InstallLocationPickerDialo
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final dialogMaxHeight = MediaQuery.of(context).size.height * 0.72;
+    const scrollbarGutter = 20.0;
 
     return AlertDialog(
-      title: Text('Select Install Location', style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
-      content: SizedBox(
-        width: 500,
-        height: dialogMaxHeight,
-        child: Column(
-          mainAxisSize: MainAxisSize.max,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Choose where to install ${widget.gameName}',
-              style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 12),
-            _buildRequirementsSummary(context),
-            const SizedBox(height: 24),
-            Expanded(
-              child: _directories.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.folder_off_outlined, size: 48, color: colorScheme.onSurfaceVariant),
-                          const SizedBox(height: 16),
-                          Text(
-                            'No install locations configured',
-                            style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                    )
-                  : Scrollbar(
-                      thumbVisibility: true,
-                      child: ListView.builder(
-                        padding: EdgeInsets.zero,
-                        itemCount: _directories.length,
-                        itemBuilder: (context, index) {
-                          final directory = _directories[index];
-                          final isSelected = _selectedPath == directory.path;
-                          final storage = _storageByPath[directory.path];
-                          final freeBytes = storage?.freeBytes;
-                          final requiredBytes = _downloadEstimate?.knownBytes;
-                          final canFit = freeBytes != null && requiredBytes != null && requiredBytes > 0
-                              ? freeBytes >= requiredBytes
-                              : true;
+      title: Padding(
+        padding: const EdgeInsets.only(left: scrollbarGutter),
+        child: Text('Select Install Location', style: textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
+      ),
+      content: Padding(
+        padding: const EdgeInsets.only(left: scrollbarGutter),
+        child: SizedBox(
+          width: 500 + scrollbarGutter,
+          height: dialogMaxHeight,
+          child: Column(
+            mainAxisSize: MainAxisSize.max,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Choose where to install ${widget.gameName}',
+                style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 12),
+              _buildRequirementsSummary(context),
+              const SizedBox(height: 24),
+              Expanded(
+                child: _directories.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.folder_off_outlined, size: 48, color: colorScheme.onSurfaceVariant),
+                            const SizedBox(height: 16),
+                            Text(
+                              'No install locations configured',
+                              style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
+                      )
+                    : Scrollbar(
+                        controller: _locationsScrollController,
+                        thumbVisibility: true,
+                        child: ListView.builder(
+                          controller: _locationsScrollController,
+                          padding: const EdgeInsets.only(right: scrollbarGutter),
+                          itemCount: _directories.length,
+                          itemBuilder: (context, index) {
+                            final directory = _directories[index];
+                            final isSelected = _selectedPath == directory.path;
+                            final storage = _storageByPath[directory.path];
+                            final freeBytes = storage?.freeBytes;
+                            final requiredBytes = _downloadEstimate?.knownBytes;
+                            final canFit = freeBytes != null && requiredBytes != null && requiredBytes > 0
+                                ? freeBytes >= requiredBytes
+                                : true;
 
-                          String freeSpaceLabel;
-                          if (_isLoadingStorage && storage == null) {
-                            freeSpaceLabel = 'Checking storage...';
-                          } else if (storage == null || freeBytes == null) {
-                            freeSpaceLabel = 'Free storage: Not available';
-                          } else {
-                            freeSpaceLabel = 'Free storage: ${InstallRequirementsService.formatBytes(freeBytes)}';
-                          }
+                            String freeSpaceLabel;
+                            if (_isLoadingStorage && storage == null) {
+                              freeSpaceLabel = 'Checking storage...';
+                            } else if (storage == null || freeBytes == null) {
+                              freeSpaceLabel = 'Free storage: Not available';
+                            } else {
+                              freeSpaceLabel = 'Free storage: ${InstallRequirementsService.formatBytes(freeBytes)}';
+                            }
 
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            color: isSelected ? colorScheme.primaryContainer : colorScheme.surfaceContainerLow,
-                            elevation: isSelected ? 2 : 0,
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: () {
-                                setState(() {
-                                  _selectedPath = directory.path;
-                                });
-                              },
-                              child: Padding(
-                                padding: const EdgeInsets.all(16),
-                                child: Row(
-                                  children: [
-                                    Radio<String>(
-                                      activeColor: colorScheme.onPrimaryContainer,
-                                      value: directory.path,
-                                      groupValue: _selectedPath,
-                                      onChanged: (value) {
-                                        setState(() {
-                                          _selectedPath = value;
-                                        });
-                                      },
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Icon(
-                                      Icons.folder,
-                                      color: isSelected ? colorScheme.onPrimaryContainer : colorScheme.onSurfaceVariant,
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            directory.path,
-                                            style: textTheme.bodyMedium?.copyWith(
-                                              fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                                              color: isSelected
-                                                  ? colorScheme.onPrimaryContainer
-                                                  : colorScheme.onSurface,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Row(
-                                            children: [
-                                              Expanded(
-                                                child: Text(
+                            return Card(
+                              margin: const EdgeInsets.only(bottom: 6),
+                              color: isSelected ? colorScheme.primaryContainer : colorScheme.surfaceContainerLow,
+                              elevation: isSelected ? 2 : 0,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () {
+                                  setState(() {
+                                    _selectedPath = directory.path;
+                                  });
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        size: 20,
+                                        Icons.folder,
+                                        color: isSelected
+                                            ? colorScheme.onPrimaryContainer
+                                            : colorScheme.onSurfaceVariant,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    directory.path,
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: textTheme.bodyMedium?.copyWith(
+                                                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                                                      color: isSelected
+                                                          ? colorScheme.onPrimaryContainer
+                                                          : colorScheme.onSurface,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Text(
                                                   freeSpaceLabel,
+                                                  textAlign: TextAlign.right,
                                                   style: textTheme.labelSmall?.copyWith(
                                                     color: isSelected
                                                         ? colorScheme.onPrimaryContainer.withValues(alpha: 0.9)
                                                         : colorScheme.onSurfaceVariant,
                                                   ),
                                                 ),
-                                              ),
-                                              if (!canFit)
-                                                Container(
-                                                  margin: const EdgeInsets.only(left: 8),
-                                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                                  decoration: BoxDecoration(
-                                                    color: colorScheme.errorContainer,
-                                                    borderRadius: BorderRadius.circular(4),
-                                                  ),
-                                                  child: Text(
-                                                    'Too small',
-                                                    style: textTheme.labelSmall?.copyWith(
-                                                      color: colorScheme.onErrorContainer,
-                                                      fontWeight: FontWeight.w700,
+                                              ],
+                                            ),
+                                            if (!canFit) ...[
+                                              const SizedBox(height: 3),
+                                              Row(
+                                                children: [
+                                                  const Spacer(),
+                                                  Container(
+                                                    margin: const EdgeInsets.only(left: 8),
+                                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                    decoration: BoxDecoration(
+                                                      color: colorScheme.errorContainer,
+                                                      borderRadius: BorderRadius.circular(4),
+                                                    ),
+                                                    child: Text(
+                                                      'Too small',
+                                                      style: textTheme.labelSmall?.copyWith(
+                                                        color: colorScheme.onErrorContainer,
+                                                        fontWeight: FontWeight.w700,
+                                                      ),
                                                     ),
                                                   ),
-                                                ),
+                                                ],
+                                              ),
                                             ],
-                                          ),
-                                          if (storage != null && requiredBytes != null && requiredBytes > 0) ...[
-                                            const SizedBox(height: 6),
-                                            _buildStorageProgressBar(
-                                              context,
-                                              usedBytes: storage.usedBytes,
-                                              totalBytes: storage.totalBytes,
-                                              requiredBytes: requiredBytes,
-                                              isSelected: isSelected,
-                                              compact: true,
-                                            ),
-                                          ],
-                                          if (directory.isDefault) ...[
-                                            const SizedBox(height: 4),
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                              decoration: BoxDecoration(
-                                                color: colorScheme.secondaryContainer,
-                                                borderRadius: BorderRadius.circular(4),
+                                            if (storage != null && requiredBytes != null && requiredBytes > 0) ...[
+                                              const SizedBox(height: 4),
+                                              _buildStorageProgressBar(
+                                                context,
+                                                usedBytes: storage.usedBytes,
+                                                totalBytes: storage.totalBytes,
+                                                requiredBytes: requiredBytes,
+                                                isSelected: isSelected,
+                                                showDefaultTag: directory.isDefault,
+                                                compact: true,
                                               ),
-                                              child: Text(
-                                                'Default',
-                                                style: textTheme.labelSmall?.copyWith(
-                                                  color: colorScheme.onSecondaryContainer,
-                                                  fontWeight: FontWeight.w500,
-                                                ),
+                                            ],
+                                            if (directory.isDefault &&
+                                                !(storage != null && requiredBytes != null && requiredBytes > 0)) ...[
+                                              const SizedBox(height: 3),
+                                              Row(
+                                                children: [
+                                                  const Spacer(),
+                                                  Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                                    decoration: BoxDecoration(
+                                                      color: colorScheme.secondaryContainer,
+                                                      borderRadius: BorderRadius.circular(4),
+                                                    ),
+                                                    child: Text(
+                                                      'Default',
+                                                      style: textTheme.labelSmall?.copyWith(
+                                                        color: colorScheme.onSecondaryContainer,
+                                                        fontWeight: FontWeight.w500,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
                                               ),
-                                            ),
+                                            ],
                                           ],
-                                        ],
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
-                            ),
-                          );
-                        },
+                            );
+                          },
+                        ),
                       ),
-                    ),
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: _addNewLocation,
-              icon: const Icon(Icons.add),
-              label: const Text('Add New Location'),
-              style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 48)),
-            ),
-          ],
+              ),
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: _addNewLocation,
+                icon: const Icon(Icons.add),
+                label: const Text('Add New Location'),
+                style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 48)),
+              ),
+            ],
+          ),
         ),
       ),
       actions: [
@@ -338,7 +364,7 @@ class _InstallLocationPickerDialogState extends State<InstallLocationPickerDialo
     }
 
     return Container(
-      width: double.infinity,
+      width: 500,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerLow,
@@ -371,6 +397,7 @@ class _InstallLocationPickerDialogState extends State<InstallLocationPickerDialo
     required int totalBytes,
     required int requiredBytes,
     required bool isSelected,
+    bool showDefaultTag = false,
     bool compact = false,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -391,10 +418,13 @@ class _InstallLocationPickerDialogState extends State<InstallLocationPickerDialo
     final existingUsedColor = _storageUsedColor;
     final installUsedColor = canFit ? _storageGameColor : _storageOverflowColor;
     final remainingColor = _storageFreeColor;
+    final animationDuration = defaultTargetPlatform == TargetPlatform.windows
+        ? Duration.zero
+        : const Duration(milliseconds: 380);
 
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(end: isSelected ? selectedInstallFraction : 0.0),
-      duration: const Duration(milliseconds: 380),
+      duration: animationDuration,
       curve: Curves.easeInOutCubic,
       builder: (context, animatedInstallFraction, _) {
         final remainingFraction = (1.0 - existingUsedFraction - animatedInstallFraction).clamp(0.0, 1.0);
@@ -475,19 +505,45 @@ class _InstallLocationPickerDialogState extends State<InstallLocationPickerDialo
               ),
             ),
             const SizedBox(height: 4),
-            Text(
-              isSelected
-                  ? (canFit
-                        ? 'Used $usedPct + Game $gamePct (${InstallRequirementsService.formatBytes(requiredBytes)}) + Free $freePct '
-                              '(${InstallRequirementsService.formatBytes(totalBytes)} total)'
-                        : 'Need ${InstallRequirementsService.formatBytes(overflowBytes)} more '
-                              '(Used $usedPct + Game $gamePct (${InstallRequirementsService.formatBytes(requiredBytes)}) + Free $freePct)')
-                  : 'Used $usedPct + Free $freePct '
-                        '(${InstallRequirementsService.formatBytes(totalBytes)} total)',
-              style: textTheme.labelSmall?.copyWith(
-                color: isSelected && !canFit ? colorScheme.error : colorScheme.onSurfaceVariant,
-                fontWeight: isSelected && !canFit ? FontWeight.w600 : FontWeight.w500,
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    isSelected
+                        ? (canFit
+                              ? 'Used $usedPct + Game $gamePct (${InstallRequirementsService.formatBytes(requiredBytes)}) + Free $freePct '
+                                    '(${InstallRequirementsService.formatBytes(totalBytes)} total)'
+                              : 'Need ${InstallRequirementsService.formatBytes(overflowBytes)} more '
+                                    '(Used $usedPct + Game $gamePct (${InstallRequirementsService.formatBytes(requiredBytes)}) + Free $freePct)')
+                        : 'Used $usedPct + Free $freePct '
+                              '(${InstallRequirementsService.formatBytes(totalBytes)} total)',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: isSelected && !canFit ? colorScheme.error : colorScheme.onSurfaceVariant,
+                      fontWeight: isSelected && !canFit ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+                if (showDefaultTag) ...[
+                  const SizedBox(width: 8),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: colorScheme.secondaryContainer,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        'Default',
+                        style: textTheme.labelSmall?.copyWith(
+                          color: colorScheme.onSecondaryContainer,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ],
         );

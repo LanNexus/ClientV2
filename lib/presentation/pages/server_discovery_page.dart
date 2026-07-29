@@ -61,11 +61,15 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
     _provider = ServerProvider(_repository);
     _provider.start();
     _subscription = _provider.servers.listen((servers) {
+      final hadFilteredServers = _filteredServers.isNotEmpty;
+
       setState(() {
         _servers = servers;
         _applyFilter();
         _loading = false;
       });
+
+      final hasFilteredServers = _filteredServers.isNotEmpty;
 
       // Start timer if no filtered servers found and timer not already running
       if (_filteredServers.isEmpty && _offlineTimer == null && !_loading) {
@@ -87,14 +91,22 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
             );
           }
         });
-      } else if (_filteredServers.isNotEmpty) {
-        // Cancel timer if filtered servers found
-        print('Servers found - cancelling offline timer');
-        _offlineTimer?.cancel();
-        _offlineTimer = null;
-        setState(() {
-          _showOfflineOption = false;
-        });
+      } else if (hasFilteredServers) {
+        // Cancel timer only on transition to "servers found" or if timer is active.
+        if (!hadFilteredServers || _offlineTimer != null) {
+          print('Servers found - cancelling offline timer');
+        }
+
+        if (_offlineTimer != null) {
+          _offlineTimer!.cancel();
+          _offlineTimer = null;
+        }
+
+        if (_showOfflineOption) {
+          setState(() {
+            _showOfflineOption = false;
+          });
+        }
       }
     });
   }
