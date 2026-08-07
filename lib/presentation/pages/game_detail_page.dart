@@ -329,6 +329,10 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     return _isInstalled; // Custom games only show Play when installed
   }
 
+  bool get _shouldShowPlaySplitButton {
+    return !_isGameRunning && _shouldShowPlayButton() && !_isGameQueued;
+  }
+
   Future<void> _handleStopGame() async {
     if (_sessionTracker != null) {
       await _sessionTracker!.stopTrackingGame(widget.game.id, killProcess: true);
@@ -402,7 +406,12 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     _launchGame();
   }
 
-  Future<void> _launchGame() async {
+  void _handleQuickStart() {
+    if (!_canPressButton()) return;
+    _launchGame(waitForServer: false);
+  }
+
+  Future<void> _launchGame({bool waitForServer = true}) async {
     // Prevent launching if already in progress
     if (_isLaunching) return;
 
@@ -410,21 +419,24 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
       _isLaunching = true;
     });
 
-    // If the play script calls getOrStartServer(), the launcher will invoke
-    // this callback to show the booting dialog at the right moment.
-    if (widget.game.playScript?.contains('getOrStartServer') == true) {
-      final launcher = context.read<GameBloc>().launcherService;
+    final launcher = context.read<GameBloc>().launcherService;
+    if (waitForServer && widget.game.playScript?.contains('getOrStartServer') == true) {
       launcher?.setBootingDialogCallback((future, gameName) {
         if (!mounted) return Future.value(null);
         return ServerBootingDialog.show(context, serverFuture: future, gameName: gameName);
       });
+    } else {
+      launcher?.setBootingDialogCallback(null);
     }
 
     // Show launching message
-    context.showBanner('Launching ${widget.game.name}…', autoDismiss: const Duration(seconds: 2));
+    context.showBanner(
+      waitForServer ? 'Launching ${widget.game.name}…' : 'Starting ${widget.game.name} without waiting…',
+      autoDismiss: const Duration(seconds: 2),
+    );
 
     // Use BLoC to launch game (handles all game types: Steam, custom, etc.)
-    context.read<GameBloc>().add(LaunchGame(widget.game.id));
+    context.read<GameBloc>().add(LaunchGame(widget.game.id, waitForServer: waitForServer));
 
     // Reset launching flag after a delay
     Future.delayed(const Duration(seconds: 5), () {
@@ -696,20 +708,96 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                   ),
                                 )
                               : _shouldShowPlayButton()
-                              ? FilledButton.icon(
-                                  key: const ValueKey('play-appbar'),
-                                  onPressed: _isLaunching ? null : _handlePlay,
-                                  icon: _isLaunching
-                                      ? const SizedBox(
-                                          width: 20,
-                                          height: 20,
-                                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                        )
-                                      : const Icon(Icons.play_arrow_rounded, size: 20),
-                                  label: Text(_isLaunching ? 'Launching...' : 'Play'),
-                                  style: FilledButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 12),
-                                    textStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                              ? SizedBox(
+                                  height: 48,
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: SizedBox.expand(
+                                          child: FilledButton.icon(
+                                            key: const ValueKey('play-appbar'),
+                                            onPressed: _isLaunching ? null : _handlePlay,
+                                            icon: _isLaunching
+                                                ? const SizedBox(
+                                                    width: 20,
+                                                    height: 20,
+                                                    child: CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color: Colors.white,
+                                                    ),
+                                                  )
+                                                : const Icon(Icons.play_arrow_rounded, size: 20),
+                                            label: Text(_isLaunching ? 'Launching...' : 'Play'),
+                                            style: FilledButton.styleFrom(
+                                              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                                              minimumSize: const Size(0, 48),
+                                              maximumSize: const Size(double.infinity, 48),
+                                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                              shape: const RoundedRectangleBorder(
+                                                borderRadius: BorderRadius.horizontal(left: Radius.circular(12)),
+                                              ),
+                                              textStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 0),
+                                      PopupMenuButton<String>(
+                                        tooltip: 'Launch options',
+                                        enabled: !_isLaunching,
+                                        position: PopupMenuPosition.under,
+                                        offset: const Offset(0, 6),
+                                        padding: EdgeInsets.zero,
+                                        onSelected: (value) {
+                                          if (value == 'play') {
+                                            _handlePlay();
+                                          } else if (value == 'quickStart') {
+                                            _handleQuickStart();
+                                          }
+                                        },
+                                        itemBuilder: (context) => [
+                                          const PopupMenuItem(
+                                            value: 'play',
+                                            child: Row(
+                                              children: [
+                                                Icon(Icons.play_arrow_rounded),
+                                                SizedBox(width: 8),
+                                                Text('Play'),
+                                              ],
+                                            ),
+                                          ),
+                                          const PopupMenuItem(
+                                            value: 'quickStart',
+                                            child: Row(
+                                              children: [
+                                                Icon(Icons.flash_on_rounded),
+                                                SizedBox(width: 8),
+                                                Text('Offline mode'),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                        child: SizedBox(
+                                          width: 50,
+                                          height: double.infinity,
+                                          child: DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              color: colorScheme.primary,
+                                              borderRadius: const BorderRadius.horizontal(right: Radius.circular(12)),
+                                              border: Border(
+                                                left: BorderSide(
+                                                  color: colorScheme.onPrimary.withValues(alpha: 0.16),
+                                                  width: 1,
+                                                ),
+                                              ),
+                                            ),
+                                            child: const Center(
+                                              child: Icon(Icons.arrow_drop_down_rounded, size: 24, color: Colors.white),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 )
                               : FilledButton.icon(
@@ -910,66 +998,210 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                     ),
                                   );
                                 },
-                                child: FilledButton.icon(
-                                  key: ValueKey(
-                                    _isGameRunning
-                                        ? 'stop'
-                                        : _shouldShowPlayButton()
-                                        ? 'play'
-                                        : _isGameQueued
-                                        ? 'queued'
-                                        : 'install',
-                                  ),
-                                  onPressed: _isGameRunning
-                                      ? _handleStopGame
-                                      : _shouldShowPlayButton()
-                                      ? (_isLaunching ? null : _handlePlay)
-                                      : _isGameQueued
-                                      ? () => context.go('/downloads')
-                                      : _handleInstall,
-                                  icon: _isLaunching && _shouldShowPlayButton()
-                                      ? const SizedBox(
-                                          width: 24,
-                                          height: 24,
-                                          child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
-                                        )
-                                      : Icon(
-                                          _isGameRunning
-                                              ? Icons.stop_rounded
-                                              : _shouldShowPlayButton()
-                                              ? Icons.play_arrow_rounded
-                                              : _isGameQueued
-                                              ? Icons.queue_rounded
-                                              : Icons.download_rounded,
+                                child: Row(
+                                  children: [
+                                    if (_shouldShowPlaySplitButton)
+                                      Expanded(
+                                        child: SizedBox(
+                                          height: 48,
+                                          child: FilledButton.icon(
+                                            key: ValueKey(
+                                              _isGameRunning
+                                                  ? 'stop'
+                                                  : _shouldShowPlayButton()
+                                                  ? 'play'
+                                                  : _isGameQueued
+                                                  ? 'queued'
+                                                  : 'install',
+                                            ),
+                                            onPressed: _isGameRunning
+                                                ? _handleStopGame
+                                                : _shouldShowPlayButton()
+                                                ? (_isLaunching ? null : _handlePlay)
+                                                : _isGameQueued
+                                                ? () => context.go('/downloads')
+                                                : _handleInstall,
+                                            icon: _isLaunching && _shouldShowPlayButton()
+                                                ? const SizedBox(
+                                                    width: 24,
+                                                    height: 24,
+                                                    child: CircularProgressIndicator(
+                                                      strokeWidth: 2.5,
+                                                      color: Colors.white,
+                                                    ),
+                                                  )
+                                                : Icon(
+                                                    _isGameRunning
+                                                        ? Icons.stop_rounded
+                                                        : _shouldShowPlayButton()
+                                                        ? Icons.play_arrow_rounded
+                                                        : _isGameQueued
+                                                        ? Icons.queue_rounded
+                                                        : Icons.download_rounded,
+                                                  ),
+                                            label: Text(
+                                              _isGameRunning
+                                                  ? 'Stop'
+                                                  : _shouldShowPlayButton()
+                                                  ? (_isLaunching ? 'Launching...' : 'Play')
+                                                  : _isGameQueued
+                                                  ? 'In Queue'
+                                                  : 'Install',
+                                            ),
+                                            style: FilledButton.styleFrom(
+                                              minimumSize: const Size(double.infinity, 48),
+                                              maximumSize: const Size(double.infinity, 48),
+                                              padding: const EdgeInsets.symmetric(vertical: 12),
+                                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                              shape: const RoundedRectangleBorder(
+                                                borderRadius: BorderRadius.horizontal(left: Radius.circular(12)),
+                                              ),
+                                              textStyle: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                                              backgroundColor: _isGameRunning
+                                                  ? colorScheme.error
+                                                  : _shouldShowPlayButton()
+                                                  ? null
+                                                  : _isGameQueued
+                                                  ? colorScheme.secondary
+                                                  : colorScheme.primary,
+                                              foregroundColor: _isGameRunning
+                                                  ? colorScheme.onError
+                                                  : _shouldShowPlayButton()
+                                                  ? null
+                                                  : _isGameQueued
+                                                  ? colorScheme.onSecondary
+                                                  : colorScheme.onPrimary,
+                                            ),
+                                          ),
                                         ),
-                                  label: Text(
-                                    _isGameRunning
-                                        ? 'Stop'
-                                        : _shouldShowPlayButton()
-                                        ? (_isLaunching ? 'Launching...' : 'Play')
-                                        : _isGameQueued
-                                        ? 'In Queue'
-                                        : 'Install',
-                                  ),
-                                  style: FilledButton.styleFrom(
-                                    minimumSize: const Size(double.infinity, 48),
-                                    padding: const EdgeInsets.symmetric(vertical: 16),
-                                    textStyle: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                                    backgroundColor: _isGameRunning
-                                        ? colorScheme.error
-                                        : _shouldShowPlayButton()
-                                        ? null
-                                        : _isGameQueued
-                                        ? colorScheme.secondary
-                                        : colorScheme.primary,
-                                    foregroundColor: _isGameRunning
-                                        ? colorScheme.onError
-                                        : _shouldShowPlayButton()
-                                        ? null
-                                        : _isGameQueued
-                                        ? colorScheme.onSecondary
-                                        : colorScheme.onPrimary,
-                                  ),
+                                      )
+                                    else
+                                      Expanded(
+                                        child: FilledButton.icon(
+                                          key: ValueKey(
+                                            _isGameRunning
+                                                ? 'stop'
+                                                : _shouldShowPlayButton()
+                                                ? 'play'
+                                                : _isGameQueued
+                                                ? 'queued'
+                                                : 'install',
+                                          ),
+                                          onPressed: _isGameRunning
+                                              ? _handleStopGame
+                                              : _shouldShowPlayButton()
+                                              ? (_isLaunching ? null : _handlePlay)
+                                              : _isGameQueued
+                                              ? () => context.go('/downloads')
+                                              : _handleInstall,
+                                          icon: Icon(
+                                            _isGameRunning
+                                                ? Icons.stop_rounded
+                                                : _shouldShowPlayButton()
+                                                ? Icons.play_arrow_rounded
+                                                : _isGameQueued
+                                                ? Icons.queue_rounded
+                                                : Icons.download_rounded,
+                                          ),
+                                          label: Text(
+                                            _isGameRunning
+                                                ? 'Stop'
+                                                : _shouldShowPlayButton()
+                                                ? (_isLaunching ? 'Launching...' : 'Play')
+                                                : _isGameQueued
+                                                ? 'In Queue'
+                                                : 'Install',
+                                          ),
+                                          style: FilledButton.styleFrom(
+                                            minimumSize: const Size(double.infinity, 48),
+                                            maximumSize: const Size(double.infinity, 48),
+                                            padding: const EdgeInsets.symmetric(vertical: 12),
+                                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                            shape: const RoundedRectangleBorder(
+                                              borderRadius: BorderRadius.all(Radius.circular(12)),
+                                            ),
+                                            textStyle: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                                            backgroundColor: _isGameRunning
+                                                ? colorScheme.error
+                                                : _shouldShowPlayButton()
+                                                ? null
+                                                : _isGameQueued
+                                                ? colorScheme.secondary
+                                                : colorScheme.primary,
+                                            foregroundColor: _isGameRunning
+                                                ? colorScheme.onError
+                                                : _shouldShowPlayButton()
+                                                ? null
+                                                : _isGameQueued
+                                                ? colorScheme.onSecondary
+                                                : colorScheme.onPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                    if (_shouldShowPlaySplitButton)
+                                      Padding(
+                                        padding: const EdgeInsets.only(left: 0),
+                                        child: PopupMenuButton<String>(
+                                          tooltip: 'Launch options',
+                                          enabled: !_isLaunching,
+                                          position: PopupMenuPosition.under,
+                                          offset: const Offset(0, 6),
+                                          padding: EdgeInsets.zero,
+                                          onSelected: (value) {
+                                            if (value == 'play') {
+                                              _handlePlay();
+                                            } else if (value == 'quickStart') {
+                                              _handleQuickStart();
+                                            }
+                                          },
+                                          itemBuilder: (context) => [
+                                            const PopupMenuItem(
+                                              value: 'play',
+                                              child: Row(
+                                                children: [
+                                                  Icon(Icons.play_arrow_rounded),
+                                                  SizedBox(width: 8),
+                                                  Text('Play'),
+                                                ],
+                                              ),
+                                            ),
+                                            const PopupMenuItem(
+                                              value: 'quickStart',
+                                              child: Row(
+                                                children: [
+                                                  Icon(Icons.flash_on_rounded),
+                                                  SizedBox(width: 8),
+                                                  Text('Offline mode'),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                          child: SizedBox(
+                                            width: 50,
+                                            height: 48,
+                                            child: DecoratedBox(
+                                              decoration: BoxDecoration(
+                                                color: colorScheme.primary,
+                                                borderRadius: const BorderRadius.horizontal(right: Radius.circular(12)),
+                                                border: Border(
+                                                  left: BorderSide(
+                                                    color: colorScheme.onPrimary.withValues(alpha: 0.16),
+                                                    width: 1,
+                                                  ),
+                                                ),
+                                              ),
+                                              child: const Center(
+                                                child: Icon(
+                                                  Icons.arrow_drop_down_rounded,
+                                                  size: 24,
+                                                  color: Colors.white,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ),
                             ),

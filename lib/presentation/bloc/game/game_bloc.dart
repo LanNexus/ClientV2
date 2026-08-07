@@ -337,7 +337,7 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       // Launch the game using the launcher service if available
       if (launcherService != null) {
         try {
-          await launcherService!.launchGame(game, serverInfo: event.serverInfo);
+          await launcherService!.launchGame(game, serverInfo: event.serverInfo, waitForServer: event.waitForServer);
           AppLogger.debug('Successfully launched game: ${game.name}');
 
           // Check if there was an error during launch (from JavaScript)

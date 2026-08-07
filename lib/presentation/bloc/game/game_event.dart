@@ -23,11 +23,12 @@ class LoadGames extends GameEvent {
 class LaunchGame extends GameEvent {
   final String gameId;
   final GameServerInfo? serverInfo;
+  final bool waitForServer;
 
-  const LaunchGame(this.gameId, {this.serverInfo});
+  const LaunchGame(this.gameId, {this.serverInfo, this.waitForServer = true});
 
   @override
-  List<Object?> get props => [gameId, serverInfo];
+  List<Object?> get props => [gameId, serverInfo, waitForServer];
 }
 
 class StopGame extends GameEvent {

@@ -29,6 +29,9 @@ class GameLauncherService {
   /// The game name for the currently-executing play script (used in dialog).
   String? _pendingGameName;
 
+  /// Whether the current play script should wait for a server before continuing.
+  bool? _pendingWaitForServer;
+
   /// Optional UI callback set by the presentation layer to show a booting
   /// dialog when getOrStartServer() is called from a JS play script.
   /// Receives the server future and game name; returns null if cancelled.
@@ -82,6 +85,17 @@ class GameLauncherService {
   /// Handle getOrStartServer calls from JS play scripts.
   /// Returns a JSON string: { ipAddress, serverPort, maxPlayers, gameId, status }
   Future<String> _handleGetOrStartServer(Map<String, dynamic> args) async {
+    final shouldWaitForServer = args['waitForServer'] == true;
+    if (!shouldWaitForServer) {
+      return json.encode({
+        'ipAddress': '',
+        'serverPort': 0,
+        'maxPlayers': 0,
+        'gameId': _pendingGameId ?? '',
+        'status': 'skip_wait',
+      });
+    }
+
     // If the dialog-first path already resolved the server before the script
     // ran, return the cached result immediately — no network call needed.
     if (_pendingServerInfo != null) {
@@ -297,7 +311,7 @@ class GameLauncherService {
   /// If no play script exists, falls back to direct exe launch or platform URL
   /// [serverInfo] carries resolved game-server connection details when the
   /// caller has already called `getOrStartServer` before dispatching this.
-  Future<void> launchGame(Game game, {GameServerInfo? serverInfo}) async {
+  Future<void> launchGame(Game game, {GameServerInfo? serverInfo, bool waitForServer = true}) async {
     final gameType = game.type?.toLowerCase();
 
     // For non-custom games (Steam, Epic, etc.), launch via platform URL
@@ -308,7 +322,7 @@ class GameLauncherService {
 
     // For custom games: If game has a play script, execute it
     if (game.playScript != null && game.playScript!.isNotEmpty) {
-      await _executePlayScript(game, serverInfo: serverInfo);
+      await _executePlayScript(game, serverInfo: serverInfo, waitForServer: waitForServer);
     }
     // Fallback to direct exe launch if available
     else if (game.executable != null && game.installPath != null) {
@@ -380,7 +394,7 @@ class GameLauncherService {
   }
 
   /// Execute the game's JS play script
-  Future<void> _executePlayScript(Game game, {GameServerInfo? serverInfo}) async {
+  Future<void> _executePlayScript(Game game, {GameServerInfo? serverInfo, bool waitForServer = true}) async {
     try {
       print('=== Executing play script for ${game.name} ===');
 
@@ -389,6 +403,7 @@ class GameLauncherService {
       _pendingServerInfo = serverInfo;
       _pendingGameId = game.id;
       _pendingGameName = game.name;
+      _pendingWaitForServer = waitForServer;
 
       // Build context map for the script
       final context = await _buildGameContextMap(game, assignKeys: true, serverInfo: serverInfo);
@@ -412,6 +427,7 @@ class GameLauncherService {
       _pendingServerInfo = null;
       _pendingGameId = null;
       _pendingGameName = null;
+      _pendingWaitForServer = null;
       _bootingDialogCallback = null;
     }
   }

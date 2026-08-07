@@ -521,8 +521,10 @@ async function runInstaller(dir, executable, args) {
 // Once the data arrives the global variables gameServerIp, gameServerPort and
 // gameServerMaxPlayers are set so run() can use them directly.
 // Usage: await getOrStartServer();
-async function getOrStartServer() {
-    var result = await sendMessage('getOrStartServer', JSON.stringify({}));
+// Optional parameter: await getOrStartServer({ waitForServer: false });
+async function getOrStartServer(options) {
+    var payload = options && typeof options === 'object' ? options : {};
+    var result = await sendMessage('getOrStartServer', JSON.stringify(payload));
 
     if (result && result.startsWith && result.startsWith('error:')) {
         var parts = result.split(':');
