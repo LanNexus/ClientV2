@@ -549,11 +549,15 @@ class GameLauncherService {
       print('Running: $fullExePath');
       print('Working directory: $finalWorkingDir');
 
+      // .lnk (Windows shortcut) files cannot be launched directly — route
+      // them through explorer.exe which handles shortcuts natively (same as
+      // double-clicking). Note: explorer.exe does not support extra args.
+      final isShortcut = fullExePath.toLowerCase().endsWith('.lnk');
       await Process.start(
-        fullExePath,
-        launchArguments,
+        isShortcut ? 'explorer.exe' : fullExePath,
+        isShortcut ? [fullExePath] : launchArguments,
         workingDirectory: finalWorkingDir,
-        mode: ProcessStartMode.detached,
+        mode: isShortcut ? ProcessStartMode.normal : ProcessStartMode.detached,
       ).catchError((e) {
         throw Exception('Failed to start process: $e');
       });
