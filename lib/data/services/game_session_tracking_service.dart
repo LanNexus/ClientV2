@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:dio/dio.dart';
+import 'package:path/path.dart' as p;
 import '../../domain/entities/game.dart';
 import 'auth_service.dart';
 import 'app_settings_service.dart';
@@ -48,6 +50,14 @@ class GameSessionTrackingService {
   // Map of executable name (lowercase) to list of games (multiple games can share the same exe name)
   final Map<String, List<Game>> _executableToGameMap = {};
 
+  // Runtime executable names detected during launch (for example, when a
+  // shortcut resolves to a different target executable name).
+  final Map<String, Set<String>> _runtimeExecutableNamesByGameId = {};
+
+  // Runtime directories detected during launch (e.g. shortcut target folders).
+  // These are treated as trusted roots for matching all related processes.
+  final Map<String, Set<String>> _runtimeKnownDirsByGameId = {};
+
   GameSessionTrackingService({required this.baseUrl, Dio? dio, this.onGameStopped})
     : dio = dio ?? Dio(),
       _authService = AuthService(),
@@ -58,6 +68,10 @@ class GameSessionTrackingService {
   void startMonitoring(List<Game> games) {
     _gamesLibrary = games;
     _buildExecutableMap();
+
+    // Prime runtime mappings from configured .lnk files so cold-start
+    // detection (app starts after game) can still match target executables.
+    unawaited(_primeRuntimePathsFromConfiguredShortcuts());
 
     // Cancel existing timer if any
     _processMonitorTimer?.cancel();
@@ -109,6 +123,204 @@ class GameSessionTrackingService {
     }
   }
 
+  /// Register an executable path that was actually launched at runtime.
+  /// This improves process detection when the configured executable is a
+  /// shortcut (.lnk) whose target process has a different name.
+  void registerRuntimeExecutablePath(String gameId, String executablePath, {bool rebuildMap = true}) {
+    final exeName = _extractExecutableName(executablePath).toLowerCase();
+    if (exeName.isEmpty) return;
+
+    final normalized = exeName.endsWith('.exe') ? exeName : '$exeName.exe';
+    _runtimeExecutableNamesByGameId.putIfAbsent(gameId, () => <String>{}).add(normalized);
+
+    // Also register the target directory as a trusted root so helper
+    // processes under the same folder tree can be matched.
+    final normalizedPath = executablePath.replaceAll('/', '\\').trim();
+    if (normalizedPath.isNotEmpty) {
+      final dir = File(normalizedPath).parent.path.replaceAll('/', '\\').toLowerCase();
+      if (dir.isNotEmpty) {
+        _runtimeKnownDirsByGameId.putIfAbsent(gameId, () => <String>{}).add(dir);
+      }
+    }
+
+    // Rebuild so future scans include the runtime-discovered executable name.
+    if (rebuildMap) {
+      _buildExecutableMap();
+    }
+  }
+
+  Future<void> _primeRuntimePathsFromConfiguredShortcuts() async {
+    if (!Platform.isWindows) {
+      return;
+    }
+
+    var changed = false;
+    for (final game in _gamesLibrary) {
+      final shortcuts = _getConfiguredShortcutPaths(game);
+      for (final shortcutPath in shortcuts) {
+        final target = await _resolveWindowsShortcutTarget(shortcutPath);
+        if (target != null && target.isNotEmpty) {
+          registerRuntimeExecutablePath(game.id, target, rebuildMap: false);
+          changed = true;
+        }
+      }
+    }
+
+    if (changed) {
+      _buildExecutableMap();
+      // Re-run detection once primed so already-running games are picked up.
+      await _checkForRunningGames();
+    }
+  }
+
+  List<String> _getConfiguredShortcutPaths(Game game) {
+    final rawPaths = <String>[];
+
+    if (game.executable != null && game.executable!.trim().toLowerCase().endsWith('.lnk')) {
+      rawPaths.add(game.executable!.trim());
+    }
+
+    if (game.executables != null && game.executables!.isNotEmpty) {
+      for (final exe in game.executables!) {
+        if (exe.trim().toLowerCase().endsWith('.lnk')) {
+          rawPaths.add(exe.trim());
+        }
+      }
+    }
+
+    final seen = <String>{};
+    final resolved = <String>[];
+    for (final path in rawPaths) {
+      final absolutePath = p.isAbsolute(path)
+          ? path
+          : (game.installPath != null && game.installPath!.trim().isNotEmpty)
+          ? p.join(game.installPath!, path)
+          : path;
+      final normalized = absolutePath.replaceAll('/', '\\').toLowerCase();
+      if (seen.add(normalized)) {
+        resolved.add(absolutePath);
+      }
+    }
+
+    return resolved;
+  }
+
+  Future<String?> _resolveWindowsShortcutTarget(String shortcutPath) async {
+    try {
+      final result = await Process.run('powershell', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        r'$s=New-Object -ComObject WScript.Shell; '
+            r'$sc=$s.CreateShortcut($args[0]); '
+            r'[pscustomobject]@{targetPath=$sc.TargetPath} | ConvertTo-Json -Compress',
+        shortcutPath,
+      ], runInShell: false);
+
+      if (result.exitCode != 0) {
+        return null;
+      }
+
+      final raw = result.stdout.toString().trim();
+      if (raw.isEmpty) {
+        return null;
+      }
+
+      final decoded = json.decode(raw);
+      if (decoded is! Map<String, dynamic>) {
+        return null;
+      }
+
+      final targetPath = (decoded['targetPath'] as String? ?? '').trim();
+      return targetPath.isEmpty ? null : targetPath;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool _isRuntimeExecutableMatch(String gameId, String processName) {
+    final names = _runtimeExecutableNamesByGameId[gameId];
+    if (names == null || names.isEmpty) {
+      return false;
+    }
+
+    final normalized = processName.toLowerCase();
+    return names.any((name) => name.toLowerCase() == normalized);
+  }
+
+  List<String> _getKnownInstallDirs(Game game) {
+    final dirs = <String>[];
+
+    if (game.installPath != null && game.installPath!.trim().isNotEmpty) {
+      dirs.add(game.installPath!.trim());
+    }
+
+    final runtimeDirs = _runtimeKnownDirsByGameId[game.id];
+    if (runtimeDirs != null) {
+      dirs.addAll(runtimeDirs);
+    }
+
+    // Normalize + dedupe while preserving insertion order.
+    final seen = <String>{};
+    final normalized = <String>[];
+    for (final dir in dirs) {
+      final n = dir.toLowerCase().replaceAll('/', '\\').trim();
+      if (n.isNotEmpty && seen.add(n)) {
+        normalized.add(n);
+      }
+    }
+
+    return normalized;
+  }
+
+  int _directoryMatchScore(String? processPath, List<String> knownDirs) {
+    if (processPath == null || processPath.isEmpty || knownDirs.isEmpty) {
+      return 0;
+    }
+
+    final proc = processPath.toLowerCase().replaceAll('/', '\\');
+    var best = 0;
+
+    for (var dir in knownDirs) {
+      dir = dir.toLowerCase().replaceAll('/', '\\');
+      if (!dir.endsWith('\\')) dir = '$dir\\';
+      if (proc.startsWith(dir) && dir.length > best) {
+        best = dir.length;
+      }
+    }
+
+    return best;
+  }
+
+  bool _matchesKnownDirs(String? processPath, List<String> knownDirs) {
+    if (knownDirs.isEmpty) return true;
+    if (processPath == null || processPath.isEmpty) return true;
+    return _directoryMatchScore(processPath, knownDirs) > 0;
+  }
+
+  bool _isSteamLayoutPath(String? processPath) {
+    if (processPath == null || processPath.isEmpty) {
+      return false;
+    }
+
+    final normalized = processPath.toLowerCase().replaceAll('/', '\\');
+    return normalized.contains('\\steamapps\\common\\') || normalized.contains('\\steam\\steamapps\\');
+  }
+
+  bool _matchesProcessPathForGame(Game game, String? processPath, List<String> knownDirs) {
+    if (_matchesKnownDirs(processPath, knownDirs)) {
+      return true;
+    }
+
+    // Steam games often live outside our managed install paths. If no known
+    // directories matched, allow Steam-standard library layouts.
+    if ((game.type ?? '').toLowerCase() == 'steam') {
+      return _isSteamLayoutPath(processPath);
+    }
+
+    return false;
+  }
+
   /// Check all running processes and start tracking if we find a match
   Future<void> _checkForRunningGames() async {
     if (!Platform.isWindows) return;
@@ -137,16 +349,39 @@ class GameSessionTrackingService {
           try {
             final pid = int.parse(pidString);
             final processPath = await _getProcessPath(pid);
-            // Find the candidate whose install path contains this process
-            final game = candidates.firstWhere(
-              (g) => _isFromInstallPath(processPath, g.installPath),
-              orElse: () => candidates.first,
-            );
+            // Prefer a path-validated candidate first.
+            // If none match, allow runtime-registered executable matches
+            // (e.g. launches through shortcuts that target a different folder).
+            Game? game;
+            var enforceInstallPathCheck = true;
+            var bestScore = 0;
+
+            for (final candidate in candidates) {
+              final score = _directoryMatchScore(processPath, _getKnownInstallDirs(candidate));
+              if (score > bestScore) {
+                bestScore = score;
+                game = candidate;
+              }
+            }
+
+            if (game == null) {
+              for (final candidate in candidates) {
+                if (_isRuntimeExecutableMatch(candidate.id, processName)) {
+                  game = candidate;
+                  enforceInstallPathCheck = false;
+                  break;
+                }
+              }
+            }
+
+            game ??= candidates.first;
+
             if (!_activeSessions.containsKey(game.id)) {
-              if (!_isFromInstallPath(processPath, game.installPath)) {
+              final knownDirs = _getKnownInstallDirs(game);
+              if (enforceInstallPathCheck && !_matchesProcessPathForGame(game, processPath, knownDirs)) {
                 print(
                   'Skipping $processName (PID $pid): path "$processPath" '
-                  'did not match any installed game location',
+                  'did not match known game directories: $knownDirs',
                 );
                 continue;
               }
@@ -204,7 +439,14 @@ class GameSessionTrackingService {
     }
 
     // Find the PID of the game process
-    final pid = await _findProcessPid(executableNames, installPath: game.installPath);
+    final hasRuntimeOverrides = (_runtimeExecutableNamesByGameId[game.id]?.isNotEmpty ?? false);
+    final knownDirs = _getKnownInstallDirs(game);
+    final pid = await _findProcessPid(
+      executableNames,
+      knownDirs: knownDirs,
+      allowSteamLayout: (game.type ?? '').toLowerCase() == 'steam',
+      allowInstallPathMismatch: hasRuntimeOverrides,
+    );
     if (pid == null) {
       print('Cannot find process for game ${game.name}');
       return null;
@@ -225,25 +467,46 @@ class GameSessionTrackingService {
   List<String> _getExecutableNames(Game game) {
     final names = <String>[];
 
+    void addProcessName(String rawPath) {
+      final exeName = _extractExecutableName(rawPath).trim();
+      if (exeName.isEmpty) {
+        return;
+      }
+
+      final lower = exeName.toLowerCase();
+      // Shortcuts are not process image names; they are resolved separately
+      // and their real target executables are registered at runtime.
+      if (lower.endsWith('.lnk')) {
+        return;
+      }
+
+      final normalized = lower.endsWith('.exe') ? exeName : '$exeName.exe';
+      if (!names.any((existing) => existing.toLowerCase() == normalized.toLowerCase())) {
+        names.add(normalized);
+      }
+    }
+
     // Add executables list if available
     if (game.executables != null && game.executables!.isNotEmpty) {
       for (final exe in game.executables!) {
-        names.add(_extractExecutableName(exe));
+        addProcessName(exe);
       }
     }
 
     // Add main executable if available and not already in list
     if (game.executable != null && game.executable!.isNotEmpty) {
-      final exeName = _extractExecutableName(game.executable!);
-      if (!names.contains(exeName)) {
-        names.add(exeName);
+      addProcessName(game.executable!);
+    }
+
+    // Include runtime-discovered executable names for this game.
+    final runtimeNames = _runtimeExecutableNamesByGameId[game.id];
+    if (runtimeNames != null) {
+      for (final runtimeName in runtimeNames) {
+        addProcessName(runtimeName);
       }
     }
 
-    // Normalize names to include .exe extension
-    return names.map((name) {
-      return name.endsWith('.exe') ? name : '$name.exe';
-    }).toList();
+    return names;
   }
 
   /// Extract just the executable name from a path (handles both / and \)
@@ -254,17 +517,32 @@ class GameSessionTrackingService {
   }
 
   /// Find the PID of a process by executable name using win32 API
-  Future<int?> _findProcessPid(List<String> executableNames, {String? installPath}) async {
+  Future<int?> _findProcessPid(
+    List<String> executableNames, {
+    List<String> knownDirs = const [],
+    bool allowSteamLayout = false,
+    bool allowInstallPathMismatch = false,
+  }) async {
     if (!Platform.isWindows) {
       print('PID tracking only supported on Windows');
       return null;
     }
 
-    return await _findProcessPidWin32(executableNames, installPath: installPath);
+    return await _findProcessPidWin32(
+      executableNames,
+      knownDirs: knownDirs,
+      allowSteamLayout: allowSteamLayout,
+      allowInstallPathMismatch: allowInstallPathMismatch,
+    );
   }
 
   /// Use tasklist command to find process PID
-  Future<int?> _findProcessPidWin32(List<String> executableNames, {String? installPath}) async {
+  Future<int?> _findProcessPidWin32(
+    List<String> executableNames, {
+    List<String> knownDirs = const [],
+    bool allowSteamLayout = false,
+    bool allowInstallPathMismatch = false,
+  }) async {
     try {
       // Use tasklist with CSV format for easier parsing
       final result = await Process.run('tasklist', ['/FO', 'CSV', '/NH'], runInShell: false);
@@ -296,14 +574,16 @@ class GameSessionTrackingService {
               final pid = int.parse(pidString);
               // Verify the process is from the installed game location
               final processPath = await _getProcessPath(pid);
-              if (!_isFromInstallPath(processPath, installPath)) {
+              final matchesKnownDirs = _matchesKnownDirs(processPath, knownDirs);
+              final matchesSteamLayout = allowSteamLayout && _isSteamLayoutPath(processPath);
+              if (!allowInstallPathMismatch && !matchesKnownDirs && !matchesSteamLayout) {
                 print(
                   'Skipping $processName (PID $pid): path "$processPath" '
-                  'is not under install path "$installPath"',
+                  'did not match known directories: $knownDirs',
                 );
                 continue;
               }
-              print('Found process $processName with PID: $pid (path verified)');
+              print('Found process $processName with PID: $pid (path verified against known directories)');
               return pid;
             } catch (e) {
               print('Failed to parse PID: $pidString');
@@ -619,6 +899,8 @@ class GameSessionTrackingService {
     }
     _activeSessions.clear();
     _executableToGameMap.clear();
+    _runtimeExecutableNamesByGameId.clear();
+    _runtimeKnownDirsByGameId.clear();
     _gamesLibrary.clear();
   }
 

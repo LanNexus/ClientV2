@@ -1,25 +1,35 @@
 import 'dart:async';
-import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../domain/entities/game.dart';
+import '../../domain/repositories/game_repository.dart';
 import '../services/js_script_executor_service.dart';
 import '../services/archive_download_service.dart';
 import '../services/auth_service.dart';
 import '../services/package_install_service.dart';
+import 'game_launcher_service.dart';
+import 'game_session_tracking_service.dart';
 
 /// Service for managing game lifecycle operations (install, uninstall, play)
 class GameOperationsService {
   final JsScriptExecutorService _scriptExecutor;
   final ArchiveDownloadService _archiveDownloader;
   final PackageInstallService _packageInstaller;
+  final GameLauncherService _launcherService;
 
   GameOperationsService(
-    this._scriptExecutor, {
+    JsScriptExecutorService scriptExecutor, {
     ArchiveDownloadService? archiveDownloader,
     PackageInstallService? packageInstaller,
     AuthService? authService,
-  }) : _archiveDownloader = archiveDownloader ?? ArchiveDownloadService(authService ?? AuthService()),
-       _packageInstaller = packageInstaller ?? PackageInstallService(authService: authService);
+    GameLauncherService? launcherService,
+    GameSessionTrackingService? sessionTracker,
+    GameRepository? repository,
+  }) : _scriptExecutor = scriptExecutor,
+       _archiveDownloader = archiveDownloader ?? ArchiveDownloadService(authService ?? AuthService()),
+       _packageInstaller = packageInstaller ?? PackageInstallService(authService: authService),
+       _launcherService =
+           launcherService ??
+           GameLauncherService(scriptExecutor, sessionTracker: sessionTracker, repository: repository);
 
   /// Install a game using its install script.
   /// For archive type games, downloads and extracts the archive first.
@@ -160,47 +170,10 @@ class GameOperationsService {
   }
 
   /// Launch a game using its play script
-  /// For Steam games, uses the steam:// protocol with the game ID
+  /// Delegates to GameLauncherService so all launch behavior uses one path.
   Future<GameOperationResult> playGame(Game game, String? installDirectory) async {
-    // Handle Steam games via Steam protocol
-    if (game.type == 'steam') {
-      if (game.gameID == null || game.gameID!.isEmpty) {
-        return GameOperationResult(success: false, message: 'No Steam game ID available for ${game.name}');
-      }
-
-      try {
-        // Use Steam URL protocol: steam://rungameid/<gameID>
-        final steamUrl = 'steam://rungameid/${game.gameID}';
-
-        // Launch Steam URL based on platform
-        if (Platform.isWindows) {
-          await Process.start('cmd', ['/c', 'start', steamUrl], runInShell: true);
-        } else if (Platform.isLinux) {
-          await Process.start('xdg-open', [steamUrl]);
-        } else if (Platform.isMacOS) {
-          await Process.start('open', [steamUrl]);
-        }
-
-        return GameOperationResult(success: true, message: 'Launched ${game.name} via Steam');
-      } catch (e) {
-        return GameOperationResult(success: false, message: 'Error launching Steam game ${game.name}: $e');
-      }
-    }
-
-    // For non-Steam games, use the play script
-    if (game.playScript == null || game.playScript!.isEmpty) {
-      return GameOperationResult(success: false, message: 'No play script available for ${game.name}');
-    }
-
-    if (installDirectory == null || installDirectory.isEmpty) {
-      return GameOperationResult(success: false, message: 'No install directory specified for ${game.name}');
-    }
-
     try {
-      final context = await _buildScriptContext(game, installDirectory);
-
-      await _scriptExecutor.executeScriptWithContext(game.playScript!, context);
-
+      await _launcherService.launchGame(game);
       return GameOperationResult(success: true, message: 'Successfully launched ${game.name}');
     } catch (e) {
       return GameOperationResult(success: false, message: 'Error launching ${game.name}: $e');
@@ -209,18 +182,11 @@ class GameOperationsService {
 
   /// Check if a game is currently running
   Future<bool> isGameRunning(Game game) async {
-    if (game.executable != null && game.executable!.isNotEmpty) {
-      return await _scriptExecutor.isProcessRunning(game.executable!);
-    }
-
-    if (game.executables != null && game.executables!.isNotEmpty) {
-      return await _scriptExecutor.areAnyProcessesRunning(game.executables!);
-    }
-
-    return false;
+    return _launcherService.isGameRunning(game);
   }
 
   void dispose() {
+    _launcherService.dispose();
     _scriptExecutor.dispose();
   }
 

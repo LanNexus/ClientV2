@@ -223,7 +223,12 @@ class GameLauncherService {
       print('Launch args: $launchArgs');
     }
 
-    await _runGameExecutable(exePath: executable, workingDirectory: workingDir, launchArguments: launchArgs);
+    await _runGameExecutable(
+      exePath: executable,
+      workingDirectory: workingDir,
+      launchArguments: launchArgs,
+      trackingGameId: _pendingGameId,
+    );
   }
 
   List<String> _extractLaunchArgs(Map<String, dynamic> args) {
@@ -326,7 +331,7 @@ class GameLauncherService {
     }
     // Fallback to direct exe launch if available
     else if (game.executable != null && game.installPath != null) {
-      await _runGameExecutable(exePath: game.executable!, workingDirectory: game.installPath);
+      await _runGameExecutable(exePath: game.executable!, workingDirectory: game.installPath, trackingGameId: game.id);
     } else {
       throw Exception('Game ${game.name} has no play script or executable configured');
     }
@@ -529,6 +534,7 @@ class GameLauncherService {
     required String exePath,
     String? workingDirectory,
     List<String> launchArguments = const [],
+    String? trackingGameId,
   }) async {
     try {
       // Resolve the full path to the executable.
@@ -549,15 +555,55 @@ class GameLauncherService {
       print('Running: $fullExePath');
       print('Working directory: $finalWorkingDir');
 
-      // .lnk (Windows shortcut) files cannot be launched directly — route
-      // them through explorer.exe which handles shortcuts natively (same as
-      // double-clicking). Note: explorer.exe does not support extra args.
+      // .lnk files are resolved to their target executable first so we launch
+      // and track the actual process, not the shortcut itself.
       final isShortcut = fullExePath.toLowerCase().endsWith('.lnk');
+      var command = fullExePath;
+      var args = List<String>.from(launchArguments);
+      var workingDirForLaunch = finalWorkingDir;
+      String? trackingExecutablePath;
+
+      if (Platform.isWindows && isShortcut) {
+        final shortcutInfo = await _resolveWindowsShortcut(fullExePath);
+        if (shortcutInfo != null && shortcutInfo.targetPath.isNotEmpty) {
+          command = shortcutInfo.targetPath;
+          final shortcutArgs = shortcutInfo.arguments.trim().isEmpty
+              ? const <String>[]
+              : _tokenizeLaunchCommand(shortcutInfo.arguments);
+          args = <String>[...shortcutArgs, ...launchArguments];
+
+          if (shortcutInfo.workingDirectory != null && shortcutInfo.workingDirectory!.trim().isNotEmpty) {
+            workingDirForLaunch = shortcutInfo.workingDirectory!.trim();
+          }
+
+          trackingExecutablePath = shortcutInfo.targetPath;
+          print('Resolved shortcut target: $trackingExecutablePath');
+          if (args.isNotEmpty) {
+            print('Resolved shortcut args: $args');
+          }
+        } else {
+          // Fallback when target cannot be resolved.
+          command = 'explorer.exe';
+          args = <String>[fullExePath];
+          print('Could not resolve shortcut target, using explorer fallback.');
+        }
+      } else {
+        trackingExecutablePath = fullExePath;
+      }
+
+      if (trackingGameId != null &&
+          trackingGameId.isNotEmpty &&
+          _sessionTracker != null &&
+          trackingExecutablePath != null &&
+          !trackingExecutablePath.toLowerCase().endsWith('.lnk')) {
+        _sessionTracker.registerRuntimeExecutablePath(trackingGameId, trackingExecutablePath);
+      }
+
       await Process.start(
-        isShortcut ? 'explorer.exe' : fullExePath,
-        isShortcut ? [fullExePath] : launchArguments,
-        workingDirectory: finalWorkingDir,
-        mode: isShortcut ? ProcessStartMode.normal : ProcessStartMode.detached,
+        command,
+        args,
+        workingDirectory: workingDirForLaunch,
+        mode: command.toLowerCase() == 'explorer.exe' ? ProcessStartMode.normal : ProcessStartMode.detached,
       ).catchError((e) {
         throw Exception('Failed to start process: $e');
       });
@@ -575,6 +621,52 @@ class GameLauncherService {
         }),
       );
       rethrow;
+    }
+  }
+
+  /// Resolve a Windows .lnk file to target executable metadata.
+  Future<_WindowsShortcutInfo?> _resolveWindowsShortcut(String shortcutPath) async {
+    try {
+      final result = await Process.run('powershell', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        r'$s=New-Object -ComObject WScript.Shell; '
+            r'$sc=$s.CreateShortcut($args[0]); '
+            r'[pscustomobject]@{targetPath=$sc.TargetPath;arguments=$sc.Arguments;workingDirectory=$sc.WorkingDirectory} '
+            r'| ConvertTo-Json -Compress',
+        shortcutPath,
+      ], runInShell: false);
+
+      if (result.exitCode != 0) {
+        return null;
+      }
+
+      final raw = result.stdout.toString().trim();
+      if (raw.isEmpty) {
+        return null;
+      }
+
+      final decoded = json.decode(raw);
+      if (decoded is! Map<String, dynamic>) {
+        return null;
+      }
+
+      final targetPath = (decoded['targetPath'] as String? ?? '').trim();
+      if (targetPath.isEmpty) {
+        return null;
+      }
+
+      final arguments = (decoded['arguments'] as String? ?? '').trim();
+      final workingDirectory = (decoded['workingDirectory'] as String?)?.trim();
+
+      return _WindowsShortcutInfo(
+        targetPath: targetPath,
+        arguments: arguments,
+        workingDirectory: (workingDirectory == null || workingDirectory.isEmpty) ? null : workingDirectory,
+      );
+    } catch (_) {
+      return null;
     }
   }
 
@@ -616,4 +708,12 @@ class _DummyGameRepository implements GameRepository {
 
   @override
   Future<void> updateLastPlayed(String id) async {}
+}
+
+class _WindowsShortcutInfo {
+  final String targetPath;
+  final String arguments;
+  final String? workingDirectory;
+
+  const _WindowsShortcutInfo({required this.targetPath, required this.arguments, this.workingDirectory});
 }
