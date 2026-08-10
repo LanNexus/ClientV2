@@ -29,36 +29,70 @@ scripts:
       $script: rps build updater
   build:
     updater:
-      $description: Build and publish desktop updater release package (windows)
-      $before: rps build exe && dart run desktop_updater:release doctor --platform windows
-      $script: dart run desktop_updater:release publish --platform windows
-      $after: >-
-        powershell -NoProfile -Command "& {
-        $ver = (Select-String -Path 'pubspec.yaml' -Pattern '^version:').Line -replace 'version: ','';
-        $build = $ver -replace '.*\+','';
-        $semver = $ver -replace '\+.*$','';
-        $srcDir = 'dist/' + $build + '/' + $ver + '-windows';
-        $destDir = 'dist/desktop_updater/releases/' + $semver + '/windows';
-        New-Item -ItemType Directory -Force -Path $destDir | Out-Null;
-        $exe = Get-ChildItem -Path $srcDir -Filter '*-setup.exe' | Select-Object -First 1;
-        if (-not $exe) { throw ('Setup exe not found in ' + $srcDir) }
-        Copy-Item -Force $exe.FullName $destDir
-        }"
-    exe:
-      $script: dart pub global run flutter_distributor:main package --platform windows --targets exe
-      $after: >-
-        powershell -NoProfile -Command "& {
-        $ver = (Select-String -Path 'pubspec.yaml' -Pattern '^version:').Line -replace 'version: ','';
-        $build = $ver -replace '.*\+','';
-        $src = 'dist/' + $ver;
-        $dest = 'dist/' + $build + '/' + $ver + '-windows';
-        New-Item -ItemType Directory -Force -Path $dest | Out-Null;
-        Move-Item -Force (Join-Path $src '*') $dest;
-        Remove-Item -Force -Recurse $src;
-        }";
-        dart run scripts/sign_release.dart windows
-      $description: Build EXE installer (requires flutter_distributor - run "dart pub global activate flutter_distributor")
-      $before: flutter build windows --release
+      $description: Build and publish desktop updater release package (windows/linux)
+      $before:
+        $windows: rps build package && dart run desktop_updater:release doctor --platform windows
+        $linux: rps build package && dart run desktop_updater:release doctor --platform linux
+      $script:
+        $windows: dart run desktop_updater:release publish --platform windows
+        $linux: dart run desktop_updater:release publish --platform linux
+      $after:
+        $windows: >-
+          powershell -NoProfile -Command "& {
+          $ver = (Select-String -Path 'pubspec.yaml' -Pattern '^version:').Line -replace 'version: ','';
+          $build = $ver -replace '.*\+','';
+          $semver = $ver -replace '\+.*$','';
+          $srcDir = 'dist/' + $build + '/' + $ver + '-windows';
+          $destDir = 'dist/desktop_updater/releases/' + $semver + '/windows';
+          New-Item -ItemType Directory -Force -Path $destDir | Out-Null;
+          $exe = Get-ChildItem -Path $srcDir -Filter '*-setup.exe' | Select-Object -First 1;
+          if (-not $exe) { throw ('Setup exe not found in ' + $srcDir) }
+          Copy-Item -Force $exe.FullName $destDir
+          }"
+        $linux: >-
+          bash -lc "set -euo pipefail;
+          ver=$(grep '^version:' pubspec.yaml | sed 's/version:[[:space:]]*//');
+          build=${ver##*+};
+          semver=${ver%%+*};
+          src_dir=dist/${build}/${ver}-linux;
+          dest_dir=dist/desktop_updater/releases/${semver}/linux;
+          mkdir -p \"$dest_dir\";
+          if ls \"$src_dir\"/*.AppImage >/dev/null 2>&1; then
+            cp -f \"$src_dir\"/*.AppImage \"$dest_dir\";
+          elif ls \"$src_dir\"/*.deb >/dev/null 2>&1; then
+            cp -f \"$src_dir\"/*.deb \"$dest_dir\";
+          else
+            tar -C dist/${build} -czf \"$dest_dir/lannexus-${semver}-linux.tar.gz\" \"${ver}-linux\";
+          fi"
+    package:
+      $description: Build platform package for desktop updater (windows/linux)
+      $before:
+        $windows: flutter build windows --release
+        $linux: flutter build linux --release
+      $script:
+        $windows: dart pub global run flutter_distributor:main package --platform windows --targets exe
+        $linux: bash -lc "echo Linux bundle built"
+      $after:
+        $windows: >-
+          powershell -NoProfile -Command "& {
+          $ver = (Select-String -Path 'pubspec.yaml' -Pattern '^version:').Line -replace 'version: ','';
+          $build = $ver -replace '.*\+','';
+          $src = 'dist/' + $ver;
+          $dest = 'dist/' + $build + '/' + $ver + '-windows';
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null;
+          Move-Item -Force (Join-Path $src '*') $dest;
+          Remove-Item -Force -Recurse $src;
+          }";
+          dart run scripts/sign_release.dart windows
+        $linux: >-
+          bash -lc "set -euo pipefail;
+          ver=$(grep '^version:' pubspec.yaml | sed 's/version:[[:space:]]*//');
+          build=${ver##*+};
+          src=build/linux/x64/release/bundle;
+          dest=dist/${build}/${ver}-linux;
+          mkdir -p \"$dest\";
+          cp -a \"$src\"/. \"$dest\";
+          dart run scripts/sign_release.dart linux"
 
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.

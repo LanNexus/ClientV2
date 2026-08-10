@@ -583,6 +583,13 @@ class GameLauncherService {
         trackingExecutablePath = fullExePath;
       }
 
+      // On Linux, wrap .exe files with umu-run to launch via Proton.
+      if (Platform.isLinux && command.toLowerCase().endsWith('.exe')) {
+        await _ensureUmuLauncher();
+        args = [command, ...args];
+        command = 'umu-run';
+      }
+
       if (trackingGameId != null &&
           trackingGameId.isNotEmpty &&
           _sessionTracker != null &&
@@ -691,6 +698,66 @@ class GameLauncherService {
       return await _jsExecutor.isProcessRunning(nameWithoutExt);
     }
     return false;
+  }
+
+  /// Ensures umu-launcher is installed on Linux, attempting auto-install if missing.
+  Future<void> _ensureUmuLauncher() async {
+    final check = await Process.run('which', ['umu-run']);
+    if (check.exitCode == 0) return;
+
+    print('umu-run not found — attempting auto-install...');
+
+    final pm = await _detectLinuxPackageManager();
+    if (pm == null) {
+      throw Exception(
+        'umu-launcher is not installed and no supported package manager was found.\n'
+        'Install manually: https://github.com/Open-Wine-Components/umu-launcher',
+      );
+    }
+
+    final pkexecCheck = await Process.run('which', ['pkexec']);
+    if (pkexecCheck.exitCode != 0) {
+      throw Exception(
+        'umu-launcher is not installed and pkexec is unavailable for auto-install.\n'
+        'Run manually: sudo ${pm.$1} install umu-launcher\n'
+        'See: https://github.com/Open-Wine-Components/umu-launcher',
+      );
+    }
+
+    print('Installing umu-launcher via ${pm.$1}...');
+    final result = await Process.run('pkexec', pm.$2);
+    if (result.exitCode != 0) {
+      throw Exception(
+        'Failed to install umu-launcher (exit code ${result.exitCode}).\n'
+        'Install manually: https://github.com/Open-Wine-Components/umu-launcher',
+      );
+    }
+
+    // Verify the install is now on PATH
+    final verify = await Process.run('which', ['umu-run']);
+    if (verify.exitCode != 0) {
+      throw Exception(
+        'umu-launcher was installed but umu-run is not found on PATH.\n'
+        'Try restarting the application or add the install location to your PATH.',
+      );
+    }
+
+    print('umu-launcher installed successfully.');
+  }
+
+  /// Returns the name and install command for the first supported package manager found.
+  Future<(String, List<String>)?> _detectLinuxPackageManager() async {
+    final managers = [
+      ('pacman', ['pacman', '-S', '--noconfirm', 'umu-launcher']),
+      ('dnf', ['dnf', 'install', '-y', 'umu-launcher']),
+      ('zypper', ['zypper', '--non-interactive', 'install', 'umu-launcher']),
+    ];
+
+    for (final (pm, cmd) in managers) {
+      final check = await Process.run('which', [pm]);
+      if (check.exitCode == 0) return (pm, cmd);
+    }
+    return null;
   }
 
   void dispose() {
