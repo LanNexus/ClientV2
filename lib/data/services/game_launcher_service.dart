@@ -566,27 +566,19 @@ class GameLauncherService {
       if (Platform.isWindows && isShortcut) {
         final shortcutInfo = await _resolveWindowsShortcut(fullExePath);
         if (shortcutInfo != null && shortcutInfo.targetPath.isNotEmpty) {
-          command = shortcutInfo.targetPath;
-          final shortcutArgs = shortcutInfo.arguments.trim().isEmpty
-              ? const <String>[]
-              : _tokenizeLaunchCommand(shortcutInfo.arguments);
-          args = <String>[...shortcutArgs, ...launchArguments];
-
-          if (shortcutInfo.workingDirectory != null && shortcutInfo.workingDirectory!.trim().isNotEmpty) {
-            workingDirForLaunch = shortcutInfo.workingDirectory!.trim();
-          }
-
           trackingExecutablePath = shortcutInfo.targetPath;
           print('Resolved shortcut target: $trackingExecutablePath');
-          if (args.isNotEmpty) {
-            print('Resolved shortcut args: $args');
-          }
         } else {
-          // Fallback when target cannot be resolved.
-          command = 'explorer.exe';
-          args = <String>[fullExePath];
+          // Tracking may be less precise if target cannot be resolved.
           print('Could not resolve shortcut target, using explorer fallback.');
         }
+
+        // Use shell launch for .lnk files. This preserves Windows shortcut
+        // behavior (working directory, verbs, indirection) while tracking uses
+        // the resolved target executable path above when available.
+        command = 'explorer.exe';
+        args = <String>[fullExePath];
+        workingDirForLaunch = finalWorkingDir;
       } else {
         trackingExecutablePath = fullExePath;
       }
@@ -627,16 +619,26 @@ class GameLauncherService {
   /// Resolve a Windows .lnk file to target executable metadata.
   Future<_WindowsShortcutInfo?> _resolveWindowsShortcut(String shortcutPath) async {
     try {
-      final result = await Process.run('powershell', [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        r'$s=New-Object -ComObject WScript.Shell; '
-            r'$sc=$s.CreateShortcut($args[0]); '
-            r'[pscustomobject]@{targetPath=$sc.TargetPath;arguments=$sc.Arguments;workingDirectory=$sc.WorkingDirectory} '
-            r'| ConvertTo-Json -Compress',
-        shortcutPath,
-      ], runInShell: false);
+      final normalizedShortcutPath = _normalizeShortcutPath(shortcutPath);
+      if (normalizedShortcutPath.isEmpty) {
+        return null;
+      }
+      final result = await Process.run(
+        'powershell',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          r'$s=New-Object -ComObject WScript.Shell; '
+              r'$p=$env:LAN_NEXUS_SHORTCUT_PATH; if ([string]::IsNullOrWhiteSpace($p)) { throw "Missing shortcut path" }; '
+              r'$p=$p.Trim(); if ($p.Length -ge 2 -and [int][char]$p[0] -eq 34 -and [int][char]$p[$p.Length-1] -eq 34) { $p = $p.Substring(1, $p.Length - 2) }; '
+              r'$sc=$s.CreateShortcut($p); '
+              r'[pscustomobject]@{targetPath=$sc.TargetPath;arguments=$sc.Arguments;workingDirectory=$sc.WorkingDirectory} '
+              r'| ConvertTo-Json -Compress',
+        ],
+        runInShell: false,
+        environment: {'LAN_NEXUS_SHORTCUT_PATH': normalizedShortcutPath},
+      );
 
       if (result.exitCode != 0) {
         return null;
@@ -668,6 +670,14 @@ class GameLauncherService {
     } catch (_) {
       return null;
     }
+  }
+
+  String _normalizeShortcutPath(String shortcutPath) {
+    var path = shortcutPath.trim();
+    if (path.length >= 2 && path.startsWith('"') && path.endsWith('"')) {
+      path = path.substring(1, path.length - 1);
+    }
+    return path;
   }
 
   /// Check if a game is currently running

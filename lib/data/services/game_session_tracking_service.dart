@@ -207,15 +207,25 @@ class GameSessionTrackingService {
 
   Future<String?> _resolveWindowsShortcutTarget(String shortcutPath) async {
     try {
-      final result = await Process.run('powershell', [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        r'$s=New-Object -ComObject WScript.Shell; '
-            r'$sc=$s.CreateShortcut($args[0]); '
-            r'[pscustomobject]@{targetPath=$sc.TargetPath} | ConvertTo-Json -Compress',
-        shortcutPath,
-      ], runInShell: false);
+      final normalizedShortcutPath = _normalizeShortcutPath(shortcutPath);
+      if (normalizedShortcutPath.isEmpty) {
+        return null;
+      }
+      final result = await Process.run(
+        'powershell',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          r'$s=New-Object -ComObject WScript.Shell; '
+              r'$p=$env:LAN_NEXUS_SHORTCUT_PATH; if ([string]::IsNullOrWhiteSpace($p)) { throw "Missing shortcut path" }; '
+              r'$p=$p.Trim(); if ($p.Length -ge 2 -and [int][char]$p[0] -eq 34 -and [int][char]$p[$p.Length-1] -eq 34) { $p = $p.Substring(1, $p.Length - 2) }; '
+              r'$sc=$s.CreateShortcut($p); '
+              r'[pscustomobject]@{targetPath=$sc.TargetPath} | ConvertTo-Json -Compress',
+        ],
+        runInShell: false,
+        environment: {'LAN_NEXUS_SHORTCUT_PATH': normalizedShortcutPath},
+      );
 
       if (result.exitCode != 0) {
         return null;
@@ -236,6 +246,14 @@ class GameSessionTrackingService {
     } catch (_) {
       return null;
     }
+  }
+
+  String _normalizeShortcutPath(String shortcutPath) {
+    var path = shortcutPath.trim();
+    if (path.length >= 2 && path.startsWith('"') && path.endsWith('"')) {
+      path = path.substring(1, path.length - 1);
+    }
+    return path;
   }
 
   bool _isRuntimeExecutableMatch(String gameId, String processName) {
@@ -854,37 +872,74 @@ class GameSessionTrackingService {
 
   /// Stop tracking a specific game
   Future<void> stopTrackingGame(String gameId, {bool killProcess = false}) async {
-    final session = _activeSessions[gameId];
+    final session =
+        _activeSessions[gameId] ??
+        _activeSessions.values.where((s) {
+          final g = _findGameBySessionId(s.gameId);
+          return g != null && (g.id == gameId || g.gameID == gameId);
+        }).firstOrNull;
+
     if (session != null) {
       if (killProcess) {
-        await _killProcess(session.pid);
+        await _killProcessTree(session.pid);
       }
       await _endSession(session);
 
       // Enable fast checking for immediate UI update
       _enableFastCheckMode();
+      return;
     }
+
+    // Fallback: if session state was lost but a matching process exists,
+    // find and terminate it so Stop still behaves as expected.
+    if (killProcess) {
+      final game = _findGameBySessionId(gameId);
+      if (game != null) {
+        final executableNames = _getExecutableNames(game);
+        final knownDirs = _getKnownInstallDirs(game);
+        final pid = await _findProcessPid(
+          executableNames,
+          knownDirs: knownDirs,
+          allowSteamLayout: (game.type ?? '').toLowerCase() == 'steam',
+          allowInstallPathMismatch: (_runtimeExecutableNamesByGameId[game.id]?.isNotEmpty ?? false),
+        );
+        if (pid != null) {
+          await _killProcessTree(pid);
+        }
+      }
+    }
+
+    _enableFastCheckMode();
   }
 
-  /// Kill a process by PID
-  Future<bool> _killProcess(int pid) async {
+  Game? _findGameBySessionId(String gameId) {
+    for (final g in _gamesLibrary) {
+      if (g.id == gameId || g.gameID == gameId) {
+        return g;
+      }
+    }
+    return null;
+  }
+
+  /// Kill a process tree by PID.
+  Future<bool> _killProcessTree(int pid) async {
     if (!Platform.isWindows) {
       return false;
     }
 
     try {
-      // Use taskkill to forcefully terminate the process
-      final result = await Process.run('taskkill', ['/F', '/PID', '$pid'], runInShell: false);
+      // /T ensures child processes spawned by launchers are also terminated.
+      final result = await Process.run('taskkill', ['/F', '/T', '/PID', '$pid'], runInShell: false);
 
       if (result.exitCode == 0) {
-        print('Successfully killed process $pid');
+        print('Successfully killed process tree for PID $pid');
         return true;
       } else {
-        print('Failed to kill process $pid: ${result.stderr}');
+        print('Failed to kill process tree for PID $pid: ${result.stderr}');
         return false;
       }
     } catch (e) {
-      print('Error killing process $pid: $e');
+      print('Error killing process tree for PID $pid: $e');
       return false;
     }
   }
