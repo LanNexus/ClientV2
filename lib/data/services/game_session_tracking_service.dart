@@ -34,6 +34,13 @@ class GameSessionTrackingService {
   final Dio dio;
   final Future<void> Function(Game game)? onGameStopped;
 
+  /// Called when a known game session starts, with its PID. Used by the
+  /// in-game overlay to inject into the (known) game process.
+  final Future<void> Function(Game game, int pid)? onGameSessionStarted;
+
+  /// Called when a known game session ends, with its PID.
+  final void Function(int pid)? onGameSessionEnded;
+
   // Map of game ID to active sessions
   final Map<String, GameSession> _activeSessions = {};
 
@@ -58,10 +65,15 @@ class GameSessionTrackingService {
   // These are treated as trusted roots for matching all related processes.
   final Map<String, Set<String>> _runtimeKnownDirsByGameId = {};
 
-  GameSessionTrackingService({required this.baseUrl, Dio? dio, this.onGameStopped})
-    : dio = dio ?? Dio(),
-      _authService = AuthService(),
-      _settingsService = AppSettingsService();
+  GameSessionTrackingService({
+    required this.baseUrl,
+    Dio? dio,
+    this.onGameStopped,
+    this.onGameSessionStarted,
+    this.onGameSessionEnded,
+  }) : dio = dio ?? Dio(),
+       _authService = AuthService(),
+       _settingsService = AppSettingsService();
 
   /// Start continuous monitoring of all games
   /// Call this with your game library to enable automatic tracking
@@ -430,6 +442,15 @@ class GameSessionTrackingService {
     final session = GameSession(gameId: game.id, pid: pid, startTime: DateTime.now(), executableNames: executableNames);
 
     _activeSessions[game.id] = session;
+
+    // Notify the overlay so it can inject into this known game process.
+    if (onGameSessionStarted != null) {
+      try {
+        await onGameSessionStarted!(game, pid);
+      } catch (e) {
+        print('Error in onGameSessionStarted callback: $e');
+      }
+    }
 
     // Call API to register session start
     await _notifySessionStart(session);
@@ -850,6 +871,15 @@ class GameSessionTrackingService {
 
     // Remove from active sessions
     _activeSessions.remove(session.gameId);
+
+    // Notify the overlay so it can forget this PID.
+    if (onGameSessionEnded != null) {
+      try {
+        onGameSessionEnded!(session.pid);
+      } catch (e) {
+        print('Error in onGameSessionEnded callback: $e');
+      }
+    }
 
     // Fire stop script callback if available
     if (onGameStopped != null) {

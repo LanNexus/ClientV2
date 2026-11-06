@@ -20,6 +20,7 @@ import 'data/services/app_settings_service.dart';
 import 'data/services/js_script_executor_service.dart';
 import 'data/services/game_launcher_service.dart';
 import 'data/services/game_session_tracking_service.dart';
+import 'data/services/overlay/overlay_service.dart';
 import 'presentation/bloc/game/game_bloc.dart';
 import 'presentation/bloc/game/game_event.dart';
 import 'presentation/bloc/game/game_state.dart';
@@ -465,6 +466,12 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
                   await launcherService?.executeStopScript(game);
                   await launcherService?.unassignGameKeyIfNeeded(game.id);
                 },
+                onGameSessionStarted: (game, pid) async {
+                  await OverlayService.instance.onGameStarted(game, pid);
+                },
+                onGameSessionEnded: (pid) {
+                  OverlayService.instance.onGameStopped(pid);
+                },
               );
             } else {
               // Offline mode - use dummy URL, tracker will still work for local PID monitoring
@@ -473,6 +480,12 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
                 onGameStopped: (game) async {
                   await launcherService?.executeStopScript(game);
                   await launcherService?.unassignGameKeyIfNeeded(game.id);
+                },
+                onGameSessionStarted: (game, pid) async {
+                  await OverlayService.instance.onGameStarted(game, pid);
+                },
+                onGameSessionEnded: (pid) {
+                  OverlayService.instance.onGameStopped(pid);
                 },
               );
             }

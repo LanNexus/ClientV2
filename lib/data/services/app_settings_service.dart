@@ -60,6 +60,7 @@ class AppSettingsService {
   static const String _setupCompletedKey = 'setup_completed';
   static const String _closeToTrayKey = 'close_to_tray';
   static const String _statsTrackingKey = 'stats_tracking';
+  static const String _gameOverlayKey = 'game_overlay_enabled';
   static const String _showInstalledOnlyKey = 'show_installed_only';
   static const String _sentryErrorReportingKey = 'sentry_error_reporting';
   static const String _sipDisplayNameKey = 'sip_display_name';
@@ -109,6 +110,17 @@ class AppSettingsService {
   Future<void> setStatsTracking(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_statsTrackingKey, value);
+  }
+
+  /// Whether the in-game overlay should be injected into known games.
+  Future<bool> getGameOverlayEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_gameOverlayKey) ?? true; // Default to true (enabled)
+  }
+
+  Future<void> setGameOverlayEnabled(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_gameOverlayKey, value);
   }
 
   Future<bool> getShowInstalledOnly() async {

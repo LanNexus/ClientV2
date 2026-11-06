@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/install_directories_provider.dart';
 import '../providers/server_provider.dart';
 import '../../data/services/app_settings_service.dart';
+import '../../data/services/overlay/overlay_service.dart';
 import '../../data/services/user_sync_service.dart';
 import '../../data/services/auth_service.dart';
 import '../../core/utils/app_restart.dart';
@@ -41,6 +42,7 @@ class _SettingsPageState extends State<SettingsPage> {
   final TextEditingController _usernameController = TextEditingController();
   bool _closeToTray = true;
   bool _statsTracking = true;
+  bool _gameOverlay = true;
   bool _showInstalledOnly = false;
   bool _sentryErrorReporting = true;
   bool _isLoadingSettings = true;
@@ -75,6 +77,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _loadSettings() async {
     final closeToTray = await _settingsService.getCloseToTray();
     final statsTracking = await _settingsService.getStatsTracking();
+    final gameOverlay = await _settingsService.getGameOverlayEnabled();
     final showInstalledOnly = await _settingsService.getShowInstalledOnly();
     final sentryErrorReporting = await _settingsService.getSentryErrorReporting();
 
@@ -85,6 +88,7 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() {
       _closeToTray = closeToTray;
       _statsTracking = statsTracking;
+      _gameOverlay = gameOverlay;
       _showInstalledOnly = showInstalledOnly;
       _sentryErrorReporting = sentryErrorReporting;
       _usernameController.text = username;
@@ -103,6 +107,13 @@ class _SettingsPageState extends State<SettingsPage> {
     await _settingsService.setStatsTracking(value);
     setState(() {
       _statsTracking = value;
+    });
+  }
+
+  Future<void> _updateGameOverlay(bool value) async {
+    await OverlayService.instance.setEnabled(value);
+    setState(() {
+      _gameOverlay = value;
     });
   }
 
@@ -476,6 +487,30 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
         ),
         const SizedBox(height: 16),
+
+        // In-Game Overlay Setting (Windows only)
+        if (Platform.isWindows) ...[
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+            child: _isLoadingSettings
+                ? const Center(
+                    child: Padding(padding: EdgeInsets.all(8.0), child: CircularProgressIndicator()),
+                  )
+                : SwitchListTile(
+                    value: _gameOverlay,
+                    onChanged: _updateGameOverlay,
+                    title: const Text('In-Game Overlay'),
+                    subtitle: Text(
+                      'Show the LAN Nexus overlay inside your games. Press CTRL+L while playing to open it and join, end or mute calls. Only applies to games launched through LAN Nexus.',
+                      style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                    ),
+                    secondary: Icon(Icons.gamepad_outlined, color: colorScheme.primary),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                  ),
+          ),
+          const SizedBox(height: 16),
+        ],
 
         // Show Installed Only Setting
         Container(

@@ -205,6 +205,10 @@ flutter:
     - assets/scripts/game_context_helpers.js
     - assets/sounds/incoming.wav
     - assets/sounds/outgoing.wav
+    - assets/native/lannexus_overlay_x86.dll
+    - assets/native/lannexus_overlay_x64.dll
+    - assets/native/lannexus_injector_x86.exe
+    - assets/native/lannexus_injector_x64.exe
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
 

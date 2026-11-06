@@ -49,3 +49,8 @@ __sentry-breadcrumb*
 .sentry-native/
 dist/
 .update_private_key
+
+# Native overlay build artifacts (CMake output + fetched deps)
+native/overlay/build/
+native/overlay/build-x86/
+native/overlay/build-x64/

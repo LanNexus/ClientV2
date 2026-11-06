@@ -16,6 +16,7 @@ import 'core/utils/exit_codes.dart';
 import 'core/utils/sentry_bloc_observer.dart';
 import 'data/services/app_settings_service.dart';
 import 'data/services/sip_backend_service.dart';
+import 'data/services/overlay/overlay_service.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 // Global navigator key for Sentry feedback
@@ -62,6 +63,9 @@ void main(List<String> args) async {
 
   // Initialize window manager
   await windowManager.ensureInitialized();
+
+  // Initialize the in-game overlay subsystem (Windows only; no-op elsewhere).
+  await OverlayService.instance.initialize();
 
   // Check for single instance - if another instance exists, focus it and exit
   final isSingleInstance = await _checkSingleInstance();
