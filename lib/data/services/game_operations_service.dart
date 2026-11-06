@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../domain/entities/game.dart';
-import '../../domain/repositories/game_repository.dart';
 import '../services/js_script_executor_service.dart';
 import '../services/archive_download_service.dart';
 import '../services/auth_service.dart';
@@ -23,13 +22,12 @@ class GameOperationsService {
     AuthService? authService,
     GameLauncherService? launcherService,
     GameSessionTrackingService? sessionTracker,
-    GameRepository? repository,
   }) : _scriptExecutor = scriptExecutor,
        _archiveDownloader = archiveDownloader ?? ArchiveDownloadService(authService ?? AuthService()),
        _packageInstaller = packageInstaller ?? PackageInstallService(authService: authService),
        _launcherService =
            launcherService ??
-           GameLauncherService(scriptExecutor, sessionTracker: sessionTracker, repository: repository);
+           GameLauncherService(scriptExecutor, sessionTracker: sessionTracker);
 
   /// Install a game using its install script.
   /// For archive type games, downloads and extracts the archive first.

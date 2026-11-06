@@ -1,7 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter/material.dart';
 import '../../../domain/entities/game.dart';
-import '../../../data/services/reverb_websocket_service.dart';
 
 abstract class GameEvent extends Equatable {
   const GameEvent();
@@ -22,13 +21,11 @@ class LoadGames extends GameEvent {
 
 class LaunchGame extends GameEvent {
   final String gameId;
-  final GameServerInfo? serverInfo;
-  final bool waitForServer;
 
-  const LaunchGame(this.gameId, {this.serverInfo, this.waitForServer = true});
+  const LaunchGame(this.gameId);
 
   @override
-  List<Object?> get props => [gameId, serverInfo, waitForServer];
+  List<Object?> get props => [gameId];
 }
 
 class StopGame extends GameEvent {
@@ -53,24 +50,6 @@ class RemoveGame extends GameEvent {
   final String gameId;
 
   const RemoveGame(this.gameId);
-
-  @override
-  List<Object?> get props => [gameId];
-}
-
-class GameUpdatedFromWebSocket extends GameEvent {
-  final Game game;
-
-  const GameUpdatedFromWebSocket(this.game);
-
-  @override
-  List<Object?> get props => [game];
-}
-
-class GameDeletedFromWebSocket extends GameEvent {
-  final String gameId;
-
-  const GameDeletedFromWebSocket(this.gameId);
 
   @override
   List<Object?> get props => [gameId];

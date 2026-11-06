@@ -464,7 +464,6 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
                 baseUrl: baseUrl,
                 onGameStopped: (game) async {
                   await launcherService?.executeStopScript(game);
-                  await launcherService?.unassignGameKeyIfNeeded(game.id);
                 },
                 onGameSessionStarted: (game, pid) async {
                   await OverlayService.instance.onGameStarted(game, pid);
@@ -479,7 +478,6 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
                 baseUrl: 'http://offline',
                 onGameStopped: (game) async {
                   await launcherService?.executeStopScript(game);
-                  await launcherService?.unassignGameKeyIfNeeded(game.id);
                 },
                 onGameSessionStarted: (game, pid) async {
                   await OverlayService.instance.onGameStarted(game, pid);
@@ -490,7 +488,7 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
               );
             }
 
-            launcherService = GameLauncherService(jsExecutor, sessionTracker: sessionTracker, repository: repository);
+            launcherService = GameLauncherService(jsExecutor, sessionTracker: sessionTracker);
             final bloc = GameBloc(repository, launcherService: launcherService)..add(LoadGames(context: context));
 
             // Start session tracking monitoring when games are loaded

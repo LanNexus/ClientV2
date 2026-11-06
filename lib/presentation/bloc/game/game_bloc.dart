@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter/material.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
@@ -19,9 +18,6 @@ class GameBloc extends Bloc<GameEvent, GameState> {
   GameRepository repository;
   final GameLauncherService? launcherService;
   final AppSettingsService _settingsService = AppSettingsService();
-  StreamSubscription<Game>? _gameUpdatesSubscription;
-  StreamSubscription<String>? _gameDeletionsSubscription;
-  Timer? _webSocketRefreshTimer;
 
   GameBloc(this.repository, {this.launcherService}) : super(const GameInitial()) {
     on<LoadGames>(_onLoadGames);
@@ -29,12 +25,8 @@ class GameBloc extends Bloc<GameEvent, GameState> {
     on<StopGame>(_onStopGame);
     on<AddGame>(_onAddGame);
     on<RemoveGame>(_onRemoveGame);
-    on<GameUpdatedFromWebSocket>(_onGameUpdatedFromWebSocket);
-    on<GameDeletedFromWebSocket>(_onGameDeletedFromWebSocket);
     on<ClearGames>(_onClearGames);
     on<ShowAllGames>(_onShowAllGames);
-
-    _attachWebSocketStreams(repository);
   }
 
   /// Update the repository (used when server changes)
@@ -45,48 +37,6 @@ class GameBloc extends Bloc<GameEvent, GameState> {
     }
 
     repository = newRepository;
-    launcherService?.updateRepository(newRepository);
-    _attachWebSocketStreams(newRepository);
-  }
-
-  void _attachWebSocketStreams(GameRepository sourceRepository) {
-    _gameUpdatesSubscription?.cancel();
-    _gameDeletionsSubscription?.cancel();
-
-    if (sourceRepository is GameRepositoryImpl) {
-      final apiDataSource = sourceRepository.apiDataSource;
-      if (apiDataSource != null) {
-        _gameUpdatesSubscription = apiDataSource.gameUpdates.listen(
-          (game) {
-            AppLogger.debug('Received WebSocket update for game: ${game.name}');
-            Sentry.addBreadcrumb(Breadcrumb(message: 'WebSocket update for game: ${game.name}'));
-            add(GameUpdatedFromWebSocket(game));
-          },
-          onError: (error, stackTrace) {
-            Sentry.captureException(
-              error,
-              stackTrace: stackTrace,
-              hint: Hint.withMap({'context': 'WebSocket game updates stream error'}),
-            );
-          },
-        );
-
-        _gameDeletionsSubscription = apiDataSource.gameDeletions.listen(
-          (gameId) {
-            AppLogger.debug('Received WebSocket deletion for game ID: $gameId');
-            Sentry.addBreadcrumb(Breadcrumb(message: 'WebSocket deletion for game ID: $gameId'));
-            add(GameDeletedFromWebSocket(gameId));
-          },
-          onError: (error, stackTrace) {
-            Sentry.captureException(
-              error,
-              stackTrace: stackTrace,
-              hint: Hint.withMap({'context': 'WebSocket game deletions stream error'}),
-            );
-          },
-        );
-      }
-    }
   }
 
   /// Sort games alphabetically by name (case-insensitive, handles numbers)
@@ -98,113 +48,6 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       return nameA.compareTo(nameB);
     });
     return sortedGames;
-  }
-
-  bool _sameGameIdentity(Game a, Game b) {
-    final aId = a.id.trim();
-    final bId = b.id.trim();
-    if (aId.isNotEmpty) {
-      if (bId.isNotEmpty && aId == bId) return true;
-      final bGameId = (b.gameID ?? '').trim();
-      if (bGameId.isNotEmpty && aId == bGameId) return true;
-    }
-
-    final aGameId = (a.gameID ?? '').trim();
-    if (aGameId.isNotEmpty) {
-      if (bId.isNotEmpty && aGameId == bId) return true;
-      final bGameId = (b.gameID ?? '').trim();
-      if (bGameId.isNotEmpty && aGameId == bGameId) return true;
-    }
-
-    return false;
-  }
-
-  void _scheduleWebSocketReconcile() {
-    _webSocketRefreshTimer?.cancel();
-    _webSocketRefreshTimer = Timer(const Duration(milliseconds: 400), () {
-      if (!isClosed) {
-        add(const LoadGames(silent: true));
-      }
-    });
-  }
-
-  Future<void> _onGameUpdatedFromWebSocket(GameUpdatedFromWebSocket event, Emitter<GameState> emit) async {
-    // Apply updates incrementally to avoid repeated full API reload/image cache churn.
-    if (state is GameLoaded) {
-      final current = (state as GameLoaded);
-      final updated = List<Game>.from(current.games);
-      final index = updated.indexWhere((g) => _sameGameIdentity(g, event.game));
-      Game mergedGame = event.game;
-      if (index >= 0) {
-        final existing = updated[index];
-        mergedGame = existing.copyWith(
-          id: event.game.id.isNotEmpty ? event.game.id : existing.id,
-          gameID: event.game.gameID ?? existing.gameID,
-          name: event.game.name.isNotEmpty && event.game.name != 'Unnamed Game' ? event.game.name : existing.name,
-          imagePath: event.game.imagePath ?? existing.imagePath,
-          description: event.game.description ?? existing.description,
-          lastPlayed: event.game.lastPlayed ?? existing.lastPlayed,
-          playersOnline: event.game.playersOnline.isNotEmpty ? event.game.playersOnline : existing.playersOnline,
-          installPath: event.game.installPath ?? existing.installPath,
-          icon: event.game.icon ?? existing.icon,
-          logo: event.game.logo ?? existing.logo,
-          headerImage: event.game.headerImage ?? existing.headerImage,
-          imageCard: event.game.imageCard ?? existing.imageCard,
-          heroImage: event.game.heroImage ?? existing.heroImage,
-          archives: event.game.archives ?? existing.archives,
-          archivesSizeBytes: event.game.archivesSizeBytes ?? existing.archivesSizeBytes,
-          type: event.game.type ?? existing.type,
-          installScript: event.game.installScript ?? existing.installScript,
-          uninstallScript: event.game.uninstallScript ?? existing.uninstallScript,
-          playScript: event.game.playScript ?? existing.playScript,
-          stopScript: event.game.stopScript ?? existing.stopScript,
-          needKeys: event.game.needKeys ?? existing.needKeys,
-          executable: event.game.executable ?? existing.executable,
-          executables: event.game.executables ?? existing.executables,
-          status: event.game.status ?? existing.status,
-          packages: event.game.packages ?? existing.packages,
-          cachedIconPath: existing.cachedIconPath,
-          cachedLogoPath: existing.cachedLogoPath,
-          cachedHeaderImagePath: existing.cachedHeaderImagePath,
-          cachedImageCardPath: existing.cachedImageCardPath,
-          cachedHeroImagePath: existing.cachedHeroImagePath,
-        );
-        updated[index] = mergedGame;
-      } else {
-        updated.add(mergedGame);
-      }
-      emit(GameLoaded(_sortGames(updated), hiddenGamesCount: current.hiddenGamesCount));
-      _scheduleWebSocketReconcile();
-      return;
-    }
-
-    // Fallback: if the list is not loaded yet, refresh once.
-    try {
-      final games = await repository.getGames();
-      final sortedGames = _sortGames(games);
-      emit(GameLoaded(sortedGames));
-    } catch (e, stackTrace) {
-      AppLogger.debug('Error reloading games after WebSocket update: $e');
-      await Sentry.captureException(
-        e,
-        stackTrace: stackTrace,
-        hint: Hint.withMap({'context': 'WebSocket game update'}),
-      );
-    }
-  }
-
-  Future<void> _onGameDeletedFromWebSocket(GameDeletedFromWebSocket event, Emitter<GameState> emit) async {
-    // Remove game from current state when deletion is received
-    if (state is GameLoaded) {
-      final currentGames = (state as GameLoaded).games;
-      final updatedGames = currentGames
-          .where((game) => game.id != event.gameId && game.gameID != event.gameId)
-          .toList();
-      final sortedGames = _sortGames(updatedGames);
-      emit(GameLoaded(sortedGames));
-      AppLogger.debug('Game ${event.gameId} removed from list via WebSocket');
-      _scheduleWebSocketReconcile();
-    }
   }
 
   Future<void> _precacheGameImages(List<Game> games, BuildContext? context) async {
@@ -296,9 +139,6 @@ class GameBloc extends Bloc<GameEvent, GameState> {
 
   @override
   Future<void> close() {
-    _gameUpdatesSubscription?.cancel();
-    _gameDeletionsSubscription?.cancel();
-    _webSocketRefreshTimer?.cancel();
     return super.close();
   }
 
@@ -337,7 +177,7 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       // Launch the game using the launcher service if available
       if (launcherService != null) {
         try {
-          await launcherService!.launchGame(game, serverInfo: event.serverInfo, waitForServer: event.waitForServer);
+          await launcherService!.launchGame(game);
           AppLogger.debug('Successfully launched game: ${game.name}');
 
           // Check if there was an error during launch (from JavaScript)

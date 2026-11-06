@@ -52,17 +52,4 @@ void registerGameHandlers(JsBridgeHandlerContext ctx) {
     }
   });
 
-  ctx.runtime.onMessage('getOrStartServer', (dynamic message) async {
-    try {
-      final args = ctx.parseArgs(message);
-      print('Received getOrStartServer message: $args');
-      final callback = ctx.callbacks['getOrStartServer'];
-      if (callback == null) return 'error:0:getOrStartServer callback not registered';
-      final result = await callback(args);
-      return result?.toString() ?? 'error:0:No result from getOrStartServer';
-    } catch (e) {
-      print('Error handling getOrStartServer: $e');
-      return 'error:0:$e';
-    }
-  });
 }

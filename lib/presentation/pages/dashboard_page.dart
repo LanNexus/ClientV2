@@ -11,7 +11,6 @@ import '../bloc/game/game_event.dart';
 import '../bloc/game/game_state.dart';
 import '../widgets/cached_network_image.dart';
 import '../widgets/game_card.dart';
-import '../widgets/server_booting_dialog.dart';
 import '../../core/utils/app_notification_service.dart';
 import '../../core/utils/platform_section_state_store.dart';
 
@@ -1054,62 +1053,66 @@ class _DashboardPageState extends State<DashboardPage> {
             ],
           ),
           const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: Wrap(
-              spacing: 8,
-              children: [
-                Tooltip(
-                  message: 'Cards view',
-                  child: ChoiceChip(
-                    label: const Icon(Icons.grid_view_rounded, size: 18),
-                    showCheckmark: false,
-                    selected: _selectedLayoutMode == GameLayoutMode.cards,
-                    onSelected: (_) => _updateLayoutMode(GameLayoutMode.cards),
-                  ),
-                ),
-                Tooltip(
-                  message: 'List view',
-                  child: ChoiceChip(
-                    label: const Icon(Icons.view_list_rounded, size: 18),
-                    showCheckmark: false,
-                    selected: _selectedLayoutMode == GameLayoutMode.list,
-                    onSelected: (_) => _updateLayoutMode(GameLayoutMode.list),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            alignment: WrapAlignment.center,
-            runAlignment: WrapAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              ChoiceChip(
-                label: const Text('All Games'),
-                showCheckmark: false,
-                selected: _selectedFilter == GameLibraryFilter.all,
-                onSelected: (_) => _updateSelectedFilter(GameLibraryFilter.all),
+              Expanded(
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('All Games'),
+                      showCheckmark: false,
+                      selected: _selectedFilter == GameLibraryFilter.all,
+                      onSelected: (_) => _updateSelectedFilter(GameLibraryFilter.all),
+                    ),
+                    ChoiceChip(
+                      label: const Text('Platform'),
+                      showCheckmark: false,
+                      selected: _selectedFilter == GameLibraryFilter.platform,
+                      onSelected: (_) => _updateSelectedFilter(GameLibraryFilter.platform),
+                    ),
+                    ChoiceChip(
+                      label: const Text('Ready to Play'),
+                      showCheckmark: false,
+                      selected: _selectedFilter == GameLibraryFilter.readyToPlay,
+                      onSelected: (_) => _updateSelectedFilter(GameLibraryFilter.readyToPlay),
+                    ),
+                    ChoiceChip(
+                      label: const Text('Last Played'),
+                      showCheckmark: false,
+                      selected: _selectedFilter == GameLibraryFilter.lastPlayed,
+                      onSelected: (_) => _updateSelectedFilter(GameLibraryFilter.lastPlayed),
+                    ),
+                  ],
+                ),
               ),
-              ChoiceChip(
-                label: const Text('Platform'),
-                showCheckmark: false,
-                selected: _selectedFilter == GameLibraryFilter.platform,
-                onSelected: (_) => _updateSelectedFilter(GameLibraryFilter.platform),
-              ),
-              ChoiceChip(
-                label: const Text('Ready to Play'),
-                showCheckmark: false,
-                selected: _selectedFilter == GameLibraryFilter.readyToPlay,
-                onSelected: (_) => _updateSelectedFilter(GameLibraryFilter.readyToPlay),
-              ),
-              ChoiceChip(
-                label: const Text('Last Played'),
-                showCheckmark: false,
-                selected: _selectedFilter == GameLibraryFilter.lastPlayed,
-                onSelected: (_) => _updateSelectedFilter(GameLibraryFilter.lastPlayed),
+              const SizedBox(width: 16),
+              Wrap(
+                spacing: 8,
+                children: [
+                  Tooltip(
+                    message: 'Cards view',
+                    child: ChoiceChip(
+                      label: const Icon(Icons.grid_view_rounded, size: 18),
+                      showCheckmark: false,
+                      selected: _selectedLayoutMode == GameLayoutMode.cards,
+                      onSelected: (_) => _updateLayoutMode(GameLayoutMode.cards),
+                    ),
+                  ),
+                  Tooltip(
+                    message: 'List view',
+                    child: ChoiceChip(
+                      label: const Icon(Icons.view_list_rounded, size: 18),
+                      showCheckmark: false,
+                      selected: _selectedLayoutMode == GameLayoutMode.list,
+                      onSelected: (_) => _updateLayoutMode(GameLayoutMode.list),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -1442,16 +1445,6 @@ class _DashboardPageState extends State<DashboardPage> {
     setState(() {
       _launchingGames.add(game.id);
     });
-
-    // If the play script calls getOrStartServer(), register the booting dialog
-    // before dispatching so the launcher can show it when the handler fires.
-    if (game.playScript?.contains('getOrStartServer') == true) {
-      final launcher = context.read<GameBloc>().launcherService;
-      launcher?.setBootingDialogCallback((future, gameName) {
-        if (!mounted) return Future.value(null);
-        return ServerBootingDialog.show(context, serverFuture: future, gameName: gameName);
-      });
-    }
 
     // Show launching message
     context.showBanner('Launching ${game.name}…', autoDismiss: const Duration(seconds: 2));

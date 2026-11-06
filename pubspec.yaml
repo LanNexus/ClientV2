@@ -150,7 +150,6 @@ dependencies:
   flutter_html: 3.0.0
   flutter_svg: ^2.3.2
   animations: ^3.0.0
-  pusher_reverb_flutter: ^0.0.10
   msix: 3.18.0
   html: 0.15.5+1
   url_launcher: ^6.3.3
