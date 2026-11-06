@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:system_theme/system_theme.dart';
 import 'package:window_manager/window_manager.dart';
-import 'package:tray_manager/tray_manager.dart';
+import 'package:tray_manager/tray_manager.dart' as tray;
 import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as path;
 import 'package:sentry_flutter/sentry_flutter.dart';
@@ -74,17 +74,21 @@ class MyApp extends StatefulWidget {
   State<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp> with WindowListener, TrayListener, WidgetsBindingObserver {
+class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserver {
   final AppSettingsService _settingsService = AppSettingsService();
   static const platform = MethodChannel('com.lannexus.app/titlebar');
   Timer? _signalCheckTimer;
   StreamSubscription? _systemThemeSubscription;
+  tray.TrayIcon? _trayIcon;
+  tray.Image? _trayImage;
+  tray.Menu? _trayMenu;
+  tray.MenuItem? _showTrayMenuItem;
+  tray.MenuItem? _exitTrayMenuItem;
 
   @override
   void initState() {
     super.initState();
     windowManager.addListener(this);
-    trayManager.addListener(this);
     WidgetsBinding.instance.addObserver(this);
     _initSystemTray();
     _startSignalChecking();
@@ -173,9 +177,24 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
     _signalCheckTimer?.cancel();
     _systemThemeSubscription?.cancel();
     windowManager.removeListener(this);
-    trayManager.removeListener(this);
+    _disposeSystemTray();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _disposeSystemTray() {
+    final trayIcon = _trayIcon;
+    _trayIcon = null;
+    trayIcon?.dispose();
+
+    _trayMenu?.dispose();
+    _trayMenu = null;
+    _showTrayMenuItem?.dispose();
+    _showTrayMenuItem = null;
+    _exitTrayMenuItem?.dispose();
+    _exitTrayMenuItem = null;
+    _trayImage?.dispose();
+    _trayImage = null;
   }
 
   Future<void> _initSystemTray() async {
@@ -244,18 +263,56 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
       return;
     }
 
-    await trayManager.setIcon(iconPath);
+    final trayIcon = tray.TrayIcon.create();
+    final trayImage = tray.Image.fromFile(iconPath);
+    final menu = tray.Menu.create();
+    final showItem = tray.MenuItem.createWithLabelAndType('Show Window', tray.MenuItemType.normal);
+    final exitItem = tray.MenuItem.createWithLabelAndType('Exit', tray.MenuItemType.normal);
 
-    // Set tray menu
-    Menu menu = Menu(
-      items: [
-        MenuItem(key: 'show', label: 'Show Window'),
-        MenuItem.separator(),
-        MenuItem(key: 'exit', label: 'Exit'),
-      ],
-    );
-    await trayManager.setContextMenu(menu);
-    await trayManager.setToolTip('LAN Nexus');
+    if (trayIcon == null || trayImage == null || menu == null || showItem == null || exitItem == null) {
+      trayIcon?.dispose();
+      trayImage?.dispose();
+      menu?.dispose();
+      showItem?.dispose();
+      exitItem?.dispose();
+      AppLogger.debug('Failed to create system tray resources');
+      return;
+    }
+
+    menu.addItem(showItem);
+    menu.addSeparator();
+    menu.addItem(exitItem);
+    trayIcon.icon = trayImage;
+    trayIcon.setTooltip('LAN Nexus');
+    trayIcon.setContextMenu(menu);
+    trayIcon.setContextMenuTrigger(tray.ContextMenuTrigger.rightClicked);
+    trayIcon.setVisible(true);
+
+    showItem.addListener((event) async {
+      if (event is tray.MenuItemClickedEvent) {
+        await windowManager.show();
+        await windowManager.focus();
+      }
+    });
+    exitItem.addListener((event) async {
+      if (event is tray.MenuItemClickedEvent) {
+        _disposeSystemTray();
+        await windowManager.destroy();
+        exit(0);
+      }
+    });
+    trayIcon.addListener((event) async {
+      if (event is tray.TrayIconClickedEvent || event is tray.TrayIconDoubleClickedEvent) {
+        await windowManager.show();
+        await windowManager.focus();
+      }
+    });
+
+    _trayIcon = trayIcon;
+    _trayImage = trayImage;
+    _trayMenu = menu;
+    _showTrayMenuItem = showItem;
+    _exitTrayMenuItem = exitItem;
   }
 
   @override
@@ -281,7 +338,7 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
       final tempDir = Platform.environment['TEMP'] ?? '';
       final flagFile = File('$tempDir\\lan_nexus_force_quit');
       if (flagFile.existsSync()) {
-        await trayManager.destroy();
+        _disposeSystemTray();
         await windowManager.destroy();
         exit(0);
       }
@@ -296,7 +353,7 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
       // On macOS, the app will keep running with just the tray icon
     } else {
       // Actually exit the application
-      await trayManager.destroy();
+      _disposeSystemTray();
       await windowManager.destroy();
       exit(0);
     }
@@ -347,30 +404,6 @@ class _MyAppState extends State<MyApp> with WindowListener, TrayListener, Widget
           ),
         ) ??
         false; // Return false if dialog dismissed
-  }
-
-  @override
-  void onTrayIconMouseDown() {
-    // Show window when tray icon is clicked
-    windowManager.show();
-  }
-
-  @override
-  void onTrayIconRightMouseDown() {
-    // Show context menu
-    trayManager.popUpContextMenu();
-  }
-
-  @override
-  void onTrayMenuItemClick(MenuItem menuItem) {
-    if (menuItem.key == 'show') {
-      windowManager.show();
-      windowManager.focus();
-    } else if (menuItem.key == 'exit') {
-      trayManager.destroy();
-      windowManager.destroy();
-      exit(0);
-    }
   }
 
   @override

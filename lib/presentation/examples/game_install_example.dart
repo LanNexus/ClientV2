@@ -34,12 +34,7 @@ class _GameInstallExampleState extends State<GameInstallExample> {
 
   Future<void> _handleInstall() async {
     // Step 1: Ask user to select install location
-    final selectedPath = await InstallLocationPickerDialog.show(
-      context,
-      widget.dirProvider,
-      widget.game.name,
-      game: widget.game,
-    );
+    final selectedPath = await InstallLocationPickerDialog.show(context, widget.dirProvider, widget.game.name);
 
     if (selectedPath == null || !mounted) {
       return; // User cancelled

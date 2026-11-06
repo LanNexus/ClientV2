@@ -7,7 +7,7 @@ import Foundation
 
 import audioplayers_darwin
 import desktop_updater
-import file_picker
+import file_picker_darwin
 import flutter_js
 import flutter_local_notifications
 import flutter_webrtc
@@ -16,7 +16,6 @@ import screen_retriever_macos
 import sentry_flutter
 import shared_preferences_foundation
 import system_theme
-import tray_manager
 import url_launcher_macos
 import window_manager
 
@@ -32,7 +31,6 @@ func RegisterGeneratedPlugins(registry: FlutterPluginRegistry) {
   SentryFlutterPlugin.register(with: registry.registrar(forPlugin: "SentryFlutterPlugin"))
   SharedPreferencesPlugin.register(with: registry.registrar(forPlugin: "SharedPreferencesPlugin"))
   SystemThemePlugin.register(with: registry.registrar(forPlugin: "SystemThemePlugin"))
-  TrayManagerPlugin.register(with: registry.registrar(forPlugin: "TrayManagerPlugin"))
   UrlLauncherPlugin.register(with: registry.registrar(forPlugin: "UrlLauncherPlugin"))
   WindowManagerPlugin.register(with: registry.registrar(forPlugin: "WindowManagerPlugin"))
 }

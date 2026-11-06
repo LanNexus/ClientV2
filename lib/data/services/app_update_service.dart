@@ -1,8 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:desktop_updater/desktop_updater.dart';
 import 'package:desktop_updater/updater_controller.dart';
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as path;
+import 'package:path_provider/path_provider.dart';
 
 /// Service for managing application updates using desktop_updater
 ///
@@ -43,6 +46,10 @@ class AppUpdateService {
 
   DesktopUpdaterController? _controller;
   final _httpClient = http.Client();
+  static final _recoveryStore = _FileUpdateRecoveryStore();
+
+  static const _expectedPackageId = 'online.lan-nexus';
+  static const _trustedReleasePublicKeysJson = String.fromEnvironment('UPDATE_TRUSTED_PUBLIC_KEYS_JSON');
 
   Uri? _activeManifestUrl;
 
@@ -60,7 +67,7 @@ class AppUpdateService {
   }) async {
     final selectedManifest = await _resolveManifestUrl(cloudManifestUrl: cloudManifestUrl, lanBaseUrl: lanBaseUrl);
     _activeManifestUrl = selectedManifest;
-    _controller = DesktopUpdaterController(appArchiveUrl: selectedManifest, localization: _localization);
+    _controller = _createController(selectedManifest);
     return _controller!;
   }
 
@@ -69,11 +76,32 @@ class AppUpdateService {
     _controller = null;
   }
 
-  /// Returns the controller directly (no signature verification).
-  /// Prefer [getTrustedController] for production use.
+  /// Returns the controller for an explicitly selected manifest URL.
   DesktopUpdaterController getController(String appArchiveUrl) {
-    _controller ??= DesktopUpdaterController(appArchiveUrl: Uri.parse(appArchiveUrl), localization: _localization);
+    _controller ??= _createController(Uri.parse(appArchiveUrl));
     return _controller!;
+  }
+
+  DesktopUpdaterController _createController(Uri appArchiveUrl) {
+    if (_trustedReleasePublicKeysJson.isEmpty) {
+      throw StateError(
+        'Update signing keys are not configured. Provide UPDATE_TRUSTED_PUBLIC_KEYS_JSON at build time.',
+      );
+    }
+
+    final decodedKeys = jsonDecode(_trustedReleasePublicKeysJson);
+    if (decodedKeys is! Map<String, dynamic> || decodedKeys.values.any((value) => value is! String)) {
+      throw const FormatException('UPDATE_TRUSTED_PUBLIC_KEYS_JSON must be a JSON object of key IDs to base64 keys.');
+    }
+
+    final trustedReleasePublicKeys = decodedKeys.map((key, value) => MapEntry(key, value as String));
+    return DesktopUpdaterController(
+      appArchiveUrl: appArchiveUrl,
+      expectedPackageId: _expectedPackageId,
+      recoveryStore: _recoveryStore,
+      trustedReleasePublicKeys: trustedReleasePublicKeys,
+      localization: _localization,
+    );
   }
 
   /// Check if controller is initialized
@@ -137,4 +165,83 @@ class AppUpdateService {
     warningCancelText: "Not Now",
     warningConfirmText: "Restart",
   );
+}
+
+class _FileUpdateRecoveryStore implements UpdateRecoveryStore {
+  @override
+  Future<UpdateInstallRecoveryMarker?> readPendingInstall({required String channel}) async {
+    final file = await _fileFor(channel);
+    final backup = File('${file.path}.bak');
+    final source = await file.exists() ? file : backup;
+    if (!await source.exists()) return null;
+
+    final decoded = jsonDecode(await source.readAsString());
+    if (decoded is! Map<String, dynamic> || decoded['channel'] != channel) {
+      throw const FormatException('Invalid pending update recovery marker.');
+    }
+
+    return UpdateInstallRecoveryMarker(
+      createdAt: DateTime.parse(decoded['createdAt'] as String),
+      packageVersion: decoded['packageVersion'] as String,
+      platform: decoded['platform'] as String,
+      channel: channel,
+      appVersion: decoded['appVersion'] as String?,
+      updateVersion: decoded['updateVersion'] as String?,
+      updateBuildNumber: decoded['updateBuildNumber'] as int?,
+      expectedPackageId: decoded['expectedPackageId'] as String?,
+      stagingPath: decoded['stagingPath'] as String?,
+      stageProvenanceSha256: decoded['stageProvenanceSha256'] as String?,
+      diagnosticsText: decoded['diagnosticsText'] as String?,
+      transactionId: decoded['transactionId'] as String?,
+    );
+  }
+
+  @override
+  Future<void> writePendingInstall(UpdateInstallRecoveryMarker marker) async {
+    final file = await _fileFor(marker.channel);
+    final backup = File('${file.path}.bak');
+    final temporary = File('${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp');
+    final json = jsonEncode({
+      'createdAt': marker.createdAt.toUtc().toIso8601String(),
+      'packageVersion': marker.packageVersion,
+      'platform': marker.platform,
+      'channel': marker.channel,
+      'appVersion': marker.appVersion,
+      'updateVersion': marker.updateVersion,
+      'updateBuildNumber': marker.updateBuildNumber,
+      'expectedPackageId': marker.expectedPackageId,
+      'stagingPath': marker.stagingPath,
+      'stageProvenanceSha256': marker.stageProvenanceSha256,
+      'diagnosticsText': marker.diagnosticsText,
+      'transactionId': marker.transactionId,
+    });
+
+    await temporary.writeAsString(json, flush: true);
+    if (await backup.exists()) await backup.delete();
+    if (await file.exists()) await file.rename(backup.path);
+
+    try {
+      await temporary.rename(file.path);
+      if (await backup.exists()) await backup.delete();
+    } catch (_) {
+      if (!await file.exists() && await backup.exists()) await backup.rename(file.path);
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> clearPendingInstall({required String channel}) async {
+    final file = await _fileFor(channel);
+    final backup = File('${file.path}.bak');
+    if (await file.exists()) await file.delete();
+    if (await backup.exists()) await backup.delete();
+  }
+
+  Future<File> _fileFor(String channel) async {
+    final appDirectory = await getApplicationSupportDirectory();
+    final encodedChannel = base64Url.encode(utf8.encode(channel)).replaceAll('=', '');
+    final directory = Directory(path.join(appDirectory.path, 'update_recovery'));
+    await directory.create(recursive: true);
+    return File(path.join(directory.path, 'pending_$encodedChannel.json'));
+  }
 }

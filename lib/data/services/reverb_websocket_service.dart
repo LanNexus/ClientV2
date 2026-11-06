@@ -134,12 +134,6 @@ class ReverbWebSocketService {
         'Initializing Reverb with key: ${config.appKey}, host: ${config.host}, port: ${config.port}, useTls: ${config.useTls}',
       );
 
-      // Always reset the package singleton before creating a new client so
-      // that the fresh callbacks (onConnected, onDisconnected, etc.) are
-      // registered on the new instance instead of being silently ignored by
-      // the stale singleton that ReverbClient.instance() would otherwise return.
-      ReverbClient.resetInstance();
-
       _client = ReverbClient.instance(
         host: config.host,
         port: int.tryParse(config.port) ?? 443,
@@ -625,9 +619,6 @@ class ReverbWebSocketService {
       _gamesChannel = null;
       _client?.disconnect();
       _client = null;
-      // Reset the package singleton so the next connect() call creates a fresh
-      // ReverbClient with up-to-date config and callbacks.
-      ReverbClient.resetInstance();
       _isInitialized = false;
       _isConnecting = false;
       _connectedAt = null;

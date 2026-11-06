@@ -163,7 +163,6 @@ void main(List<String> args) async {
 
       // Performance monitoring
       options.tracesSampleRate = kDebugMode ? 0.1 : 0.2; // Lower volume in debug to avoid quota/rate-limit churn
-      options.profilesSampleRate = kDebugMode ? 0.0 : 0.2; // Disable profiling in debug unless explicitly needed
 
       // Session Replay - capture video-like recordings of user sessions
       options.replay.sessionSampleRate = kDebugMode ? 0.0 : 0.1; // Disable in debug by default to reduce noise
