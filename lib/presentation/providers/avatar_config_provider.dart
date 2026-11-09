@@ -4,8 +4,6 @@ import 'package:sentry_flutter/sentry_flutter.dart';
 import 'dart:convert';
 import '../../data/services/dicebear_avatar_service.dart';
 import '../../data/services/auth_service.dart';
-import 'package:http/http.dart' as http;
-import '../providers/server_provider.dart';
 
 /// Provider to manage avatar configuration across the app
 class AvatarConfigProvider extends ChangeNotifier {
@@ -335,57 +333,12 @@ class AvatarConfigProvider extends ChangeNotifier {
   // Sync avatar URL to server
   Future<bool> _syncToServer() async {
     try {
-      final server = SelectedServer.server;
-      if (server == null) return false; // No server selected
-
-      final token = await _authService.getToken();
-      if (token == null || token.isEmpty) {
-        print('Cannot sync avatar URL: auth token is not available');
-        return false;
-      }
-
-      final currentUser = _authService.currentUser;
-      final userNameFromPrefs = prefs?.getString('user_name');
-      final userIdentifiers = <String>{
-        if (currentUser?.id != null) currentUser!.id.toString(),
-        if (currentUser?.name != null && currentUser!.name.trim().isNotEmpty) currentUser.name.trim(),
-        if (userNameFromPrefs != null && userNameFromPrefs.trim().isNotEmpty) userNameFromPrefs.trim(),
-      }.toList();
-
-      if (userIdentifiers.isEmpty) {
-        print('Cannot sync avatar URL: no user identifier is available');
-        return false;
-      }
-
-      // Build base URL
-      String baseUrl;
-      if ((server.protocol == 'https' && server.port == 443) || (server.protocol == 'http' && server.port == 80)) {
-        baseUrl = '${server.protocol}://${server.ipAddress}';
-      } else {
-        baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
-      }
-
-      // Build avatar URL from current effective local state (includes URL override when server avatar is selected)
-      final avatarUrl = _buildLocalAvatarUrl();
-
-      // Send PUT request to update avatar URL (retry with alternate user identifiers if needed)
-      for (final userIdentifier in userIdentifiers) {
-        final encodedUser = Uri.encodeComponent(userIdentifier);
-        final response = await http.put(
-          Uri.parse('$baseUrl/api/users/$encodedUser/avatar'),
-          headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'Authorization': 'Bearer $token'},
-          body: jsonEncode({'avatar_url': avatarUrl}),
-        );
-
-        if (response.statusCode >= 200 && response.statusCode < 300) {
-          print('Avatar URL synced to server successfully for user: $userIdentifier');
-          return true;
-        }
-
-        print('Avatar URL sync attempt failed for user "$userIdentifier": ${response.statusCode} ${response.body}');
-      }
-
-      return false;
+      if (!_authService.isDesktopSession) return false;
+      prefs ??= await SharedPreferences.getInstance();
+      final config = prefs!.getString(_storageKey);
+      if (config == null) return false;
+      await _authService.updateProfile(avatarOptions: jsonDecode(config) as Map<String, dynamic>);
+      return true;
     } catch (e, stackTrace) {
       print('Error syncing avatar URL to server: $e');
       await Sentry.captureException(
@@ -416,19 +369,6 @@ class AvatarConfigProvider extends ChangeNotifier {
     return normalized.toString();
   }
 
-  String _resolveAvatarUrl(String rawUrl, String baseUrl) {
-    final trimmed = rawUrl.trim();
-    final parsed = Uri.tryParse(trimmed);
-    if (parsed == null) return trimmed;
-
-    if (parsed.hasScheme) {
-      return parsed.toString();
-    }
-
-    final baseUri = Uri.parse(baseUrl.endsWith('/') ? baseUrl : '$baseUrl/');
-    return baseUri.resolveUri(parsed).toString();
-  }
-
   String _buildLocalAvatarUrl() {
     if (_avatarUrlOverride != null && _avatarUrlOverride!.trim().isNotEmpty) {
       return _avatarUrlOverride!.trim();
@@ -441,56 +381,6 @@ class AvatarConfigProvider extends ChangeNotifier {
 
     final avatar = generateAvatarWithFeatures(backgroundColor: _backgroundColor);
     return DiceBearAvatarService.generateUrl(avatar);
-  }
-
-  /// Check if server avatar URL is null or empty
-  bool _isServerAvatarNull(String? serverAvatarUrl) {
-    return serverAvatarUrl == null || serverAvatarUrl.trim().isEmpty;
-  }
-
-  /// Compare current local avatar URL with server avatar URL
-  /// Returns true if they are the same
-  bool _areAvatarsEqual(String serverAvatarUrl) {
-    try {
-      final localAvatarUrl = _buildLocalAvatarUrl();
-      final normalizedLocal = _normalizeAvatarUrl(localAvatarUrl);
-      final normalizedServer = _normalizeAvatarUrl(serverAvatarUrl);
-      return normalizedLocal == normalizedServer;
-    } catch (e) {
-      print('Error comparing avatars: $e');
-      return false;
-    }
-  }
-
-  /// Returns true if the only parameter difference between the local and server
-  /// avatar URLs is [backgroundColor]. Used to auto-push the client theme color
-  /// without surfacing a conflict dialog.
-  ///
-  /// Avatar params are base64url-encoded JSON in the `q` query parameter, so
-  /// we decode both blobs and compare them with [backgroundColor] stripped out.
-  bool _isOnlyBackgroundDifferent(String localUrl, String serverUrl) {
-    try {
-      Map<String, dynamic>? decodeQ(String url) {
-        final q = Uri.tryParse(url.trim())?.queryParameters['q'];
-        if (q == null || q.isEmpty) return null;
-        var normalized = q.replaceAll('-', '+').replaceAll('_', '/');
-        final padding = normalized.length % 4;
-        if (padding > 0) normalized = normalized.padRight(normalized.length + (4 - padding), '=');
-        final decoded = jsonDecode(utf8.decode(base64Decode(normalized)));
-        return decoded is Map<String, dynamic> ? decoded : null;
-      }
-
-      final localParams = decodeQ(localUrl);
-      final serverParams = decodeQ(serverUrl);
-      if (localParams == null || serverParams == null) return false;
-
-      localParams.remove('backgroundColor');
-      serverParams.remove('backgroundColor');
-
-      return jsonEncode(localParams) == jsonEncode(serverParams);
-    } catch (e) {
-      return false;
-    }
   }
 
   /// Get current local avatar URL
@@ -645,134 +535,9 @@ class AvatarConfigProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Load avatar configuration from server
+  // Compatibility entry point: local profile stays authoritative.
   Future<void> loadFromServer() async {
-    try {
-      final server = SelectedServer.server;
-      if (server == null) return; // No server selected
-
-      // Build base URL
-      String baseUrl;
-      if ((server.protocol == 'https' && server.port == 443) || (server.protocol == 'http' && server.port == 80)) {
-        baseUrl = '${server.protocol}://${server.ipAddress}';
-      } else {
-        baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
-      }
-
-      // Send GET request to fetch user data
-      final token = await _authService.getToken();
-      final response = await http.get(
-        Uri.parse('$baseUrl/api/user'),
-        headers: {'Accept': 'application/json', if (token != null) 'Authorization': 'Bearer $token'},
-      );
-
-      if (response.statusCode == 200) {
-        final Map<String, dynamic> userData = jsonDecode(response.body);
-        final Map<String, dynamic>? config = userData['avatar_config'];
-
-        if (config != null) {
-          // Update local state with server data
-          _eyebrows = AvataaarsEyebrows.values.firstWhere(
-            (e) => e.value == config['eyebrows'],
-            orElse: () => _eyebrows ?? AvataaarsEyebrows.defaultNatural,
-          );
-
-          final accessoriesValue = config['accessories'];
-          _accessories = accessoriesValue != null
-              ? AvataaarsAccessories.values.firstWhere(
-                  (e) => e.value == accessoriesValue,
-                  orElse: () => _accessories ?? AvataaarsAccessories.prescription02,
-                )
-              : null;
-
-          if (config['accessoriesColor'] != null) {
-            final value = config['accessoriesColor'];
-            _accessoriesColor = value is String ? _hexToColor(value) : Color(value);
-          }
-
-          _top = AvataaarsTop.values.firstWhere(
-            (e) => e.value == config['top'],
-            orElse: () => _top ?? AvataaarsTop.shortFlat,
-          );
-
-          if (config['skinColor'] != null) {
-            final value = config['skinColor'];
-            _skinColor = value is String ? _hexToColor(value) : Color(value);
-          }
-
-          _mouth = AvataaarsMouth.values.firstWhere(
-            (e) => e.value == config['mouth'],
-            orElse: () => _mouth ?? AvataaarsMouth.twinkle,
-          );
-
-          final facialHairValue = config['facialHair'];
-          _facialHair = facialHairValue != null
-              ? AvataarasFacialHair.values.firstWhere(
-                  (e) => e.value == facialHairValue,
-                  orElse: () => _facialHair ?? AvataarasFacialHair.beardLight,
-                )
-              : null;
-
-          if (config['facialHairColor'] != null) {
-            final value = config['facialHairColor'];
-            _facialHairColor = value is String ? _hexToColor(value) : Color(value);
-          }
-
-          if (config['hairColor'] != null) {
-            final value = config['hairColor'];
-            _hairColor = value is String ? _hexToColor(value) : Color(value);
-          }
-
-          if (config['hatColor'] != null) {
-            final value = config['hatColor'];
-            _hatColor = value is String ? _hexToColor(value) : Color(value);
-          }
-
-          _clothing = AvataaarsClothing.values.firstWhere(
-            (e) => e.value == config['clothing'],
-            orElse: () => _clothing ?? AvataaarsClothing.hoodie,
-          );
-
-          final clothingGraphicValue = config['clothingGraphic'];
-          _clothingGraphic = clothingGraphicValue != null
-              ? AvataaarsClothingGraphic.values.firstWhere(
-                  (e) => e.value == clothingGraphicValue,
-                  orElse: () => AvataaarsClothingGraphic.skull,
-                )
-              : null;
-
-          if (config['clothesColor'] != null) {
-            final value = config['clothesColor'];
-            _clothesColor = value is String ? _hexToColor(value) : Color(value);
-          }
-
-          // backgroundColor is intentionally not loaded from server — it is
-          // always theme-driven at runtime via notifyThemeChanged().
-
-          _eyes = AvataaarsEyes.values.firstWhere(
-            (e) => e.value == config['eyes'],
-            orElse: () => _eyes ?? AvataaarsEyes.defaultStyle,
-          );
-
-          // Save to local storage as cache
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setString(_storageKey, jsonEncode(config));
-          notifyListeners();
-
-          print('Avatar loaded from server successfully');
-        }
-      } else {
-        print('Failed to load avatar from server: ${response.statusCode}');
-      }
-    } catch (e, stackTrace) {
-      print('Error loading avatar from server: $e');
-      await Sentry.captureException(
-        e,
-        stackTrace: stackTrace,
-        hint: Hint.withMap({'context': 'Loading avatar from server'}),
-      );
-      // Fallback to local storage
-    }
+    await _loadFromLocalStorage();
   }
 
   /// Check avatar sync status after connecting to server
@@ -782,66 +547,12 @@ class AvatarConfigProvider extends ChangeNotifier {
   /// - 'conflict': Avatars are different, user needs to choose
   /// - null: Error or no server
   Future<AvatarSyncResult?> checkAvatarSync() async {
-    try {
-      final server = SelectedServer.server;
-      if (server == null) return null;
-
-      // Build base URL
-      String baseUrl;
-      if ((server.protocol == 'https' && server.port == 443) || (server.protocol == 'http' && server.port == 80)) {
-        baseUrl = '${server.protocol}://${server.ipAddress}';
-      } else {
-        baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
-      }
-
-      // Send GET request to fetch user data
-      final token = await _authService.getToken();
-      final response = await http.get(
-        Uri.parse('$baseUrl/api/user'),
-        headers: {'Accept': 'application/json', if (token != null) 'Authorization': 'Bearer $token'},
-      );
-
-      if (response.statusCode == 200) {
-        final Map<String, dynamic> userData = jsonDecode(response.body);
-        final dynamic avatarUrlData =
-            userData['avatar_url'] ??
-            ((userData['data'] is Map<String, dynamic>) ? userData['data']['avatar_url'] : null);
-        final String? serverAvatarUrl = avatarUrlData is String ? _resolveAvatarUrl(avatarUrlData, baseUrl) : null;
-
-        // Check if server avatar is null
-        if (_isServerAvatarNull(serverAvatarUrl)) {
-          print('Server avatar is null, will push local avatar');
-          return AvatarSyncResult(status: AvatarSyncStatus.push, serverAvatarUrl: serverAvatarUrl);
-        }
-
-        // Check if avatars are the same
-        if (_areAvatarsEqual(serverAvatarUrl!)) {
-          print('Avatars are already synced');
-          return AvatarSyncResult(status: AvatarSyncStatus.synced, serverAvatarUrl: serverAvatarUrl);
-        }
-
-        // Avatars are different — check if only the background color changed
-        final localUrl = getLocalAvatarUrl();
-        if (_isOnlyBackgroundDifferent(localUrl, serverAvatarUrl!)) {
-          print('Avatar differs only in backgroundColor — pushing local background to server');
-          return AvatarSyncResult(status: AvatarSyncStatus.push, serverAvatarUrl: serverAvatarUrl);
-        }
-
-        print('Avatar conflict detected');
-        return AvatarSyncResult(
-          status: AvatarSyncStatus.conflict,
-          serverAvatarUrl: serverAvatarUrl,
-          localAvatarUrl: localUrl,
-        );
-      } else {
-        print('Failed to check avatar sync: ${response.statusCode}');
-        return null;
-      }
-    } catch (e, stackTrace) {
-      print('Error checking avatar sync: $e');
-      await Sentry.captureException(e, stackTrace: stackTrace, hint: Hint.withMap({'context': 'Checking avatar sync'}));
-      return null;
-    }
+    if (!_authService.isDesktopSession) return null;
+    prefs ??= await SharedPreferences.getInstance();
+    final raw = prefs!.getString(_storageKey);
+    final local = raw == null ? null : jsonDecode(raw);
+    final same = jsonEncode(local) == jsonEncode(_authService.currentUser?.avatarConfig);
+    return AvatarSyncResult(status: same ? AvatarSyncStatus.synced : AvatarSyncStatus.push);
   }
 
   /// Push local avatar config to server (without syncing back)

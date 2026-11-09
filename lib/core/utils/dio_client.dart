@@ -13,6 +13,8 @@ class DioClient {
     _dio.options.receiveTimeout = const Duration(seconds: 10);
     _dio.options.sendTimeout = const Duration(seconds: 10);
     _dio.options.contentType = 'application/json';
+    _dio.options.followRedirects = false;
+    _dio.options.maxRedirects = 0;
     _dio.options.headers = {'Accept': 'application/json'};
   }
 

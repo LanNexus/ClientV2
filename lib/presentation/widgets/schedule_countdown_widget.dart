@@ -148,11 +148,11 @@ class _ScheduleCountdownWidgetState extends State<ScheduleCountdownWidget> {
           style: textTheme.headlineSmall?.copyWith(color: colorScheme.onSurface, fontWeight: FontWeight.bold),
           textAlign: TextAlign.center,
         ),
-        if (event.game != null) ...[
+        if (event.activityCount > 0) ...[
           const SizedBox(height: 4),
           Text(
-            event.game!.name,
-            style: textTheme.bodyLarge?.copyWith(color: colorScheme.onSurfaceVariant),
+            '${event.activityCount} ${event.activityCount == 1 ? 'activity' : 'activities'}',
+            style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
             textAlign: TextAlign.center,
           ),
         ],
@@ -207,11 +207,11 @@ class _ScheduleCountdownWidgetState extends State<ScheduleCountdownWidget> {
           style: textTheme.headlineSmall?.copyWith(color: colorScheme.onSurface, fontWeight: FontWeight.bold),
           textAlign: TextAlign.center,
         ),
-        if (event.game != null) ...[
+        if (event.activityCount > 0) ...[
           const SizedBox(height: 4),
           Text(
-            event.game!.name,
-            style: textTheme.bodyLarge?.copyWith(color: colorScheme.onSurfaceVariant),
+            '${event.activityCount} ${event.activityCount == 1 ? 'activity' : 'activities'}',
+            style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
             textAlign: TextAlign.center,
           ),
         ],

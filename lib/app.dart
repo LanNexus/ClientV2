@@ -516,7 +516,11 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
               }
               final dataSource = GameScheduleDataSource(baseUrl: baseUrl);
               final repository = GameScheduleRepositoryImpl(dataSource);
-              return GameScheduleBloc(repository)..add(const LoadGameSchedules());
+              final gameRepository = context.read<GameBloc>().repository;
+              final liveUpdates = gameRepository is GameRepositoryImpl
+                  ? gameRepository.apiDataSource?.scheduleSyncRequests
+                  : null;
+              return GameScheduleBloc(repository, liveUpdates: liveUpdates)..add(const LoadGameSchedules());
             }
             // Return a BLoC with no server (will show error state)
             throw Exception('No server selected for GameScheduleBloc');

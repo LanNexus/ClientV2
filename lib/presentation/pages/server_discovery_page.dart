@@ -7,7 +7,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../providers/server_provider.dart';
-import '../providers/avatar_config_provider.dart';
 import '../widgets/network_background.dart';
 import '../../data/datasources/server_discovery_datasource.dart';
 import '../../domain/repositories/server_repository.dart';
@@ -15,11 +14,14 @@ import '../../data/datasources/game_datasource.dart';
 import '../../data/datasources/api_game_datasource.dart';
 import '../../data/datasources/local_storage_datasource.dart';
 import '../../data/repositories/game_repository_impl.dart';
+import '../../data/datasources/game_schedule_datasource.dart';
+import '../../data/repositories/game_schedule_repository_impl.dart';
 import '../../data/services/game_storage_service.dart';
 import '../../data/services/image_cache_service.dart';
-import '../../data/services/user_sync_service.dart';
+import '../../data/services/auth_service.dart';
 import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
+import '../bloc/game_schedule/game_schedule_bloc.dart';
 import '../../core/utils/app_notification_service.dart';
 
 enum _VersionStatus { outdated, tooNew }
@@ -49,6 +51,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
   String? _clientVersion;
   int? _clientMajorVersion;
   final FocusNode _focusNode = FocusNode();
+  bool _connecting = false;
 
   @override
   void initState() {
@@ -303,6 +306,7 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
 
   @override
   void dispose() {
+    if (_connecting) AuthService().cancelPendingLogin();
     _pulseController.dispose();
     _subscription.cancel();
     _provider.dispose();
@@ -312,7 +316,10 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
   }
 
   void _onServerTap(DiscoveredServer server) async {
+    if (_connecting) return;
+    _connecting = true;
     await _provider.stop();
+    await AuthService().disconnect();
     SelectedServer.server = server;
     setState(() {
       _scanning = false;
@@ -333,18 +340,84 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
     }
     final apiDataSource = ApiGameDataSource(baseUrl: baseUrl);
 
-    // Step 1: Proactive authentication - login and get token
-    print('Step 1: Authenticating with server...');
-    final authError = await apiDataSource.ensureAuthenticated();
+    final status = ValueNotifier<String>('Checking server identity and sign-in policy...');
+    BuildContext? waitingContext;
+    if (!mounted) return;
+    final waiting = showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        waitingContext = dialogContext;
+        return PopScope(
+          canPop: false,
+          child: AlertDialog(
+            title: const Text('Connecting'),
+            content: ValueListenableBuilder<String>(
+              valueListenable: status,
+              builder: (_, message, child) => Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [const LinearProgressIndicator(), const SizedBox(height: 16), Text(message)],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () async {
+                  status.value = 'Cancelling sign-in...';
+                  await AuthService().cancelPendingLogin();
+                },
+                child: const Text('Cancel'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    // Ensure the modal exists even when a local server responds before the next frame.
+    await WidgetsBinding.instance.endOfFrame;
+    final authError = await apiDataSource.ensureAuthenticated(
+      confirm: _confirmServer,
+      onStatus: (message) => status.value = message,
+    );
+    if (waitingContext?.mounted == true) Navigator.of(waitingContext!).pop();
+    await waiting;
+    status.dispose();
+    _connecting = false;
     if (authError != null) {
+      apiDataSource.dispose();
+      SelectedServer.server = null;
+      await AuthService().disconnect();
+      _provider.start();
       if (mounted) {
-        context.showBanner('Authentication failed: $authError', type: AppNotificationType.error);
+        setState(() => _scanning = true);
+        final retry = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Could not connect'),
+            content: Text(authError),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Close')),
+              TextButton(
+                onPressed: () async {
+                  String message = 'Saved server sign-in removed.';
+                  try {
+                    await AuthService().forget(baseUrl: baseUrl);
+                  } catch (error) {
+                    message = error.toString();
+                  }
+                  if (!context.mounted) return;
+                  Navigator.pop(context, false);
+                  if (mounted) this.context.showBanner(message, type: AppNotificationType.warning);
+                },
+                child: const Text('Forget saved sign-in'),
+              ),
+              FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Retry')),
+            ],
+          ),
+        );
+        if (retry == true && mounted) _onServerTap(server);
       }
       return;
     }
-
-    // Step 2: Get user details (handled automatically by machineLogin)
-    print('Step 2: User details retrieved');
 
     // Initialize image cache service
     final imageCacheService = ImageCacheService();
@@ -352,67 +425,51 @@ class _ServerDiscoveryPageState extends State<ServerDiscoveryPage> with SingleTi
 
     final repository = GameRepositoryImpl(dataSource, storageService, imageCacheService, apiDataSource: apiDataSource);
     if (!mounted) return;
+    await context.read<GameScheduleBloc>().updateRepository(
+      GameScheduleRepositoryImpl(
+        GameScheduleDataSource(baseUrl: baseUrl, authService: AuthService()),
+      ),
+      liveUpdates: apiDataSource.scheduleSyncRequests,
+    );
+    if (!mounted) return;
     context.read<GameBloc>().updateRepository(repository);
 
-    // Step 3: Sync username if different from server
-    print('Step 3: Checking username sync status...');
-    final userSyncService = UserSyncService();
-    final usernameNeedsSync = await userSyncService.checkUsernameNeedsSync();
-    if (usernameNeedsSync) {
-      print('Username differs from server, pushing local username...');
-      await userSyncService.pushUsernameToServer();
-    }
-
-    // Step 4: Check if local avatar is same/different from server
-    print('Step 4: Checking avatar sync status...');
-    final avatarProvider = AvatarConfigProvider();
-    final syncResult = await avatarProvider.checkAvatarSync();
-
-    if (!mounted) return;
-
-    // Step 5: Handle avatar sync decision
-    if (syncResult == null) {
-      print('Avatar sync check failed, proceeding to dashboard');
-      context.showBanner('Avatar sync check failed. Continuing with local avatar.', type: AppNotificationType.warning);
-      context.go('/dashboard');
-      return;
-    }
-
-    switch (syncResult.status) {
-      case AvatarSyncStatus.synced:
-        print('Step 5: Avatars synced, navigating to dashboard');
-        context.go('/dashboard');
-        break;
-
-      case AvatarSyncStatus.push:
-        print('Step 5: Pushing local avatar to server...');
-        final success = await avatarProvider.pushAvatarToServer();
-        if (success) {
-          print('Avatar pushed successfully');
-        } else {
-          print('Failed to push avatar');
-          if (mounted) {
-            context.showBanner(
-              'Failed to sync avatar to server. Using local avatar.',
-              type: AppNotificationType.warning,
-            );
-          }
-        }
-        context.go('/dashboard');
-        break;
-
-      case AvatarSyncStatus.conflict:
-        print('Step 5: Avatar conflict detected, showing sync screen');
-        // Navigate to avatar sync page with config (if present) or URL-only payload
-        context.go(
-          '/avatar-sync',
-          extra: {
-            'localAvatarUrl': syncResult.localAvatarUrl ?? avatarProvider.getLocalAvatarUrl(),
-            'serverAvatarUrl': syncResult.serverAvatarUrl,
-          },
+    try {
+      await AuthService().syncLocalProfile();
+    } catch (_) {
+      if (mounted) {
+        context.showBanner(
+          'Profile sync failed. Your local profile is unchanged; retry in Settings.',
+          type: AppNotificationType.warning,
         );
-        break;
+      }
     }
+    if (mounted) context.go('/dashboard');
+  }
+
+  Future<bool> _confirmServer(ServerSecurityWarning warning, String origin, String serverName) async {
+    if (!mounted) return false;
+    return await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (context) => AlertDialog(
+            title: Text(
+              warning == ServerSecurityWarning.insecureHttp
+                  ? 'Unencrypted server connection'
+                  : 'Server identity changed',
+            ),
+            content: Text(
+              warning == ServerSecurityWarning.insecureHttp
+                  ? '$serverName ($origin) uses HTTP. Your session and profile can be intercepted on this network. HTTPS is recommended. Connect anyway?'
+                  : '$origin now identifies as a different server ($serverName). Saved credentials for the previous server will not be sent. Trust the new identity?',
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Connect')),
+            ],
+          ),
+        ) ??
+        false;
   }
 
   @override

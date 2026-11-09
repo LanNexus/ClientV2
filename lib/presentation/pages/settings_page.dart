@@ -21,7 +21,7 @@ import 'licenses_page.dart';
 import '../widgets/update_checker_widget.dart';
 import 'settings_audio_section.dart';
 import '../../data/repositories/game_repository_impl.dart';
-import '../../data/services/reverb_websocket_service.dart';
+import '../../data/services/game_websocket_service.dart';
 
 enum SettingsSection { directories, general, appearance, audio, about, developer }
 
@@ -388,6 +388,49 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         const SizedBox(height: 32),
         // Username Setting
+        if (AuthService().isDesktopSession)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.logout),
+              title: const Text('Forget server sign-in'),
+              subtitle: const Text('Revoke this session and saved reconnect credential. Disconnect alone keeps them.'),
+              onTap: () async {
+                final accepted = await showDialog<bool>(
+                  context: context,
+                  builder: (context) => AlertDialog(
+                    title: const Text('Forget server sign-in?'),
+                    content: const Text(
+                      'This removes saved credentials from this Windows account. Your local name and avatar are kept.',
+                    ),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+                      FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Forget')),
+                    ],
+                  ),
+                );
+                if (accepted != true) return;
+                String? failure;
+                try {
+                  await AuthService().forget();
+                } catch (error) {
+                  failure = error.toString();
+                }
+                SelectedServer.server = null;
+                if (!mounted) return;
+                if (failure != null) {
+                  await showDialog<void>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      title: const Text('Server revocation not confirmed'),
+                      content: Text(failure!),
+                      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+                    ),
+                  );
+                }
+                if (mounted) context.go('/');
+              },
+            ),
+          ),
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
@@ -531,9 +574,9 @@ class _SettingsPageState extends State<SettingsPage> {
     final user = AuthService().currentUser;
 
     final gameBloc = context.read<GameBloc>();
-    ReverbWebSocketService? reverbService;
+    GameWebSocketService? gameSocketService;
     if (gameBloc.repository is GameRepositoryImpl) {
-      reverbService = (gameBloc.repository as GameRepositoryImpl).apiDataSource?.webSocketService;
+      gameSocketService = (gameBloc.repository as GameRepositoryImpl).apiDataSource?.webSocketService;
     }
 
     return SingleChildScrollView(
@@ -588,8 +631,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           const SizedBox(height: 16),
 
-          // ── Reverb WebSocket ─────────────────────────────────────────────
-          _ReverbStatusCard(reverbService: reverbService, colorScheme: colorScheme, textTheme: textTheme),
+          _GameSocketStatusCard(service: gameSocketService, colorScheme: colorScheme, textTheme: textTheme),
           const SizedBox(height: 16),
 
           // ── OS & Build ───────────────────────────────────────────────────
@@ -889,18 +931,18 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-class _ReverbStatusCard extends StatefulWidget {
-  final ReverbWebSocketService? reverbService;
+class _GameSocketStatusCard extends StatefulWidget {
+  final GameWebSocketService? service;
   final ColorScheme colorScheme;
   final TextTheme textTheme;
 
-  const _ReverbStatusCard({required this.reverbService, required this.colorScheme, required this.textTheme});
+  const _GameSocketStatusCard({required this.service, required this.colorScheme, required this.textTheme});
 
   @override
-  State<_ReverbStatusCard> createState() => _ReverbStatusCardState();
+  State<_GameSocketStatusCard> createState() => _GameSocketStatusCardState();
 }
 
-class _ReverbStatusCardState extends State<_ReverbStatusCard> {
+class _GameSocketStatusCardState extends State<_GameSocketStatusCard> {
   Timer? _ticker;
 
   @override
@@ -930,7 +972,7 @@ class _ReverbStatusCardState extends State<_ReverbStatusCard> {
   Widget build(BuildContext context) {
     final cs = widget.colorScheme;
     final tt = widget.textTheme;
-    final svc = widget.reverbService;
+    final svc = widget.service;
 
     final isConnected = svc?.isConnected ?? false;
     final isConnecting = svc?.isConnecting ?? false;
@@ -969,7 +1011,7 @@ class _ReverbStatusCardState extends State<_ReverbStatusCard> {
             children: [
               Icon(Icons.swap_horiz_rounded, size: 18, color: cs.primary),
               const SizedBox(width: 8),
-              Text('Reverb WebSocket', style: tt.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+              Text('Game updates WebSocket', style: tt.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
             ],
           ),
           const SizedBox(height: 12),

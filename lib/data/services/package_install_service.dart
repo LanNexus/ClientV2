@@ -78,8 +78,9 @@ class PackageInstallService {
       // --- Download --------------------------------------------------------
       onStatusUpdate?.call('Downloading package: ${package.name}...');
 
-      final token = await _authService.getToken();
+      final token = await _authService.tokenForUrl(package.url);
       final request = http.Request('GET', Uri.parse(package.url));
+      request.followRedirects = false;
       if (token != null) {
         request.headers['Authorization'] = 'Bearer $token';
         print('[PACKAGE] Added Authorization header');

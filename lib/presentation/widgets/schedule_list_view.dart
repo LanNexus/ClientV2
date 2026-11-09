@@ -132,22 +132,6 @@ class _ScheduleCard extends StatelessWidget {
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                        if (schedule.game != null) ...[
-                          const SizedBox(height: 4),
-                          Row(
-                            children: [
-                              Icon(Icons.videogame_asset, size: 16, color: colorScheme.onSurfaceVariant),
-                              const SizedBox(width: 4),
-                              Expanded(
-                                child: Text(
-                                  schedule.game!.name,
-                                  style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurface),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
                       ],
                     ),
                   ),
@@ -196,26 +180,16 @@ class _ScheduleCard extends StatelessWidget {
                   Text('${schedule.durationMinutes} min', style: textTheme.bodySmall?.copyWith(color: iconColor)),
                 ],
               ),
-              if (schedule.isRecurring) ...[
+              if (schedule.activityCount > 0) ...[
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    Icon(Icons.repeat, size: 16, color: colorScheme.tertiary),
+                    Icon(Icons.event_note, size: 16, color: iconColor),
                     const SizedBox(width: 4),
                     Text(
-                      'Recurring',
-                      style: textTheme.bodySmall?.copyWith(color: colorScheme.tertiary, fontWeight: FontWeight.w500),
+                      '${schedule.activityCount} ${schedule.activityCount == 1 ? 'activity' : 'activities'}',
+                      style: textTheme.bodySmall?.copyWith(color: iconColor),
                     ),
-                  ],
-                ),
-              ],
-              if (schedule.user != null) ...[
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Icon(Icons.person, size: 16, color: iconColor),
-                    const SizedBox(width: 4),
-                    Text('Organized by ${schedule.user!.name}', style: textTheme.bodySmall?.copyWith(color: iconColor)),
                   ],
                 ),
               ],

@@ -107,6 +107,7 @@ Future<void> _downloadExtractWorkerEntry(List<dynamic> args) async {
   try {
     mainPort.send({'type': 'status', 'message': 'Connecting to server...'});
     final request = http.Request('GET', Uri.parse(url));
+    request.followRedirects = false;
     if (authToken != null) request.headers['Authorization'] = 'Bearer $authToken';
     final response = await request.send();
 
@@ -498,11 +499,12 @@ class ArchiveDownloadService {
       print('[DOWNLOAD] Destination: $destinationPath');
 
       // Get auth token
-      final token = await _authService.getToken();
+      final token = await _authService.tokenForUrl(url);
       print('[DOWNLOAD] Auth token: ${token != null ? "[PRESENT]" : "[MISSING]"}');
 
       final uri = Uri.parse(url);
       final request = http.Request('GET', uri);
+      request.followRedirects = false;
 
       // Add authorization header if token exists
       if (token != null) {
@@ -628,7 +630,7 @@ class ArchiveDownloadService {
   }) async {
     // Auth token must be resolved on the main isolate — platform channels
     // (SharedPreferences) are not available inside background isolates.
-    final token = await _authService.getToken();
+    final token = await _authService.tokenForUrl(url);
     final mainPort = ReceivePort();
     final completer = Completer<String>();
     SendPort? cancelPort;

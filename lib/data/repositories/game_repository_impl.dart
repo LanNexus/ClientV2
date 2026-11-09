@@ -17,6 +17,7 @@ class GameRepositoryImpl implements GameRepository {
   // Cache for last successful API response
   List<Game>? _cachedGames;
   bool _isCachingImages = false;
+  bool _disposed = false;
   String? _lastImageCacheSignature;
   LocalStorageDataSource? _localStorage;
 
@@ -71,6 +72,7 @@ class GameRepositoryImpl implements GameRepository {
 
         // Load install paths and last played
         final gamesWithPaths = await _storageService.loadGamesWithInstallPaths(games);
+        if (_disposed) return gamesWithPaths;
 
         // Save to local storage for offline mode
         await _saveCachedGames(gamesWithPaths);
@@ -86,6 +88,7 @@ class GameRepositoryImpl implements GameRepository {
           unawaited(
             _cacheGameImages(gamesWithPaths)
                 .then((gamesWithCachedImages) async {
+                  if (_disposed || !identical(_cachedGames, gamesWithPaths)) return;
                   _cachedGames = gamesWithCachedImages;
                   await _saveCachedGames(gamesWithCachedImages);
                 })
@@ -378,6 +381,7 @@ class GameRepositoryImpl implements GameRepository {
 
   /// Dispose of resources (clean up API datasource and WebSocket)
   void dispose() {
+    _disposed = true;
     _apiDataSource?.dispose();
   }
 }

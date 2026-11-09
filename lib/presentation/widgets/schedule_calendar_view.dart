@@ -215,18 +215,15 @@ class _ScheduleCalendarViewState extends State<ScheduleCalendarView> {
                         ),
                       ],
                     ),
-                    if (schedule.game != null) ...[
+                    if (schedule.activityCount > 0) ...[
                       const SizedBox(height: 4),
                       Row(
                         children: [
-                          Icon(Icons.videogame_asset, size: 14, color: colorScheme.onSurfaceVariant),
+                          Icon(Icons.event_note, size: 14, color: colorScheme.onSurfaceVariant),
                           const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              schedule.game!.name,
-                              style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          Text(
+                            '${schedule.activityCount} ${schedule.activityCount == 1 ? 'activity' : 'activities'}',
+                            style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
                           ),
                         ],
                       ),

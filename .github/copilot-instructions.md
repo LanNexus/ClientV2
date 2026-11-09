@@ -37,8 +37,8 @@ BlocProvider(
 Location: [lib/data/datasources/server_discovery_datasource.dart](lib/data/datasources/server_discovery_datasource.dart)
 
 - Uses `udp: ^5.0.3` package for broadcast discovery
-- Broadcasts `lanlauncher://get_ip` every 2 seconds on port 50000
-- Listens for JSON responses on port 50001
+- Broadcasts `lannexus://get_ip` every 2 seconds on port 50000
+- Listens for JSON responses on an OS-assigned port (bind port 0); servers must reply to the probe's source port
 - `ServerProvider` maintains active server list with 5-second timeout cleanup
 - **Important**: `SelectedServer` is a global singleton for cross-page state (not ideal but current pattern)
 
@@ -115,7 +115,7 @@ Always dispose controllers in `dispose()` method.
 
 1. **Equatable Not Used**: Game entity doesn't extend `Equatable` despite dependency - add if implementing value equality
 2. **No Repository Implementation for Games**: `GameRepositoryImpl` exists but data source has mock data only
-3. **UDP Ports Hardcoded**: Broadcast (50000) and listen (50001) ports not configurable - consider adding to config
+3. **UDP Discovery Ports**: Broadcast defaults to 50000; the reply socket defaults to an OS-assigned port (0). Both can be overridden in `ServerDiscoveryDataSource`.
 4. **Theme Mode**: Follows system theme via `ThemeMode.system` in main.dart
 
 ## When Adding Features

@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'dart:async';
 import 'package:dio/dio.dart';
 import '../../domain/entities/game.dart';
 import '../../domain/entities/game_package.dart';
 import '../services/auth_service.dart';
 import '../services/reverb_websocket_service.dart';
+import '../services/game_websocket_service.dart';
 import '../../core/utils/dio_client.dart';
 
 class AutoAssignedGameKey {
@@ -18,46 +20,43 @@ class ApiGameDataSource {
   final String baseUrl;
   final DioClient _dioClient;
   final AuthService _authService;
-  final ReverbWebSocketService _webSocketService;
+  late final GameWebSocketService _webSocketService;
+  final ReverbWebSocketService _legacyWebSocketService;
+  StreamSubscription<dynamic>? _sessionSubscription;
 
-  /// Reverb WebSocket service — exposes connection status for dev tooling.
-  ReverbWebSocketService get webSocketService => _webSocketService;
+  /// Native LAN Nexus WebSocket status for developer tooling.
+  GameWebSocketService get webSocketService => _webSocketService;
+  Stream<void> get scheduleSyncRequests => _webSocketService.scheduleSyncRequests;
 
-  ApiGameDataSource({required this.baseUrl, Dio? dio})
+  ApiGameDataSource({required this.baseUrl, Dio? dio, AuthService? authService})
     : _dioClient = DioClient(baseUrl: baseUrl, dio: dio),
-      _authService = AuthService(dio: dio),
-      _webSocketService = ReverbWebSocketService(baseUrl: baseUrl, dio: dio);
-
-  /// Initialize WebSocket connection
-  Future<void> _initializeWebSocket() async {
-    try {
-      await _webSocketService.connect();
-      print('WebSocket initialized for real-time game updates');
-    } catch (e) {
-      print('Failed to initialize WebSocket: $e');
-    }
+      _authService = authService ?? AuthService(),
+      _legacyWebSocketService = ReverbWebSocketService(baseUrl: baseUrl, dio: dio) {
+    _webSocketService = GameWebSocketService(
+      baseUrl: baseUrl,
+      sessionToken: () => _authService.webSocketToken(baseUrl),
+    );
+    _sessionSubscription = _authService.userStream.listen((user) {
+      if (user == null || _authService.activeOrigin != AuthService.canonicalOrigin(baseUrl)) {
+        unawaited(_webSocketService.disconnect());
+      }
+    });
   }
+
+  Future<void> startLiveUpdates() => _webSocketService.connect();
 
   /// Ensure user is authenticated - call this proactively after server connection.
   /// Returns null on success, or an error message string on failure.
-  Future<String?> ensureAuthenticated() async {
+  Future<String?> ensureAuthenticated({ConfirmServer? confirm, void Function(String)? onStatus}) async {
     try {
       // Check if token already exists
-      final existingToken = await _authService.getToken();
+      final existingToken = await _authService.getToken(baseUrl: baseUrl);
       if (existingToken != null) {
         print('Auth token already exists');
-        // Initialize WebSocket after confirming auth
-        await _initializeWebSocket();
         return null;
       }
 
-      // No token exists, perform machine login
-      print('No auth token found, performing machine login...');
-      await _authService.machineLogin(baseUrl);
-
-      print('Machine login successful, token acquired');
-      // Initialize WebSocket after successful authentication
-      await _initializeWebSocket();
+      await _authService.connect(baseUrl, confirm: confirm, onStatus: onStatus);
       return null;
     } catch (e) {
       final message = e is Exception ? e.toString().replaceFirst('Exception: ', '') : e.toString();
@@ -67,10 +66,11 @@ class ApiGameDataSource {
   }
 
   /// Stream of real-time game updates
-  Stream<Game> get gameUpdates => _webSocketService.gameUpdates;
+  Stream<Game> get gameUpdates => _webSocketService.gameUpdates.map(_gameFromJson);
 
   /// Stream of game deletions (emits game IDs)
   Stream<String> get gameDeletions => _webSocketService.gameDeletions;
+  Stream<void> get gameSyncRequests => _webSocketService.syncRequests;
 
   /// Request a game server to start, or return its info if already running.
   ///
@@ -81,7 +81,7 @@ class ApiGameDataSource {
   /// 4. No online agents → 503
   Future<GameServerInfo> getOrStartServer(String gameId) async {
     final uri = '/api/games/$gameId/get-or-start';
-    final token = await _authService.getToken();
+    final token = await _authService.getToken(baseUrl: baseUrl);
     final headers = <String, String>{'Accept': 'application/json', if (token != null) 'Authorization': 'Bearer $token'};
     try {
       final response = await _dioClient.post(uri, options: Options(headers: headers));
@@ -104,7 +104,7 @@ class ApiGameDataSource {
       final rawEvent = data['event'] as String;
       // Strip leading dot if present (Laravel broadcast naming convention).
       final eventName = rawEvent.startsWith('.') ? rawEvent.substring(1) : rawEvent;
-      return _webSocketService.waitForServerReady(channelName, eventName);
+      return _legacyWebSocketService.waitForServerReady(channelName, eventName);
     } on DioException catch (e) {
       if (e.response?.statusCode == 503) {
         final body = e.response?.data;
@@ -127,44 +127,33 @@ class ApiGameDataSource {
 
   /// Internal method to fetch games with authentication handling
   Future<List<Game>> _fetchGamesWithAuth({bool isRetry = false}) async {
-    final uri = '/api/games';
-    print('Fetching games from: $baseUrl$uri');
-    final token = await _authService.getToken();
-    print('Using token: ${token != null ? "[TOKEN EXISTS]" : "[NO TOKEN]"}');
-
-    // Build headers with auth token if available
-    final headers = <String, String>{
-      'Accept': 'application/json',
-      'Content-Type': 'application/json',
-      if (token != null) 'Authorization': 'Bearer $token',
-    };
-
     try {
-      print('Making GET request to $uri');
-      final response = await _dioClient.get(uri, options: Options(headers: headers));
-      print('Response status: ${response.statusCode}');
-      print(
-        'Response body preview: ${response.data.toString().substring(0, response.data.toString().length > 200 ? 200 : response.data.toString().length)}',
-      );
-
-      final jsonData = response.data as Map<String, dynamic>;
-      final data = jsonData['data'] as List<dynamic>;
-
-      return data.map((gameJson) => _gameFromJson(gameJson)).toList();
+      final token = await _authService.getToken(baseUrl: baseUrl);
+      if (token == null) throw const DesktopAuthException('Connect to this server before browsing games.');
+      final result = <Game>[];
+      var page = 1;
+      var totalPages = 1;
+      do {
+        final response = await _dioClient.get(
+          '/api/v1/games',
+          queryParameters: {'page': page, 'perPage': 100},
+          options: Options(headers: {'Accept': 'application/json', 'Authorization': 'Bearer $token'}),
+        );
+        final jsonData = response.data as Map<String, dynamic>;
+        final items = jsonData['items'] as List<dynamic>;
+        result.addAll(items.map((game) => _gameFromJson(game as Map<String, dynamic>)));
+        totalPages = ((jsonData['meta'] as Map<String, dynamic>)['totalPages'] as num).toInt();
+        if (page < totalPages && items.isEmpty) throw const FormatException('Invalid game pagination');
+        page++;
+      } while (page <= totalPages);
+      return result;
     } on DioException catch (e) {
       print('Dio error: ${e.type} - ${e.message}');
 
-      // Handle 401 Unauthorized - attempt machine login and retry
+      // Reconnect once only; network failures must never recreate an account.
       if (e.response?.statusCode == 401 && !isRetry) {
-        print('Received 401, attempting machine login...');
-        final newToken = await _authService.machineLogin(baseUrl);
-
-        if (newToken != null) {
-          print('Machine login successful, retrying request...');
-          return await _fetchGamesWithAuth(isRetry: true);
-        } else {
-          throw Exception('Authentication failed: Unable to login');
-        }
+        await _authService.reconnect(baseUrl);
+        return await _fetchGamesWithAuth(isRetry: true);
       }
 
       throw ApiHttpException(
@@ -206,7 +195,7 @@ class ApiGameDataSource {
   Future<AutoAssignedGameKey?> _fetchAutoAssignKeyWithAuth(String gameId, {bool isRetry = false}) async {
     final uri = '/api/games/$gameId/auto-assign-key';
     print('Fetching auto-assign key from: $baseUrl$uri');
-    final token = await _authService.getToken();
+    final token = await _authService.getToken(baseUrl: baseUrl);
     final machineId = await _authService.getMachineId();
     print('Using token: ${token != null ? "[TOKEN EXISTS]" : "[NO TOKEN]"}');
     print('Using machine_id: $machineId');
@@ -243,17 +232,10 @@ class ApiGameDataSource {
     } on DioException catch (e) {
       print('Dio error: ${e.type} - ${e.message}');
 
-      // Handle 401 Unauthorized - attempt machine login and retry
+      // Reconnect once after a rejected session.
       if (e.response?.statusCode == 401 && !isRetry) {
-        print('Received 401, attempting machine login...');
-        final newToken = await _authService.machineLogin(baseUrl);
-
-        if (newToken != null) {
-          print('Machine login successful, retrying request...');
-          return await _fetchAutoAssignKeyWithAuth(gameId, isRetry: true);
-        } else {
-          throw Exception('Authentication failed: Unable to login');
-        }
+        await _authService.reconnect(baseUrl);
+        return await _fetchAutoAssignKeyWithAuth(gameId, isRetry: true);
       }
 
       throw ApiHttpException(
@@ -281,7 +263,7 @@ class ApiGameDataSource {
   Future<void> _unassignGameKeyWithAuth(int gameKeyId, {bool isRetry = false}) async {
     final uri = '/api/game-keys/$gameKeyId/unassign';
     print('Unassigning game key from: $baseUrl$uri');
-    final token = await _authService.getToken();
+    final token = await _authService.getToken(baseUrl: baseUrl);
     final machineId = await _authService.getMachineId();
     print('Using token: ${token != null ? "[TOKEN EXISTS]" : "[NO TOKEN]"}');
     print('Using machine_id: $machineId');
@@ -323,11 +305,8 @@ class ApiGameDataSource {
       if (e.response?.statusCode == 401 && !isRetry) {
         print('Authentication failed, attempting to refresh token...');
         try {
-          final newToken = await _authService.machineLogin(baseUrl);
-          if (newToken != null) {
-            print('Token refreshed, retrying unassign for game key $gameKeyId...');
-            return await _unassignGameKeyWithAuth(gameKeyId, isRetry: true);
-          }
+          await _authService.reconnect(baseUrl);
+          return await _unassignGameKeyWithAuth(gameKeyId, isRetry: true);
         } catch (refreshError) {
           print('Failed to refresh token: $refreshError');
         }
@@ -346,9 +325,11 @@ class ApiGameDataSource {
 
   /// Convert JSON to Game entity
   Game _gameFromJson(Map<String, dynamic> json) {
+    final steamAppId = json['steamAppId']?.toString().trim();
+    final isSteam = steamAppId != null && steamAppId.isNotEmpty;
     return Game(
       id: json['id']?.toString() ?? '',
-      gameID: json['game_id']?.toString(),
+      gameID: isSteam ? steamAppId : (json['gameId'] ?? json['game_id'])?.toString(),
       name: json['name']?.toString() ?? 'Unnamed Game',
       description: json['description']?.toString(),
       icon: _buildImageUrl(json['icon']?.toString()),
@@ -360,14 +341,14 @@ class ApiGameDataSource {
           _buildImageUrl(json['headerImage']?.toString()) ??
           _buildImageUrl(json['imageCard']?.toString()) ??
           _buildImageUrl(json['heroImage']?.toString()),
-      archives: _buildImageUrl(json['archives']?.toString()),
-      archivesSizeBytes: _parseInt(json['archives_size_bytes']),
-      type: json['type']?.toString(),
+      archives: _buildImageUrl((json['archive'] ?? json['archives'])?.toString()),
+      archivesSizeBytes: _parseInt(json['archiveSizeBytes'] ?? json['archives_size_bytes']),
+      type: isSteam ? 'steam' : json['type']?.toString(),
       installScript: json['install']?.toString(),
       uninstallScript: json['uninstall']?.toString(),
       playScript: json['play']?.toString(),
       stopScript: json['stop']?.toString(),
-      needKeys: (json['needs_key'] as int?) == 1,
+      needKeys: json['needsKey'] == true || json['needs_key'] == 1 || json['needs_key'] == true,
       executable: json['executable']?.toString(),
       executables: (json['executables'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
       status: json['status']?.toString(),
@@ -400,7 +381,9 @@ class ApiGameDataSource {
 
   void dispose() {
     // Don't dispose AuthService - it's a singleton
-    _webSocketService.dispose();
+    _sessionSubscription?.cancel();
+    unawaited(_webSocketService.dispose());
+    _legacyWebSocketService.dispose();
     _dioClient.dispose();
   }
 }

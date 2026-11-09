@@ -11,4 +11,7 @@ class GameScheduleRepositoryImpl implements GameScheduleRepository {
   Future<GameSchedulesResponse> getGameSchedules({int page = 1, int perPage = 50}) async {
     return await dataSource.fetchGameSchedules(page: page, perPage: perPage);
   }
+
+  @override
+  void dispose() => dataSource.dispose();
 }

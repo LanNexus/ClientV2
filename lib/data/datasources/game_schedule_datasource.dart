@@ -14,14 +14,13 @@ class GameScheduleDataSource {
 
   Future<GameSchedulesResponse> fetchGameSchedules({int page = 1, int perPage = 50}) async {
     try {
-      final token = await authService.getToken();
-      final uri = '/api/game-schedules';
-      final queryParameters = {'page': page.toString(), 'per_page': perPage.toString()};
+      final token = await authService.getToken(baseUrl: baseUrl);
+      final queryParameters = {'page': page, 'perPage': perPage};
 
       final headers = {'Accept': 'application/json', if (token != null) 'Authorization': 'Bearer $token'};
 
       final response = await _dioClient.get(
-        uri,
+        '/api/v1/events',
         queryParameters: queryParameters,
         options: Options(headers: headers),
       );

@@ -27,16 +27,22 @@ class DiscoveredServer {
     this.maintenance = false,
   });
 
-  factory DiscoveredServer.fromJson(Map<String, dynamic> json, String ipAddress) {
+  factory DiscoveredServer.fromJson(
+    Map<String, dynamic> json,
+    String ipAddress,
+  ) {
     return DiscoveredServer(
       protocol: json['protocol'] as String? ?? 'http',
       port: json['port'] as int? ?? 80,
-      serverName: (json['serverName'] ?? json['server_name']) as String? ?? 'LAN Nexus Server',
+      serverName:
+          (json['serverName'] ?? json['server_name']) as String? ??
+          'LAN Nexus Server',
       version: json['version'] as String? ?? '0.0',
       lastSeen: DateTime.now(),
       ipAddress: ipAddress,
       isLan: true,
-      resolvedIp: ipAddress, // For UDP discovery, ipAddress is already the resolved IP
+      resolvedIp:
+          ipAddress, // For UDP discovery, ipAddress is already the resolved IP
       maintenance: json['maintenance'] as bool? ?? false,
     );
   }
@@ -59,14 +65,15 @@ class DiscoveredServer {
 class ServerDiscoveryDataSource {
   final int listenPort;
   final int broadcastPort;
-  final StreamController<DiscoveredServer> _controller = StreamController.broadcast();
+  final StreamController<DiscoveredServer> _controller =
+      StreamController.broadcast();
   UDP? _udp;
   Timer? _pingTimer;
   Timer? _mdnsCheckTimer;
   bool _running = false;
   final Dio _dio = Dio();
 
-  ServerDiscoveryDataSource({this.listenPort = 50001, this.broadcastPort = 50000});
+  ServerDiscoveryDataSource({this.listenPort = 0, this.broadcastPort = 50000});
 
   Stream<DiscoveredServer> get discoveredServers => _controller.stream;
 
@@ -90,11 +97,17 @@ class ServerDiscoveryDataSource {
 
     // Check for lannexus.local mDNS address
     _checkMdnsServer();
-    _mdnsCheckTimer = Timer.periodic(const Duration(seconds: 5), (_) => _checkMdnsServer());
+    _mdnsCheckTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => _checkMdnsServer(),
+    );
   }
 
   void _sendPing() {
-    _udp?.send('lanlauncher://get_ip'.codeUnits, Endpoint.broadcast(port: Port(broadcastPort)));
+    _udp?.send(
+      'lannexus://get_ip'.codeUnits,
+      Endpoint.broadcast(port: Port(broadcastPort)),
+    );
   }
 
   Future<void> stopDiscovery() async {
@@ -131,18 +144,25 @@ class ServerDiscoveryDataSource {
       final httpResponse = await _dio
           .get(
             'http://lannexus.local/api/server-info',
-            options: Options(receiveTimeout: const Duration(seconds: 3), sendTimeout: const Duration(seconds: 3)),
+            options: Options(
+              receiveTimeout: const Duration(seconds: 3),
+              sendTimeout: const Duration(seconds: 3),
+            ),
           )
           .timeout(const Duration(seconds: 3));
 
       if (httpResponse.statusCode == 200 && httpResponse.data != null) {
-        final data = httpResponse.data is String ? json.decode(httpResponse.data) : httpResponse.data;
+        final data = httpResponse.data is String
+            ? json.decode(httpResponse.data)
+            : httpResponse.data;
 
         if (data is Map<String, dynamic>) {
           final server = DiscoveredServer(
             protocol: 'http',
             port: data['port'] as int? ?? 80,
-            serverName: (data['serverName'] ?? data['server_name']) as String? ?? 'LAN Nexus Local',
+            serverName:
+                (data['serverName'] ?? data['server_name']) as String? ??
+                'LAN Nexus Local',
             version: data['version'] as String? ?? '2.0',
             lastSeen: DateTime.now(),
             ipAddress: 'lannexus.local',
@@ -160,18 +180,25 @@ class ServerDiscoveryDataSource {
         final httpsResponse = await _dio
             .get(
               'https://lannexus.local/api/server-info',
-              options: Options(receiveTimeout: const Duration(seconds: 3), sendTimeout: const Duration(seconds: 3)),
+              options: Options(
+                receiveTimeout: const Duration(seconds: 3),
+                sendTimeout: const Duration(seconds: 3),
+              ),
             )
             .timeout(const Duration(seconds: 3));
 
         if (httpsResponse.statusCode == 200 && httpsResponse.data != null) {
-          final data = httpsResponse.data is String ? json.decode(httpsResponse.data) : httpsResponse.data;
+          final data = httpsResponse.data is String
+              ? json.decode(httpsResponse.data)
+              : httpsResponse.data;
 
           if (data is Map<String, dynamic>) {
             final server = DiscoveredServer(
               protocol: 'https',
               port: data['port'] as int? ?? 443,
-              serverName: (data['serverName'] ?? data['server_name']) as String? ?? 'LAN Nexus Local',
+              serverName:
+                  (data['serverName'] ?? data['server_name']) as String? ??
+                  'LAN Nexus Local',
               version: data['version'] as String? ?? '2.0',
               lastSeen: DateTime.now(),
               ipAddress: 'lannexus.local',

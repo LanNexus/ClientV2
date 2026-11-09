@@ -15,6 +15,8 @@ class User {
   final String? twoFactorConfirmedAt;
   final String createdAt;
   final String updatedAt;
+  final String role;
+  final String? themeMode;
 
   const User({
     required this.id,
@@ -33,6 +35,8 @@ class User {
     this.twoFactorConfirmedAt,
     required this.createdAt,
     required this.updatedAt,
+    this.role = 'user',
+    this.themeMode,
   });
 
   /// Check if user has valid SIP credentials
@@ -50,12 +54,14 @@ class User {
   factory User.fromJson(Map<String, dynamic> json) {
     return User(
       id: json['id'] as int,
-      name: json['name'] as String,
+      name: (json['displayName'] ?? json['name']) as String? ?? '',
       email: json['email'] as String? ?? '',
-      machineId: json['machine_id'] as String,
-      avatarConfig: json['avatar_config'] as Map<String, dynamic>?,
+      machineId: json['machine_id'] as String? ?? '',
+      avatarConfig: (json['avatarOptions'] ?? json['avatar_config']) as Map<String, dynamic>?,
       avatarSvg: json['avatar_svg'] as String?,
-      isAdmin: json['is_admin'] as bool? ?? false,
+      isAdmin: json['role'] == 'admin' || (json['is_admin'] as bool? ?? false),
+      role: json['role'] as String? ?? 'user',
+      themeMode: json['themeMode'] as String?,
       sipUsername: json['sip_username'] as String?,
       sipPassword: json['sip_password'] as String?,
       voipSyncedAt: json['voip_synced_at'] as String?,
@@ -63,14 +69,16 @@ class User {
       voipSyncError: json['voip_sync_error'] as String?,
       emailVerifiedAt: json['email_verified_at'] as String?,
       twoFactorConfirmedAt: json['two_factor_confirmed_at'] as String?,
-      createdAt: json['created_at'] as String,
-      updatedAt: json['updated_at'] as String,
+      createdAt: (json['createdAt'] ?? json['created_at'])?.toString() ?? '',
+      updatedAt: (json['updatedAt'] ?? json['updated_at'])?.toString() ?? '',
     );
   }
 
   Map<String, dynamic> toJson() {
     return {
       'id': id,
+      'role': role,
+      'themeMode': themeMode,
       'name': name,
       'email': email,
       'machine_id': machineId,
@@ -124,6 +132,8 @@ class User {
       twoFactorConfirmedAt: twoFactorConfirmedAt ?? this.twoFactorConfirmedAt,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      role: role,
+      themeMode: themeMode,
     );
   }
 }

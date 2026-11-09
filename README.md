@@ -33,6 +33,10 @@ flutter run -d windows  # or macos, linux
 
 ## Quick Start
 
+Games with a non-empty `steamAppId` from the server are treated as Steam games,
+regardless of their genre (`type`). They show the Steam badge and use that app ID
+when launching through Steam. This applies to both catalogue fetches and live updates.
+
 ### Installing a Game
 
 1. Browse the game library
@@ -49,6 +53,63 @@ Navigate to the Server Discovery page to:
 - View active game servers on your LAN
 - Connect to servers automatically
 - Monitor server status in real-time
+
+### Desktop server sign-in (Windows)
+
+Servers must expose authentication protocol 1 at `/api/v1/auth/config`.
+Discovery checks the server policy: basic mode automatically creates/reconnects
+a local player; Discord mode opens the system browser and waits for approval.
+You can cancel or retry from the connection dialog. No Discord tokens enter
+the app. Local name/avatar settings remain authoritative and sync through
+`PUT /api/v1/auth/profile`; roles are never sent.
+
+Connected avatar previews use the selected server's
+`/api/v1/avatars/avataaars.png?q=...` endpoint, with the local avatar options
+encoded as base64url JSON. Switching LAN servers switches the avatar host too;
+the old `avatar-lannexus.local` service is no longer needed. Offline previews
+and the existing image-error fallback continue to use public DiceBear.
+
+HTTPS is recommended. First-time HTTP connections require an explicit warning
+confirmation; changing the server UUID at a known origin requires confirmation
+before any saved credentials are sent. TLS certificate validation stays enabled,
+and credential-bearing requests do not follow redirects.
+
+Session and random reconnect secrets are stored in the current Windows user's
+**Windows Credential Manager**, using the maintained `win32` package's
+`CredReadW`/`CredWriteW` generic credential bindings (`CRED_PERSIST_LOCAL_MACHINE`).
+This is actual Credential Manager storage, not a DPAPI-encrypted application
+file. Other platforms fail closed for sign-in until a secure backend is added.
+There is no plaintext fallback. Preferences contain only public bookmarks,
+origin-to-server-ID bindings, HTTP consent, and the local profile.
+
+Disconnect clears active memory but preserves saved sign-in. **Settings >
+General > Forget server sign-in** revokes the session/reconnect secret and removes
+the vault entry. Failed connections also offer **Forget saved sign-in**. Local
+removal still happens if remote revocation fails, with a warning to contact the
+server administrator. Forgetting keeps your local profile and server bookmark.
+Credentials are scoped to canonical origin plus server UUID and never reused
+when switching servers.
+
+Game browsing uses `/api/v1/games` and loads all `items`/`meta` pages. Live
+updates use the selected server's native `/ws` endpoint with the scoped session
+in the upgrade Authorization header (never in the URL). Game create/update/delete
+events trigger a debounced catalogue refresh, preserving local installs,
+last-played information and installed-only filtering. Card and list layouts
+refresh same-ID metadata edits without resetting item state or move animations.
+Connection/reconnection
+also refreshes the catalogue to recover missed changes. Reconnect uses bounded
+backoff and checks server identity before sending credentials; rejected sessions
+require reconnecting/signing in again. Disconnecting or switching servers stops
+the old socket. The developer settings show the native game socket status.
+Legacy agent, key assignment, SIP and Reverb server-ready endpoints remain
+unmigrated; the connection flow does not start legacy Reverb or profile-sync.
+
+For Discord, connect using a reachable address whose hostname matches the
+server's configured `DISCORD_REDIRECT_URI` hostname. The OAuth state cookie is
+host-scoped: a `localhost` callback on a different PC cannot complete login.
+Administrators should configure the callback and advertise the matching HTTPS
+address. Browser verification URLs are resolved against the selected origin;
+cross-origin verification URLs are rejected rather than silently trusted.
 
 ## Documentation
 

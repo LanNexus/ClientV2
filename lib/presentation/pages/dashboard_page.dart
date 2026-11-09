@@ -24,7 +24,12 @@ class DashboardPage extends StatefulWidget {
 
 class _AnimatedGameGrid extends StatefulWidget {
   final List<Game> games;
-  final Widget Function(BuildContext context, Game game, Animation<double> animation) itemBuilder;
+  final Widget Function(
+    BuildContext context,
+    Game game,
+    Animation<double> animation,
+  )
+  itemBuilder;
   final SliverGridDelegate gridDelegate;
   final EdgeInsetsGeometry padding;
   final ScrollPhysics? physics;
@@ -130,8 +135,11 @@ class _AnimatedGameListState extends State<_AnimatedGameList> {
     super.didUpdateWidget(oldWidget);
     final oldSignature = oldWidget.games.map(_gameIdentity).join('|');
     final newSignature = widget.games.map(_gameIdentity).join('|');
-    if (oldWidget.games.length != widget.games.length || oldSignature != newSignature) {
+    if (oldWidget.games.length != widget.games.length ||
+        oldSignature != newSignature) {
       _syncItems(widget.games);
+    } else {
+      _items = List<Game>.from(widget.games);
     }
   }
 
@@ -140,8 +148,10 @@ class _AnimatedGameListState extends State<_AnimatedGameList> {
     final currentIdentities = currentGames.map(_gameIdentity).toList();
     final nextIdentities = nextGames.map(_gameIdentity).toList();
 
-    final hasCurrentDuplicateIds = currentIdentities.toSet().length != currentIdentities.length;
-    final hasNextDuplicateIds = nextIdentities.toSet().length != nextIdentities.length;
+    final hasCurrentDuplicateIds =
+        currentIdentities.toSet().length != currentIdentities.length;
+    final hasNextDuplicateIds =
+        nextIdentities.toSet().length != nextIdentities.length;
 
     if (hasCurrentDuplicateIds || hasNextDuplicateIds) {
       _moveRevision++;
@@ -158,7 +168,8 @@ class _AnimatedGameListState extends State<_AnimatedGameList> {
     }
 
     final previousIndexById = <String, int>{
-      for (int i = 0; i < currentGames.length; i++) _gameIdentity(currentGames[i]): i,
+      for (int i = 0; i < currentGames.length; i++)
+        _gameIdentity(currentGames[i]): i,
     };
 
     _moveRevision++;
@@ -178,7 +189,10 @@ class _AnimatedGameListState extends State<_AnimatedGameList> {
       }
       if (previousIndex == i) continue;
 
-      _moveSnapshotsById[gameId] = _ListMoveSnapshot(oldIndex: previousIndex, newIndex: i);
+      _moveSnapshotsById[gameId] = _ListMoveSnapshot(
+        oldIndex: previousIndex,
+        newIndex: i,
+      );
       _moveRevisionById[gameId] = _moveRevision;
     }
 
@@ -249,13 +263,17 @@ class _AnimatedGameListState extends State<_AnimatedGameList> {
         final game = _items[index];
         final gameIdentity = _gameIdentity(game);
 
-        Widget child = KeyedSubtree(key: ValueKey(gameIdentity), child: widget.itemBuilder(context, game));
+        Widget child = KeyedSubtree(
+          key: ValueKey(gameIdentity),
+          child: widget.itemBuilder(context, game),
+        );
 
         final moveSnapshot = _moveSnapshotsById[gameIdentity];
         final moveRevision = _moveRevisionById[gameIdentity];
         final isCurrentMove = moveRevision == _moveRevision;
         if (moveSnapshot != null && isCurrentMove && moveRevision != null) {
-          final pixelDy = (moveSnapshot.oldIndex - moveSnapshot.newIndex) * rowStep;
+          final pixelDy =
+              (moveSnapshot.oldIndex - moveSnapshot.newIndex) * rowStep;
           final moveCacheKey = _moveKey(gameIdentity, moveRevision);
           final maxReasonableDy = rowStep * (_items.length + 1);
           final offsetLooksInvalid = pixelDy.abs() > maxReasonableDy;
@@ -272,7 +290,10 @@ class _AnimatedGameListState extends State<_AnimatedGameList> {
               onEnd: () => _completeMoveAnimation(gameIdentity, moveRevision),
               child: child,
               builder: (context, value, child) {
-                return Transform.translate(offset: Offset(0, value), child: child);
+                return Transform.translate(
+                  offset: Offset(0, value),
+                  child: child,
+                );
               },
             );
           } else {
@@ -353,8 +374,11 @@ class _AnimatedFlatGameListState extends State<_AnimatedFlatGameList> {
     super.didUpdateWidget(oldWidget);
     final oldSignature = oldWidget.games.map(_gameIdentity).join('|');
     final newSignature = widget.games.map(_gameIdentity).join('|');
-    if (oldWidget.games.length != widget.games.length || oldSignature != newSignature) {
+    if (oldWidget.games.length != widget.games.length ||
+        oldSignature != newSignature) {
       _syncItems(widget.games);
+    } else {
+      _items = List<Game>.from(widget.games);
     }
   }
 
@@ -384,7 +408,9 @@ class _AnimatedFlatGameListState extends State<_AnimatedFlatGameList> {
         continue;
       }
 
-      final existingIndex = _items.indexWhere((game) => _gameIdentity(game) == nextId);
+      final existingIndex = _items.indexWhere(
+        (game) => _gameIdentity(game) == nextId,
+      );
       if (existingIndex != -1) {
         final moved = _items.removeAt(existingIndex);
         _listKey.currentState?.removeItem(
@@ -394,20 +420,33 @@ class _AnimatedFlatGameListState extends State<_AnimatedFlatGameList> {
         );
 
         _items.insert(i, next);
-        _listKey.currentState?.insertItem(i, duration: const Duration(milliseconds: 350));
+        _listKey.currentState?.insertItem(
+          i,
+          duration: const Duration(milliseconds: 350),
+        );
         continue;
       }
 
       _items.insert(i, next);
-      _listKey.currentState?.insertItem(i, duration: const Duration(milliseconds: 350));
+      _listKey.currentState?.insertItem(
+        i,
+        duration: const Duration(milliseconds: 350),
+      );
     }
 
     if (!mounted) return;
     setState(() {});
   }
 
-  Widget _buildAnimatedRow(BuildContext context, Game game, Animation<double> animation) {
-    final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+  Widget _buildAnimatedRow(
+    BuildContext context,
+    Game game,
+    Animation<double> animation,
+  ) {
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeOutCubic,
+    );
 
     return SizeTransition(
       sizeFactor: curved,
@@ -441,20 +480,29 @@ class _PlatformSectionData {
   final String title;
   final List<Game> games;
 
-  const _PlatformSectionData({required this.id, required this.title, required this.games});
+  const _PlatformSectionData({
+    required this.id,
+    required this.title,
+    required this.games,
+  });
 }
 
 class _AnimatedPlatformSectionList extends StatefulWidget {
   final List<_PlatformSectionData> sections;
   final Widget Function(String title, List<Game> games) sectionBuilder;
 
-  const _AnimatedPlatformSectionList({required this.sections, required this.sectionBuilder});
+  const _AnimatedPlatformSectionList({
+    required this.sections,
+    required this.sectionBuilder,
+  });
 
   @override
-  State<_AnimatedPlatformSectionList> createState() => _AnimatedPlatformSectionListState();
+  State<_AnimatedPlatformSectionList> createState() =>
+      _AnimatedPlatformSectionListState();
 }
 
-class _AnimatedPlatformSectionListState extends State<_AnimatedPlatformSectionList> {
+class _AnimatedPlatformSectionListState
+    extends State<_AnimatedPlatformSectionList> {
   final GlobalKey<AnimatedListState> _listKey = GlobalKey<AnimatedListState>();
   late List<_PlatformSectionData> _sections;
 
@@ -494,7 +542,9 @@ class _AnimatedPlatformSectionListState extends State<_AnimatedPlatformSectionLi
         continue;
       }
 
-      final existingIndex = _sections.indexWhere((section) => section.id == next.id);
+      final existingIndex = _sections.indexWhere(
+        (section) => section.id == next.id,
+      );
       if (existingIndex != -1) {
         _sections.removeAt(existingIndex);
         _sections.insert(i, next);
@@ -502,15 +552,24 @@ class _AnimatedPlatformSectionListState extends State<_AnimatedPlatformSectionLi
       }
 
       _sections.insert(i, next);
-      _listKey.currentState?.insertItem(i, duration: const Duration(milliseconds: 350));
+      _listKey.currentState?.insertItem(
+        i,
+        duration: const Duration(milliseconds: 350),
+      );
     }
 
     if (!mounted) return;
     setState(() {});
   }
 
-  Widget _buildAnimatedSection(_PlatformSectionData section, Animation<double> animation) {
-    final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+  Widget _buildAnimatedSection(
+    _PlatformSectionData section,
+    Animation<double> animation,
+  ) {
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeOutCubic,
+    );
 
     return SizeTransition(
       sizeFactor: curved,
@@ -583,8 +642,11 @@ class _AnimatedGameGridState extends State<_AnimatedGameGrid> {
     super.didUpdateWidget(oldWidget);
     final oldSignature = oldWidget.games.map(_gameIdentity).join('|');
     final newSignature = widget.games.map(_gameIdentity).join('|');
-    if (oldWidget.games.length != widget.games.length || oldSignature != newSignature) {
+    if (oldWidget.games.length != widget.games.length ||
+        oldSignature != newSignature) {
       _syncItems(widget.games);
+    } else {
+      _items = List<Game>.from(widget.games);
     }
   }
 
@@ -593,8 +655,10 @@ class _AnimatedGameGridState extends State<_AnimatedGameGrid> {
     final currentIdentities = currentGames.map(_gameIdentity).toList();
     final nextIdentities = nextGames.map(_gameIdentity).toList();
 
-    final hasCurrentDuplicateIds = currentIdentities.toSet().length != currentIdentities.length;
-    final hasNextDuplicateIds = nextIdentities.toSet().length != nextIdentities.length;
+    final hasCurrentDuplicateIds =
+        currentIdentities.toSet().length != currentIdentities.length;
+    final hasNextDuplicateIds =
+        nextIdentities.toSet().length != nextIdentities.length;
 
     // Duplicate identities make index mapping ambiguous; avoid animating moves
     // in that case so cards never get assigned the wrong origin slot.
@@ -614,7 +678,8 @@ class _AnimatedGameGridState extends State<_AnimatedGameGrid> {
     }
 
     final previousIndexById = <String, int>{
-      for (int i = 0; i < currentGames.length; i++) _gameIdentity(currentGames[i]): i,
+      for (int i = 0; i < currentGames.length; i++)
+        _gameIdentity(currentGames[i]): i,
     };
 
     _moveRevision++;
@@ -711,8 +776,13 @@ class _AnimatedGameGridState extends State<_AnimatedGameGrid> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final resolvedPadding = widget.padding.resolve(Directionality.of(context));
-        final contentWidth = math.max(0.0, constraints.maxWidth - resolvedPadding.horizontal);
+        final resolvedPadding = widget.padding.resolve(
+          Directionality.of(context),
+        );
+        final contentWidth = math.max(
+          0.0,
+          constraints.maxWidth - resolvedPadding.horizontal,
+        );
 
         final delegate = widget.gridDelegate;
         double crossSpacing = 0;
@@ -731,9 +801,14 @@ class _AnimatedGameGridState extends State<_AnimatedGameGrid> {
             tileWidth = 0;
             tileHeight = 0;
           } else {
-            _lastColumnCount = math.max(1, (availableWidth / (maxExtent + crossSpacing)).ceil());
+            _lastColumnCount = math.max(
+              1,
+              (availableWidth / (maxExtent + crossSpacing)).ceil(),
+            );
 
-            tileWidth = (availableWidth - (_lastColumnCount - 1) * crossSpacing) / _lastColumnCount;
+            tileWidth =
+                (availableWidth - (_lastColumnCount - 1) * crossSpacing) /
+                _lastColumnCount;
             tileHeight = tileWidth / delegate.childAspectRatio;
           }
         }
@@ -754,14 +829,20 @@ class _AnimatedGameGridState extends State<_AnimatedGameGrid> {
 
             Widget child = KeyedSubtree(
               key: ValueKey(gameIdentity),
-              child: widget.itemBuilder(context, game, const AlwaysStoppedAnimation<double>(1)),
+              child: widget.itemBuilder(
+                context,
+                game,
+                const AlwaysStoppedAnimation<double>(1),
+              ),
             );
 
             final moveSnapshot = _moveSnapshotsById[gameIdentity];
             final moveRevision = _moveRevisionById[gameIdentity];
             final isCurrentMove = moveRevision == _moveRevision;
             if (moveSnapshot != null && isCurrentMove && moveRevision != null) {
-              final oldColumns = moveSnapshot.oldColumnCount <= 0 ? 1 : moveSnapshot.oldColumnCount;
+              final oldColumns = moveSnapshot.oldColumnCount <= 0
+                  ? 1
+                  : moveSnapshot.oldColumnCount;
               final newColumns = _lastColumnCount <= 0 ? 1 : _lastColumnCount;
 
               final oldRow = moveSnapshot.oldIndex ~/ oldColumns;
@@ -769,8 +850,12 @@ class _AnimatedGameGridState extends State<_AnimatedGameGrid> {
               final newRow = moveSnapshot.newIndex ~/ newColumns;
               final newCol = moveSnapshot.newIndex % newColumns;
 
-              final oldX = oldCol * (moveSnapshot.oldTileWidth + moveSnapshot.oldCrossSpacing);
-              final oldY = oldRow * (moveSnapshot.oldTileHeight + moveSnapshot.oldMainSpacing);
+              final oldX =
+                  oldCol *
+                  (moveSnapshot.oldTileWidth + moveSnapshot.oldCrossSpacing);
+              final oldY =
+                  oldRow *
+                  (moveSnapshot.oldTileHeight + moveSnapshot.oldMainSpacing);
               final newX = newCol * (tileWidth + crossSpacing);
               final newY = newRow * (tileHeight + mainSpacing);
 
@@ -778,9 +863,13 @@ class _AnimatedGameGridState extends State<_AnimatedGameGrid> {
               final moveCacheKey = _moveKey(gameIdentity, moveRevision);
               final columnsChanged = oldColumns != newColumns;
               final oldGridWidth =
-                  oldColumns * moveSnapshot.oldTileWidth + math.max(0, oldColumns - 1) * moveSnapshot.oldCrossSpacing;
-              final newGridWidth = newColumns * tileWidth + math.max(0, newColumns - 1) * crossSpacing;
-              final maxReasonableDx = math.max(oldGridWidth, newGridWidth) * 1.05;
+                  oldColumns * moveSnapshot.oldTileWidth +
+                  math.max(0, oldColumns - 1) * moveSnapshot.oldCrossSpacing;
+              final newGridWidth =
+                  newColumns * tileWidth +
+                  math.max(0, newColumns - 1) * crossSpacing;
+              final maxReasonableDx =
+                  math.max(oldGridWidth, newGridWidth) * 1.05;
 
               final rowDelta = (oldRow - newRow).abs();
               final rowStep = math.max(
@@ -790,10 +879,14 @@ class _AnimatedGameGridState extends State<_AnimatedGameGrid> {
               final maxReasonableDy = rowStep * math.max(1, rowDelta + 1) * 1.1;
 
               final offsetLooksInvalid =
-                  pixelOffset.dx.abs() > maxReasonableDx || pixelOffset.dy.abs() > maxReasonableDy;
+                  pixelOffset.dx.abs() > maxReasonableDx ||
+                  pixelOffset.dy.abs() > maxReasonableDy;
 
-              if (!columnsChanged && !offsetLooksInvalid && pixelOffset != Offset.zero) {
-                final moveStartOffset = _moveStartOffsetByKey[moveCacheKey] ?? pixelOffset;
+              if (!columnsChanged &&
+                  !offsetLooksInvalid &&
+                  pixelOffset != Offset.zero) {
+                final moveStartOffset =
+                    _moveStartOffsetByKey[moveCacheKey] ?? pixelOffset;
                 _moveStartOffsetByKey[moveCacheKey] = moveStartOffset;
 
                 child = TweenAnimationBuilder<Offset>(
@@ -801,7 +894,8 @@ class _AnimatedGameGridState extends State<_AnimatedGameGrid> {
                   tween: Tween(begin: moveStartOffset, end: Offset.zero),
                   duration: const Duration(milliseconds: 350),
                   curve: Curves.easeInOutCubic,
-                  onEnd: () => _completeMoveAnimation(gameIdentity, moveRevision),
+                  onEnd: () =>
+                      _completeMoveAnimation(gameIdentity, moveRevision),
                   child: child,
                   builder: (context, value, child) {
                     return Transform.translate(offset: value, child: child);
@@ -820,10 +914,14 @@ class _AnimatedGameGridState extends State<_AnimatedGameGrid> {
                 tween: Tween(begin: const Offset(0, 0.12), end: Offset.zero),
                 duration: const Duration(milliseconds: 350),
                 curve: Curves.easeOutCubic,
-                onEnd: () => _completeInsertAnimation(gameIdentity, insertRevision),
+                onEnd: () =>
+                    _completeInsertAnimation(gameIdentity, insertRevision),
                 child: child,
                 builder: (context, value, child) {
-                  return FractionalTranslation(translation: value, child: child);
+                  return FractionalTranslation(
+                    translation: value,
+                    child: child,
+                  );
                 },
               );
             }
@@ -986,7 +1084,9 @@ class _DashboardPageState extends State<DashboardPage> {
     setState(() {
       _selectedLayoutMode = mode;
     });
-    await _settingsService.setDashboardLayoutMode(_dashboardLayoutModeToValue(mode));
+    await _settingsService.setDashboardLayoutMode(
+      _dashboardLayoutModeToValue(mode),
+    );
   }
 
   Future<void> _updateSelectedFilter(GameLibraryFilter filter) async {
@@ -995,7 +1095,9 @@ class _DashboardPageState extends State<DashboardPage> {
     setState(() {
       _selectedFilter = filter;
     });
-    await _settingsService.setDashboardLibraryFilter(_dashboardLibraryFilterToValue(filter));
+    await _settingsService.setDashboardLibraryFilter(
+      _dashboardLibraryFilterToValue(filter),
+    );
   }
 
   List<Game> _filterGames(List<Game> games) {
@@ -1047,69 +1149,79 @@ class _DashboardPageState extends State<DashboardPage> {
                         : null,
                     filled: true,
                     fillColor: colorScheme.surfaceContainerLow,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(24),
+                      borderSide: BorderSide.none,
+                    ),
                   ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: Wrap(
-              spacing: 8,
-              children: [
-                Tooltip(
-                  message: 'Cards view',
-                  child: ChoiceChip(
-                    label: const Icon(Icons.grid_view_rounded, size: 18),
-                    showCheckmark: false,
-                    selected: _selectedLayoutMode == GameLayoutMode.cards,
-                    onSelected: (_) => _updateLayoutMode(GameLayoutMode.cards),
-                  ),
-                ),
-                Tooltip(
-                  message: 'List view',
-                  child: ChoiceChip(
-                    label: const Icon(Icons.view_list_rounded, size: 18),
-                    showCheckmark: false,
-                    selected: _selectedLayoutMode == GameLayoutMode.list,
-                    onSelected: (_) => _updateLayoutMode(GameLayoutMode.list),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            alignment: WrapAlignment.center,
-            runAlignment: WrapAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
+          Row(
             children: [
-              ChoiceChip(
-                label: const Text('All Games'),
-                showCheckmark: false,
-                selected: _selectedFilter == GameLibraryFilter.all,
-                onSelected: (_) => _updateSelectedFilter(GameLibraryFilter.all),
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('All Games'),
+                      showCheckmark: false,
+                      selected: _selectedFilter == GameLibraryFilter.all,
+                      onSelected: (_) =>
+                          _updateSelectedFilter(GameLibraryFilter.all),
+                    ),
+                    ChoiceChip(
+                      label: const Text('Platform'),
+                      showCheckmark: false,
+                      selected: _selectedFilter == GameLibraryFilter.platform,
+                      onSelected: (_) =>
+                          _updateSelectedFilter(GameLibraryFilter.platform),
+                    ),
+                    ChoiceChip(
+                      label: const Text('Ready to Play'),
+                      showCheckmark: false,
+                      selected:
+                          _selectedFilter == GameLibraryFilter.readyToPlay,
+                      onSelected: (_) =>
+                          _updateSelectedFilter(GameLibraryFilter.readyToPlay),
+                    ),
+                    ChoiceChip(
+                      label: const Text('Last Played'),
+                      showCheckmark: false,
+                      selected: _selectedFilter == GameLibraryFilter.lastPlayed,
+                      onSelected: (_) =>
+                          _updateSelectedFilter(GameLibraryFilter.lastPlayed),
+                    ),
+                  ],
+                ),
               ),
-              ChoiceChip(
-                label: const Text('Platform'),
-                showCheckmark: false,
-                selected: _selectedFilter == GameLibraryFilter.platform,
-                onSelected: (_) => _updateSelectedFilter(GameLibraryFilter.platform),
-              ),
-              ChoiceChip(
-                label: const Text('Ready to Play'),
-                showCheckmark: false,
-                selected: _selectedFilter == GameLibraryFilter.readyToPlay,
-                onSelected: (_) => _updateSelectedFilter(GameLibraryFilter.readyToPlay),
-              ),
-              ChoiceChip(
-                label: const Text('Last Played'),
-                showCheckmark: false,
-                selected: _selectedFilter == GameLibraryFilter.lastPlayed,
-                onSelected: (_) => _updateSelectedFilter(GameLibraryFilter.lastPlayed),
+              const SizedBox(width: 8),
+              Wrap(
+                spacing: 8,
+                children: [
+                  Tooltip(
+                    message: 'Cards view',
+                    child: ChoiceChip(
+                      label: const Icon(Icons.grid_view_rounded, size: 18),
+                      showCheckmark: false,
+                      selected: _selectedLayoutMode == GameLayoutMode.cards,
+                      onSelected: (_) =>
+                          _updateLayoutMode(GameLayoutMode.cards),
+                    ),
+                  ),
+                  Tooltip(
+                    message: 'List view',
+                    child: ChoiceChip(
+                      label: const Icon(Icons.view_list_rounded, size: 18),
+                      showCheckmark: false,
+                      selected: _selectedLayoutMode == GameLayoutMode.list,
+                      onSelected: (_) => _updateLayoutMode(GameLayoutMode.list),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -1126,7 +1238,9 @@ class _DashboardPageState extends State<DashboardPage> {
       case GameLibraryFilter.readyToPlay:
         return games.where(_isGameReadyToPlay).toList();
       case GameLibraryFilter.lastPlayed:
-        final playedGames = games.where((game) => game.lastPlayed != null).toList();
+        final playedGames = games
+            .where((game) => game.lastPlayed != null)
+            .toList();
         playedGames.sort((a, b) => b.lastPlayed!.compareTo(a.lastPlayed!));
         return playedGames;
     }
@@ -1151,13 +1265,22 @@ class _DashboardPageState extends State<DashboardPage> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.search_off, size: 56, color: colorScheme.onSurfaceVariant),
+              Icon(
+                Icons.search_off,
+                size: 56,
+                color: colorScheme.onSurfaceVariant,
+              ),
               const SizedBox(height: 12),
-              Text('No matching games', style: Theme.of(context).textTheme.titleMedium),
+              Text(
+                'No matching games',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
               const SizedBox(height: 4),
               Text(
                 'Try a different search or filter.',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
               ),
             ],
           ),
@@ -1203,13 +1326,22 @@ class _DashboardPageState extends State<DashboardPage> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.search_off, size: 56, color: colorScheme.onSurfaceVariant),
+              Icon(
+                Icons.search_off,
+                size: 56,
+                color: colorScheme.onSurfaceVariant,
+              ),
               const SizedBox(height: 12),
-              Text('No matching games', style: Theme.of(context).textTheme.titleMedium),
+              Text(
+                'No matching games',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
               const SizedBox(height: 4),
               Text(
                 'Try a different search.',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
               ),
             ],
           ),
@@ -1237,14 +1369,23 @@ class _DashboardPageState extends State<DashboardPage> {
       });
 
     final sections = sortedGroups
-        .map((entry) => _PlatformSectionData(id: entry.key, title: entry.key, games: entry.value))
+        .map(
+          (entry) => _PlatformSectionData(
+            id: entry.key,
+            title: entry.key,
+            games: entry.value,
+          ),
+        )
         .toList();
 
     return Expanded(
       child: SingleChildScrollView(
         key: const ValueKey('source-list-platform'),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: _AnimatedPlatformSectionList(sections: sections, sectionBuilder: _buildGamesSection),
+        child: _AnimatedPlatformSectionList(
+          sections: sections,
+          sectionBuilder: _buildGamesSection,
+        ),
       ),
     );
   }
@@ -1311,7 +1452,9 @@ class _DashboardPageState extends State<DashboardPage> {
         networkUrl: imagePath,
         cachedPath: cachedPath,
         fit: BoxFit.cover,
-        placeholder: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+        placeholder: const Center(
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
         errorWidget: const Icon(Icons.broken_image_rounded),
       );
     }
@@ -1336,7 +1479,11 @@ class _DashboardPageState extends State<DashboardPage> {
         alignment: Alignment.center,
         child: (iconPath != null && iconPath.isNotEmpty)
             ? _buildIconImage(iconPath, cachedPath: game.cachedIconPath)
-            : Icon(Icons.sports_esports_rounded, size: 16, color: colorScheme.onSurfaceVariant),
+            : Icon(
+                Icons.sports_esports_rounded,
+                size: 16,
+                color: colorScheme.onSurfaceVariant,
+              ),
       ),
     );
   }
@@ -1345,7 +1492,8 @@ class _DashboardPageState extends State<DashboardPage> {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final gameBloc = context.read<GameBloc>();
-    final isRunning = gameBloc.launcherService?.sessionTracker?.isTracking(game.id) ?? false;
+    final isRunning =
+        gameBloc.launcherService?.sessionTracker?.isTracking(game.id) ?? false;
     final isLaunching = _launchingGames.contains(game.id);
     final isReady = _isGameReadyToPlay(game);
 
@@ -1358,8 +1506,11 @@ class _DashboardPageState extends State<DashboardPage> {
       });
     }
 
-    final playersText = game.playersOnline.isEmpty ? 'offline' : '${game.playersOnline.length} online';
-    final subtitle = '${_platformGroupLabel(game.type)} • $playersText • ${_formatLastPlayed(game.lastPlayed)}';
+    final playersText = game.playersOnline.isEmpty
+        ? 'offline'
+        : '${game.playersOnline.length} online';
+    final subtitle =
+        '${_platformGroupLabel(game.type)} • $playersText • ${_formatLastPlayed(game.lastPlayed)}';
 
     return Material(
       color: colorScheme.surfaceContainerLow,
@@ -1378,7 +1529,10 @@ class _DashboardPageState extends State<DashboardPage> {
                   '${game.name} • $subtitle',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600, color: colorScheme.onSurface),
+                  style: textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.onSurface,
+                  ),
                 ),
               ),
               if (isReady)
@@ -1405,9 +1559,16 @@ class _DashboardPageState extends State<DashboardPage> {
                       ? SizedBox(
                           width: 14,
                           height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: colorScheme.onSecondaryContainer),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: colorScheme.onSecondaryContainer,
+                          ),
                         )
-                      : Icon(isRunning ? Icons.stop_rounded : Icons.play_arrow_rounded),
+                      : Icon(
+                          isRunning
+                              ? Icons.stop_rounded
+                              : Icons.play_arrow_rounded,
+                        ),
                 ),
             ],
           ),
@@ -1449,12 +1610,19 @@ class _DashboardPageState extends State<DashboardPage> {
       final launcher = context.read<GameBloc>().launcherService;
       launcher?.setBootingDialogCallback((future, gameName) {
         if (!mounted) return Future.value(null);
-        return ServerBootingDialog.show(context, serverFuture: future, gameName: gameName);
+        return ServerBootingDialog.show(
+          context,
+          serverFuture: future,
+          gameName: gameName,
+        );
       });
     }
 
     // Show launching message
-    context.showBanner('Launching ${game.name}…', autoDismiss: const Duration(seconds: 2));
+    context.showBanner(
+      'Launching ${game.name}…',
+      autoDismiss: const Duration(seconds: 2),
+    );
 
     // Dispatch launch event
     context.read<GameBloc>().add(LaunchGame(game.id));
@@ -1476,17 +1644,27 @@ class _DashboardPageState extends State<DashboardPage> {
       builder: (dialogContext) => AlertDialog(
         title: Row(
           children: [
-            Icon(Icons.warning_amber_rounded, color: Theme.of(dialogContext).colorScheme.error),
+            Icon(
+              Icons.warning_amber_rounded,
+              color: Theme.of(dialogContext).colorScheme.error,
+            ),
             const SizedBox(width: 16),
             const Text('Stop Game?'),
           ],
         ),
-        content: Text('Are you sure you want to stop ${game.name}?\n\nAny unsaved progress may be lost.'),
+        content: Text(
+          'Are you sure you want to stop ${game.name}?\n\nAny unsaved progress may be lost.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(dialogContext).colorScheme.error),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+            ),
             child: const Text('Stop Game'),
           ),
         ],
@@ -1496,16 +1674,25 @@ class _DashboardPageState extends State<DashboardPage> {
     // Only stop if user confirmed
     if (confirmed == true && context.mounted) {
       // Show stopping message
-      context.showBanner('Stopping ${game.name}…', autoDismiss: const Duration(seconds: 2));
+      context.showBanner(
+        'Stopping ${game.name}…',
+        autoDismiss: const Duration(seconds: 2),
+      );
 
       // Dispatch stop event
       context.read<GameBloc>().add(StopGame(game.id));
     }
   }
 
-  Widget _buildAnimatedGameCard(BuildContext context, Game game, Animation<double> animation, {Key? key}) {
+  Widget _buildAnimatedGameCard(
+    BuildContext context,
+    Game game,
+    Animation<double> animation, {
+    Key? key,
+  }) {
     final gameBloc = context.read<GameBloc>();
-    final isRunning = gameBloc.launcherService?.sessionTracker?.isTracking(game.id) ?? false;
+    final isRunning =
+        gameBloc.launcherService?.sessionTracker?.isTracking(game.id) ?? false;
     final isLaunching = _launchingGames.contains(game.id);
 
     // Clear launching state if game is now running
@@ -1521,7 +1708,11 @@ class _DashboardPageState extends State<DashboardPage> {
 
     return ScaleTransition(
       key: key,
-      scale: CurvedAnimation(parent: animation, curve: Curves.easeOutBack, reverseCurve: Curves.easeInBack),
+      scale: CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutBack,
+        reverseCurve: Curves.easeInBack,
+      ),
       child: FadeTransition(
         opacity: animation,
         child: GameCard(
@@ -1544,12 +1735,18 @@ class _DashboardPageState extends State<DashboardPage> {
       listenWhen: (previous, current) {
         // Always listen to GameError states, even if previous was also GameError
         // This ensures snackbar shows every time a launch fails
-        return current is GameError && current.message.contains('Failed to launch');
+        return current is GameError &&
+            current.message.contains('Failed to launch');
       },
       listener: (context, state) {
         // Show error snackbar when game launch fails
         if (state is GameError && state.message.contains('Failed to launch')) {
-          context.showBanner(state.message, actionLabel: 'Dismiss', onAction: () {}, type: AppNotificationType.error);
+          context.showBanner(
+            state.message,
+            actionLabel: 'Dismiss',
+            onAction: () {},
+            type: AppNotificationType.error,
+          );
         }
       },
       child: BlocBuilder<GameBloc, GameState>(
@@ -1576,12 +1773,21 @@ class _DashboardPageState extends State<DashboardPage> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.error_outline, size: 64, color: colorScheme.error),
+                    Icon(
+                      Icons.error_outline,
+                      size: 64,
+                      color: colorScheme.error,
+                    ),
                     const SizedBox(height: 16),
-                    Text('Error: ${state.message}', style: Theme.of(context).textTheme.titleLarge),
+                    Text(
+                      'Error: ${state.message}',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
                     const SizedBox(height: 16),
                     FilledButton(
-                      onPressed: () => context.read<GameBloc>().add(LoadGames(context: context)),
+                      onPressed: () => context.read<GameBloc>().add(
+                        LoadGames(context: context),
+                      ),
                       child: const Text('Retry'),
                     ),
                   ],
@@ -1596,7 +1802,11 @@ class _DashboardPageState extends State<DashboardPage> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.sports_esports_outlined, size: 64, color: colorScheme.onSurfaceVariant),
+                      Icon(
+                        Icons.sports_esports_outlined,
+                        size: 64,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
                       const SizedBox(height: 16),
                       if (state.hiddenGamesCount > 0) ...[
                         Text(
@@ -1606,20 +1816,27 @@ class _DashboardPageState extends State<DashboardPage> {
                         const SizedBox(height: 8),
                         Text(
                           'Only installed games are shown.',
-                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: colorScheme.onSurfaceVariant),
                         ),
                         const SizedBox(height: 16),
                         FilledButton.icon(
-                          onPressed: () => context.read<GameBloc>().add(ShowAllGames(context: context)),
+                          onPressed: () => context.read<GameBloc>().add(
+                            ShowAllGames(context: context),
+                          ),
                           icon: const Icon(Icons.visibility),
                           label: const Text('Show all games'),
                         ),
                       ] else ...[
-                        Text('No games found', style: Theme.of(context).textTheme.titleLarge),
+                        Text(
+                          'No games found',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
                         const SizedBox(height: 8),
                         Text(
                           'Add some games to get started',
-                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: colorScheme.onSurfaceVariant),
                         ),
                       ],
                     ],
@@ -1635,7 +1852,10 @@ class _DashboardPageState extends State<DashboardPage> {
               _updateCurrentGames(visibleGames);
             });
 
-            return Container(color: Theme.of(context).colorScheme.surface, child: _buildContentFromGames(visibleGames));
+            return Container(
+              color: Theme.of(context).colorScheme.surface,
+              child: _buildContentFromGames(visibleGames),
+            );
           }
           return const SizedBox.shrink();
         },
@@ -1650,7 +1870,12 @@ class _CollapsiblePlatformSection extends StatefulWidget {
   final bool isExpanded;
   final Future<void> Function(bool expanded)? onExpandedChanged;
   final GameLayoutMode layoutMode;
-  final Widget Function(BuildContext context, Game game, Animation<double> animation) itemBuilder;
+  final Widget Function(
+    BuildContext context,
+    Game game,
+    Animation<double> animation,
+  )
+  itemBuilder;
   final Widget Function(BuildContext context, Game game) listItemBuilder;
 
   const _CollapsiblePlatformSection({
@@ -1664,10 +1889,12 @@ class _CollapsiblePlatformSection extends StatefulWidget {
   });
 
   @override
-  State<_CollapsiblePlatformSection> createState() => _CollapsiblePlatformSectionState();
+  State<_CollapsiblePlatformSection> createState() =>
+      _CollapsiblePlatformSectionState();
 }
 
-class _CollapsiblePlatformSectionState extends State<_CollapsiblePlatformSection> {
+class _CollapsiblePlatformSectionState
+    extends State<_CollapsiblePlatformSection> {
   late bool _isExpanded;
 
   @override
@@ -1695,7 +1922,9 @@ class _CollapsiblePlatformSectionState extends State<_CollapsiblePlatformSection
         Row(
           children: [
             IconButton(
-              tooltip: _isExpanded ? 'Collapse ${widget.title}' : 'Expand ${widget.title}',
+              tooltip: _isExpanded
+                  ? 'Collapse ${widget.title}'
+                  : 'Expand ${widget.title}',
               visualDensity: VisualDensity.compact,
               style: IconButton.styleFrom(
                 minimumSize: const Size(28, 28),
@@ -1717,7 +1946,12 @@ class _CollapsiblePlatformSectionState extends State<_CollapsiblePlatformSection
             ),
             const SizedBox(width: 8),
             Expanded(
-              child: Text(widget.title, style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+              child: Text(
+                widget.title,
+                style: textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ],
         ),
@@ -1742,10 +1976,15 @@ class _CollapsiblePlatformSectionState extends State<_CollapsiblePlatformSection
       return Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-        decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(
+          color: colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(12),
+        ),
         child: Text(
           'No games in this category',
-          style: textTheme.bodyMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+          style: textTheme.bodyMedium?.copyWith(
+            color: colorScheme.onSurfaceVariant,
+          ),
         ),
       );
     }
@@ -1768,8 +2007,12 @@ class _CollapsiblePlatformSectionState extends State<_CollapsiblePlatformSection
         const spacing = 16.0;
         const childAspectRatio = 0.667;
 
-        final columns = math.max(1, (constraints.maxWidth / (maxCrossAxisExtent + spacing)).ceil());
-        final tileWidth = (constraints.maxWidth - (columns - 1) * spacing) / columns;
+        final columns = math.max(
+          1,
+          (constraints.maxWidth / (maxCrossAxisExtent + spacing)).ceil(),
+        );
+        final tileWidth =
+            (constraints.maxWidth - (columns - 1) * spacing) / columns;
         final tileHeight = tileWidth / childAspectRatio;
         final rows = (widget.games.length / columns).ceil();
         final gridHeight = rows * tileHeight + math.max(0, rows - 1) * spacing;

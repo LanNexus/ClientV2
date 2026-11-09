@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'dart:convert';
+import 'auth_service.dart';
 
 /// Available rotation angles for DiceBear avatars
 enum Rotate {
@@ -472,7 +473,6 @@ class Bottts extends DiceBearAvatar {
 /// Service for generating DiceBear avatars
 class DiceBearAvatarService {
   static const String _baseUrl = 'https://api.dicebear.com/9.x';
-  static const String _localAvatarUrl = 'http://avatar-lannexus.local';
 
   /// Generate a base64url-encoded JSON string for local avatar service
   static String _generateLocalAvatarParams(DiceBearAvatar avatar) {
@@ -519,6 +519,10 @@ class DiceBearAvatarService {
     }
 
     json['style'] = 'circle';
+    json['size'] = avatar.size;
+    if (avatar.radius > 0 && avatar.radius <= 50) json['radius'] = avatar.radius;
+    if (avatar.rotate != null) json['rotate'] = avatar.rotate!.value;
+    if (avatar.flip) json['flip'] = true;
 
     // Convert to base64url
     final jsonStr = jsonEncode(json);
@@ -531,9 +535,11 @@ class DiceBearAvatarService {
   }
 
   /// Generate avatar URL from local avatar service
-  static String _generateLocalUrl(DiceBearAvatar avatar) {
+  static String _generateLocalUrl(DiceBearAvatar avatar, String serverOrigin) {
     final params = _generateLocalAvatarParams(avatar);
-    return '$_localAvatarUrl/avataaars.png?q=$params';
+    return Uri.parse(
+      serverOrigin,
+    ).resolve('/api/v1/avatars/avataaars.png').replace(queryParameters: {'q': params}).toString();
   }
 
   /// Generate fallback URL from public DiceBear API
@@ -544,11 +550,11 @@ class DiceBearAvatarService {
   }
 
   /// Generate a DiceBear avatar URL from an avatar configuration
-  /// For Avataaars, always tries local service first
-  static String generateUrl(DiceBearAvatar avatar) {
-    // For Avataaars, use local service (will fallback in widget if unavailable)
-    if (avatar is Avataaars) {
-      return _generateLocalUrl(avatar);
+  /// Connected Avataaars use the selected server; offline previews use DiceBear.
+  static String generateUrl(DiceBearAvatar avatar, {String? serverOrigin}) {
+    final origin = serverOrigin ?? AuthService().activeOrigin;
+    if (avatar is Avataaars && origin != null) {
+      return _generateLocalUrl(avatar, origin);
     }
 
     // For other avatar types, use public DiceBear API
