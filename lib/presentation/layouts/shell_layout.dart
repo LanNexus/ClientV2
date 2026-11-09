@@ -171,7 +171,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
               if (hasSelectedServer)
                 ListTile(
                   leading: const Icon(Icons.calendar_month),
-                  title: const Text('Game Schedules'),
+                  title: const Text('Events'),
                   selected: isOnSchedules,
                   onTap: () {
                     if (!widget.isPermanent) {
@@ -748,7 +748,7 @@ class _ShellLayoutState extends State<ShellLayout> with SingleTickerProviderStat
     } else if (location == '/dashboard') {
       return 'LAN Nexus - Game Library';
     } else if (location == '/schedules') {
-      return 'LAN Nexus - Game Schedules';
+      return 'LAN Nexus - Events';
     } else if (location == '/settings') {
       return 'LAN Nexus - Settings';
     } else if (location == '/sip-test') {

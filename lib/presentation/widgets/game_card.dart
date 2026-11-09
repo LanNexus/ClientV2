@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../../domain/entities/game.dart';
@@ -28,20 +27,6 @@ class GameCard extends StatefulWidget {
 
 class _GameCardState extends State<GameCard> {
   bool _isHovered = false;
-
-  bool _isGameInstalled() {
-    // Steam games are always considered "installed" since Steam handles installation
-    if (widget.game.type?.toLowerCase() == 'steam') {
-      return true;
-    }
-
-    // For other game types, check if the install directory exists
-    if (widget.game.installPath == null || widget.game.installPath!.isEmpty) {
-      return false;
-    }
-    final directory = Directory(widget.game.installPath!);
-    return directory.existsSync();
-  }
 
   String _formatLastPlayed(DateTime? lastPlayed) {
     if (lastPlayed == null) return 'Never played';
@@ -261,68 +246,6 @@ class _GameCardState extends State<GameCard> {
                                 style: textTheme.labelSmall?.copyWith(color: colorScheme.onSurfaceVariant),
                               ),
                             ],
-                          ),
-                        ),
-                      // Play/Stop button on hover
-                      if (_isHovered && _isGameInstalled())
-                        Positioned.fill(
-                          child: Container(
-                            color: colorScheme.surface.withValues(alpha: 0.1),
-                            child: Center(
-                              child: GestureDetector(
-                                onTap: () {
-                                  // Prevent action if launching
-                                  if (widget.isLaunching) return;
-
-                                  // Stop event propagation and handle play/stop action
-                                  if (widget.isRunning && widget.onStop != null) {
-                                    widget.onStop!();
-                                  } else if (!widget.isRunning && widget.onPlay != null) {
-                                    widget.onPlay!();
-                                  }
-                                },
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 300),
-                                  curve: Curves.easeInOut,
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(
-                                    color: widget.isRunning ? colorScheme.error : colorScheme.primary,
-                                    shape: BoxShape.circle,
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: (widget.isRunning ? colorScheme.error : colorScheme.primary).withValues(
-                                          alpha: 0.4,
-                                        ),
-                                        blurRadius: 16,
-                                      ),
-                                    ],
-                                  ),
-                                  child: widget.isLaunching
-                                      ? SizedBox(
-                                          width: 28,
-                                          height: 28,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 3,
-                                            color: colorScheme.onPrimary,
-                                          ),
-                                        )
-                                      : AnimatedSwitcher(
-                                          duration: const Duration(milliseconds: 200),
-                                          switchInCurve: Curves.easeIn,
-                                          switchOutCurve: Curves.easeOut,
-                                          transitionBuilder: (child, animation) {
-                                            return FadeTransition(opacity: animation, child: child);
-                                          },
-                                          child: Icon(
-                                            widget.isRunning ? Icons.stop_rounded : Icons.play_arrow_rounded,
-                                            key: ValueKey(widget.isRunning),
-                                            color: widget.isRunning ? colorScheme.onError : colorScheme.onPrimary,
-                                            size: 28,
-                                          ),
-                                        ),
-                                ),
-                              ),
-                            ),
                           ),
                         ),
                       // Bottom-edge dark strip – fakes card thickness on hover

@@ -138,7 +138,7 @@ class _ScheduleCalendarViewState extends State<ScheduleCalendarView> {
     Color accentColor;
 
     if (isHappeningNow) {
-      cardColor = colorScheme.primaryContainer;
+      cardColor = colorScheme.surfaceContainerLow;
       accentColor = colorScheme.primary;
     } else if (isPast) {
       cardColor = colorScheme.surfaceContainerHighest;
@@ -186,11 +186,14 @@ class _ScheduleCalendarViewState extends State<ScheduleCalendarView> {
                         if (isHappeningNow)
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(color: accentColor, borderRadius: BorderRadius.circular(8)),
+                            decoration: BoxDecoration(
+                              color: colorScheme.surfaceContainerHigh,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                             child: Text(
                               'LIVE',
                               style: textTheme.labelSmall?.copyWith(
-                                color: colorScheme.onPrimary,
+                                color: colorScheme.onSurface,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
@@ -198,20 +201,33 @@ class _ScheduleCalendarViewState extends State<ScheduleCalendarView> {
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Row(
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
-                        Icon(Icons.access_time, size: 14, color: colorScheme.onSurfaceVariant),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${timeFormat.format(schedule.scheduledAt)} - ${timeFormat.format(schedule.effectiveEndAt)}',
-                          style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.access_time, size: 14, color: colorScheme.onSurfaceVariant),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                '${timeFormat.format(schedule.scheduledAt)} - ${timeFormat.format(schedule.effectiveEndAt)}',
+                                style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 8),
-                        Icon(Icons.timer, size: 14, color: colorScheme.onSurfaceVariant),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${schedule.durationMinutes} min',
-                          style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.timer, size: 14, color: colorScheme.onSurfaceVariant),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${schedule.durationMinutes} min',
+                              style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                            ),
+                          ],
                         ),
                       ],
                     ),

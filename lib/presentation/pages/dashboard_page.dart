@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -819,6 +820,7 @@ class _AnimatedGameGridState extends State<_AnimatedGameGrid> {
         _lastMainSpacing = mainSpacing;
 
         return GridView.builder(
+          clipBehavior: Clip.none,
           padding: widget.padding,
           gridDelegate: widget.gridDelegate,
           physics: widget.physics,
@@ -936,7 +938,7 @@ class _AnimatedGameGridState extends State<_AnimatedGameGrid> {
 
 enum GameLibraryFilter { all, platform, readyToPlay, lastPlayed }
 
-enum GameLayoutMode { cards, list }
+enum GameLayoutMode { cards, list, carousel }
 
 class _DashboardPageState extends State<DashboardPage> {
   final AppSettingsService _settingsService = AppSettingsService();
@@ -1036,6 +1038,8 @@ class _DashboardPageState extends State<DashboardPage> {
     switch (value) {
       case 'list':
         return GameLayoutMode.list;
+      case 'carousel':
+        return GameLayoutMode.carousel;
       case 'cards':
       default:
         return GameLayoutMode.cards;
@@ -1048,6 +1052,8 @@ class _DashboardPageState extends State<DashboardPage> {
         return 'list';
       case GameLayoutMode.cards:
         return 'cards';
+      case GameLayoutMode.carousel:
+        return 'carousel';
     }
   }
 
@@ -1207,7 +1213,10 @@ class _DashboardPageState extends State<DashboardPage> {
                     child: ChoiceChip(
                       label: const Icon(Icons.grid_view_rounded, size: 18),
                       showCheckmark: false,
-                      selected: _selectedLayoutMode == GameLayoutMode.cards,
+                      selected:
+                          _selectedLayoutMode == GameLayoutMode.cards ||
+                          (_selectedFilter != GameLibraryFilter.platform &&
+                              _selectedLayoutMode == GameLayoutMode.carousel),
                       onSelected: (_) =>
                           _updateLayoutMode(GameLayoutMode.cards),
                     ),
@@ -1221,6 +1230,21 @@ class _DashboardPageState extends State<DashboardPage> {
                       onSelected: (_) => _updateLayoutMode(GameLayoutMode.list),
                     ),
                   ),
+                  if (_selectedFilter == GameLibraryFilter.platform)
+                    Tooltip(
+                      message: 'Carousel view',
+                      child: ChoiceChip(
+                        label: const Icon(
+                          Icons.view_carousel_rounded,
+                          size: 18,
+                        ),
+                        showCheckmark: false,
+                        selected:
+                            _selectedLayoutMode == GameLayoutMode.carousel,
+                        onSelected: (_) =>
+                            _updateLayoutMode(GameLayoutMode.carousel),
+                      ),
+                    ),
                 ],
               ),
             ],
@@ -1299,7 +1323,7 @@ class _DashboardPageState extends State<DashboardPage> {
             crossAxisSpacing: 16,
             mainAxisSpacing: 16,
           ),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          padding: const EdgeInsets.fromLTRB(32, 8, 32, 16),
           itemBuilder: (context, game, animation) {
             return _buildAnimatedGameCard(context, game, animation);
           },
@@ -1381,7 +1405,12 @@ class _DashboardPageState extends State<DashboardPage> {
     return Expanded(
       child: SingleChildScrollView(
         key: const ValueKey('source-list-platform'),
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        padding: EdgeInsets.fromLTRB(
+          _selectedLayoutMode == GameLayoutMode.cards ? 0 : 16,
+          8,
+          _selectedLayoutMode == GameLayoutMode.cards ? 0 : 16,
+          16,
+        ),
         child: _AnimatedPlatformSectionList(
           sections: sections,
           sectionBuilder: _buildGamesSection,
@@ -1919,41 +1948,46 @@ class _CollapsiblePlatformSectionState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            IconButton(
-              tooltip: _isExpanded
-                  ? 'Collapse ${widget.title}'
-                  : 'Expand ${widget.title}',
-              visualDensity: VisualDensity.compact,
-              style: IconButton.styleFrom(
-                minimumSize: const Size(28, 28),
-                maximumSize: const Size(28, 28),
-                padding: EdgeInsets.zero,
-              ),
-              onPressed: () async {
-                final nextExpanded = !_isExpanded;
-                setState(() {
-                  _isExpanded = nextExpanded;
-                });
-                await widget.onExpandedChanged?.call(nextExpanded);
-              },
-              icon: Icon(
-                _isExpanded ? Icons.remove_rounded : Icons.add_rounded,
-                size: 18,
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                widget.title,
-                style: textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
+        Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: widget.layoutMode == GameLayoutMode.cards ? 16 : 0,
+          ),
+          child: Row(
+            children: [
+              IconButton(
+                tooltip: _isExpanded
+                    ? 'Collapse ${widget.title}'
+                    : 'Expand ${widget.title}',
+                visualDensity: VisualDensity.compact,
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(28, 28),
+                  maximumSize: const Size(28, 28),
+                  padding: EdgeInsets.zero,
+                ),
+                onPressed: () async {
+                  final nextExpanded = !_isExpanded;
+                  setState(() {
+                    _isExpanded = nextExpanded;
+                  });
+                  await widget.onExpandedChanged?.call(nextExpanded);
+                },
+                icon: Icon(
+                  _isExpanded ? Icons.remove_rounded : Icons.add_rounded,
+                  size: 18,
+                  color: colorScheme.onSurfaceVariant,
                 ),
               ),
-            ),
-          ],
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  widget.title,
+                  style: textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
         if (_isExpanded) ...[
           const SizedBox(height: 12),
@@ -1961,6 +1995,7 @@ class _CollapsiblePlatformSectionState
             duration: const Duration(milliseconds: 350),
             curve: Curves.easeInOutCubic,
             alignment: Alignment.topCenter,
+            clipBehavior: Clip.none,
             child: _buildSectionContent(context),
           ),
         ],
@@ -1989,6 +2024,48 @@ class _CollapsiblePlatformSectionState
       );
     }
 
+    if (widget.layoutMode == GameLayoutMode.carousel) {
+      return ScrollConfiguration(
+        behavior: const MaterialScrollBehavior().copyWith(
+          dragDevices: {
+            PointerDeviceKind.touch,
+            PointerDeviceKind.mouse,
+            PointerDeviceKind.trackpad,
+          },
+        ),
+        child: SizedBox(
+          height: 334,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const cardWidth = 180.0;
+              const spacing = 16.0;
+              final fullCardCount = math.max(
+                1,
+                (constraints.maxWidth / (cardWidth + spacing)).round() - 1,
+              );
+
+              return CarouselView.weightedBuilder(
+                key: ValueKey('group-carousel-${widget.title}'),
+                flexWeights: [1, ...List.filled(fullCardCount-1, 1), 1],
+                itemCount: widget.games.length,
+                itemBuilder: (context, index) => Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: spacing / 2,
+                    vertical: 32,
+                  ),
+                  child: widget.itemBuilder(
+                    context,
+                    widget.games[index],
+                    const AlwaysStoppedAnimation<double>(1),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+    }
+
     if (widget.layoutMode == GameLayoutMode.list) {
       return _AnimatedGameList(
         key: ValueKey('group-list-${widget.title}'),
@@ -2005,14 +2082,18 @@ class _CollapsiblePlatformSectionState
       builder: (context, constraints) {
         const maxCrossAxisExtent = 180.0;
         const spacing = 16.0;
+        const hoverPadding = 32.0;
         const childAspectRatio = 0.667;
 
+        final contentWidth = math.max(
+          0.0,
+          constraints.maxWidth - hoverPadding * 2,
+        );
         final columns = math.max(
           1,
-          (constraints.maxWidth / (maxCrossAxisExtent + spacing)).ceil(),
+          (contentWidth / (maxCrossAxisExtent + spacing)).ceil(),
         );
-        final tileWidth =
-            (constraints.maxWidth - (columns - 1) * spacing) / columns;
+        final tileWidth = (contentWidth - (columns - 1) * spacing) / columns;
         final tileHeight = tileWidth / childAspectRatio;
         final rows = (widget.games.length / columns).ceil();
         final gridHeight = rows * tileHeight + math.max(0, rows - 1) * spacing;
@@ -2028,7 +2109,7 @@ class _CollapsiblePlatformSectionState
               crossAxisSpacing: spacing,
               mainAxisSpacing: spacing,
             ),
-            padding: EdgeInsets.zero,
+            padding: const EdgeInsets.symmetric(horizontal: hoverPadding),
             physics: const NeverScrollableScrollPhysics(),
             itemBuilder: (context, game, animation) {
               return widget.itemBuilder(context, game, animation);

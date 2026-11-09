@@ -29,10 +29,10 @@ class GameScheduleDataSource {
         final jsonData = response.data as Map<String, dynamic>;
         return GameSchedulesResponse.fromJson(jsonData);
       } else {
-        throw Exception('Failed to fetch game schedules: ${response.statusCode} ${response.statusMessage}');
+        throw Exception('Failed to fetch events: ${response.statusCode} ${response.statusMessage}');
       }
     } catch (e) {
-      throw Exception('Error fetching game schedules: $e');
+      throw Exception('Error fetching events: $e');
     }
   }
 

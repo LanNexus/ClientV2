@@ -61,7 +61,7 @@ class _GameSchedulesPageState extends State<GameSchedulesPage> {
                   children: [
                     Icon(Icons.error_outline, size: 64, color: colorScheme.error),
                     const SizedBox(height: 16),
-                    Text('Error Loading Schedules', style: textTheme.titleLarge?.copyWith(color: colorScheme.error)),
+                    Text('Error Loading Events', style: textTheme.titleLarge?.copyWith(color: colorScheme.error)),
                     const SizedBox(height: 8),
                     Text(
                       state.message,
@@ -123,7 +123,7 @@ class _GameSchedulesPageState extends State<GameSchedulesPage> {
             );
           }
 
-          return const Center(child: Text('No schedules available'));
+          return const Center(child: Text('No events available'));
         },
       ),
     );

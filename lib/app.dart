@@ -551,8 +551,8 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
 
           return MaterialApp.router(
             title: 'LAN Nexus',
-            theme: ThemeData(colorScheme: lightColorScheme, useMaterial3: true),
-            darkTheme: ThemeData(colorScheme: darkColorScheme, useMaterial3: true),
+            theme: _expressiveTheme(lightColorScheme),
+            darkTheme: _expressiveTheme(darkColorScheme),
             themeMode: ThemeMode.system,
             debugShowCheckedModeBanner: false,
             routerConfig: router,
@@ -567,6 +567,75 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
       ),
     );
   }
+}
+
+// Material 3 Expressive-leaning theme: larger rounded shapes, bolder type, springy motion.
+ThemeData _expressiveTheme(ColorScheme colorScheme) {
+  final base = ThemeData(colorScheme: colorScheme, useMaterial3: true);
+  final text = base.textTheme;
+  RoundedRectangleBorder rounded(double r) => RoundedRectangleBorder(borderRadius: BorderRadius.circular(r));
+
+  return base.copyWith(
+    textTheme: text.copyWith(
+      displayLarge: text.displayLarge?.copyWith(fontWeight: FontWeight.w700),
+      displayMedium: text.displayMedium?.copyWith(fontWeight: FontWeight.w700),
+      displaySmall: text.displaySmall?.copyWith(fontWeight: FontWeight.w700),
+      headlineLarge: text.headlineLarge?.copyWith(fontWeight: FontWeight.w700),
+      headlineMedium: text.headlineMedium?.copyWith(fontWeight: FontWeight.w700),
+      headlineSmall: text.headlineSmall?.copyWith(fontWeight: FontWeight.w600),
+      titleLarge: text.titleLarge?.copyWith(fontWeight: FontWeight.w600),
+      titleMedium: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+      labelLarge: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+    ),
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.macOS: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.iOS: FadeForwardsPageTransitionsBuilder(),
+      },
+    ),
+    cardTheme: CardThemeData(shape: rounded(24), clipBehavior: Clip.antiAlias),
+    dialogTheme: DialogThemeData(shape: rounded(28)),
+    bottomSheetTheme: const BottomSheetThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        shape: const StadiumBorder(),
+        minimumSize: const Size(64, 48),
+        textStyle: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+      ),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(shape: const StadiumBorder(), minimumSize: const Size(64, 48)),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(shape: const StadiumBorder(), minimumSize: const Size(64, 48)),
+    ),
+    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(shape: const StadiumBorder())),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(shape: rounded(20)),
+    chipTheme: ChipThemeData(shape: rounded(12)),
+    navigationBarTheme: NavigationBarThemeData(
+      indicatorShape: const StadiumBorder(),
+      labelTextStyle: WidgetStatePropertyAll(text.labelMedium?.copyWith(fontWeight: FontWeight.w600)),
+    ),
+    navigationRailTheme: const NavigationRailThemeData(indicatorShape: StadiumBorder()),
+    switchTheme: SwitchThemeData(
+      thumbIcon: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected) ? const Icon(Icons.check_rounded) : null,
+      ),
+    ),
+    sliderTheme: const SliderThemeData(
+      // ignore: deprecated_member_use
+      year2023: false,
+      trackHeight: 16,
+      showValueIndicator: ShowValueIndicator.onDrag,
+    ),
+    snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, shape: rounded(16)),
+    inputDecorationTheme: InputDecorationTheme(border: OutlineInputBorder(borderRadius: BorderRadius.circular(16))),
+  );
 }
 
 // Router configuration

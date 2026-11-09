@@ -1,4 +1,7 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -17,77 +20,196 @@ import 'package:lannexus/presentation/widgets/game_card.dart';
 class _Catalogue extends GameRepositoryImpl {
   List<Game> games = [Game(id: 'one', name: 'Original game', type: 'steam')];
 
-  _Catalogue() : super(GameDataSource(), GameStorageService(), ImageCacheService());
+  _Catalogue()
+    : super(GameDataSource(), GameStorageService(), ImageCacheService());
 
   @override
   bool get isOfflineMode => false;
 
   @override
-  Future<List<Game>> getGames({bool fetchFromApi = true, bool offlineMode = false, bool installedOnly = false}) async =>
-      List<Game>.from(games);
+  Future<List<Game>> getGames({
+    bool fetchFromApi = true,
+    bool offlineMode = false,
+    bool installedOnly = false,
+  }) async => List<Game>.from(games);
 }
 
 void main() {
+  for (final (layout, filter, edge) in [
+    ('cards', 'all', 'left'),
+    ('cards', 'all', 'right'),
+    ('cards', 'platform', 'left'),
+    ('cards', 'platform', 'right'),
+    ('carousel', 'platform', 'left'),
+  ]) {
+    testWidgets('$filter $layout leaves room for $edge card hover growth', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = AppSettingsService();
+      await settings.setShowInstalledOnly(false);
+      await settings.setDashboardLayoutMode(layout);
+      await settings.setDashboardLibraryFilter(filter);
+      final repository = _Catalogue();
+      if (layout == 'cards') {
+        repository.games = List.generate(
+          4,
+          (index) => Game(id: '$index', name: 'Game $index', type: 'steam'),
+        );
+      }
+      final bloc = GameBloc(repository);
+      addTearDown(bloc.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: BlocProvider.value(
+            value: bloc,
+            child: const Scaffold(body: DashboardPage()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final cards = find.byType(GameCard);
+      final card = edge == 'right' ? cards.last : cards.first;
+      final transform = find
+          .descendant(of: card, matching: find.byType(Transform))
+          .first;
+      final before = tester.getRect(transform);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(tester.getCenter(card));
+      await tester.pumpAndSettle();
+
+      final box = tester.renderObject<RenderTransform>(transform).child!;
+      final topLeft = box.localToGlobal(Offset.zero);
+      final bottomRight = box.localToGlobal(
+        Offset(box.size.width, box.size.height),
+      );
+      expect(bottomRight.dx - topLeft.dx, greaterThan(before.width));
+      expect(topLeft.dy, lessThan(before.top));
+
+      if (layout == 'carousel') {
+        final viewport = tester.getRect(find.byType(CarouselView));
+        expect(topLeft.dy, greaterThan(viewport.top));
+        expect(bottomRight.dy, lessThan(viewport.bottom));
+        expect(tester.getSize(card).height, 270);
+        final itemPadding = tester.widget<Padding>(
+          find.ancestor(of: card, matching: find.byType(Padding)).first,
+        );
+        expect(itemPadding.padding.resolve(TextDirection.ltr).horizontal, 0);
+      } else {
+        final grid = tester.widget<GridView>(find.byType(GridView));
+        expect(grid.clipBehavior, Clip.none);
+        final viewport = tester.getRect(find.byType(GridView));
+        expect(topLeft.dx, greaterThan(viewport.left));
+        expect(bottomRight.dx, lessThan(viewport.right));
+        final delegate =
+            grid.gridDelegate as SliverGridDelegateWithMaxCrossAxisExtent;
+        expect(delegate.mainAxisSpacing, 16);
+        expect(grid.padding!.resolve(TextDirection.ltr).horizontal, 64);
+      }
+      if (filter == 'platform') {
+        final outerScroll = tester.widget<SingleChildScrollView>(
+          find.byKey(const ValueKey('source-list-platform')),
+        );
+        expect(
+          outerScroll.padding!.resolve(TextDirection.ltr).horizontal,
+          layout == 'cards' ? 0 : 32,
+        );
+        final sectionAnimation = tester.widget<AnimatedSize>(
+          find.ancestor(of: card, matching: find.byType(AnimatedSize)).first,
+        );
+        expect(sectionAnimation.clipBehavior, Clip.none);
+      }
+      expect(tester.takeException(), isNull);
+      await mouse.removePointer();
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   for (final layout in ['cards', 'list']) {
     for (final filter in ['all', 'platform']) {
-      testWidgets('$filter $layout redraws same-ID updates without replacing the item state', (tester) async {
-        SharedPreferences.setMockInitialValues({});
-        final settings = AppSettingsService();
-        await settings.setShowInstalledOnly(false);
-        await settings.setDashboardLayoutMode(layout);
-        await settings.setDashboardLibraryFilter(filter);
-        final repository = _Catalogue();
-        final bloc = GameBloc(repository);
-        addTearDown(bloc.close);
-        await tester.pumpWidget(
-          MaterialApp(
-            home: BlocProvider.value(
-              value: bloc,
-              child: const Scaffold(body: DashboardPage()),
+      testWidgets(
+        '$filter $layout redraws same-ID updates without replacing the item state',
+        (tester) async {
+          SharedPreferences.setMockInitialValues({});
+          final settings = AppSettingsService();
+          await settings.setShowInstalledOnly(false);
+          await settings.setDashboardLayoutMode(layout);
+          await settings.setDashboardLibraryFilter(filter);
+          final repository = _Catalogue();
+          final bloc = GameBloc(repository);
+          addTearDown(bloc.close);
+          await tester.pumpWidget(
+            MaterialApp(
+              home: BlocProvider.value(
+                value: bloc,
+                child: const Scaffold(body: DashboardPage()),
+              ),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(find.textContaining('Original game'), findsOneWidget);
-        if (layout == 'cards') {
-          expect(
-            find.byWidgetPredicate((widget) => widget is FaIcon && widget.icon == FontAwesomeIcons.steam.data),
-            findsOneWidget,
           );
-        }
-        final originalCardState = layout == 'cards' ? tester.state(find.byType(GameCard)) : null;
+          await tester.pumpAndSettle();
+          expect(find.textContaining('Original game'), findsOneWidget);
+          if (layout == 'cards') {
+            expect(
+              find.byWidgetPredicate(
+                (widget) =>
+                    widget is FaIcon &&
+                    widget.icon == FontAwesomeIcons.steam.data,
+              ),
+              findsOneWidget,
+            );
+          }
+          final originalCardState = layout == 'cards'
+              ? tester.state(find.byType(GameCard))
+              : null;
 
-        repository.games = [
-          Game(id: 'one', name: 'Renamed game', type: 'steam', description: 'Updated', playScript: 'new-script'),
-        ];
-        bloc.add(const LoadGames(silent: true));
-        await tester.pumpAndSettle();
+          repository.games = [
+            Game(
+              id: 'one',
+              name: 'Renamed game',
+              type: 'steam',
+              description: 'Updated',
+              playScript: 'new-script',
+            ),
+          ];
+          bloc.add(const LoadGames(silent: true));
+          await tester.pumpAndSettle();
 
-        expect(find.textContaining('Original game'), findsNothing);
-        expect(find.textContaining('Renamed game'), findsOneWidget);
-        if (layout == 'cards') {
-          expect(tester.state(find.byType(GameCard)), same(originalCardState));
-          final card = tester.widget<GameCard>(find.byType(GameCard));
-          expect(card.game.description, 'Updated');
-          expect(card.game.playScript, 'new-script');
-        }
+          expect(find.textContaining('Original game'), findsNothing);
+          expect(find.textContaining('Renamed game'), findsOneWidget);
+          if (layout == 'cards') {
+            expect(
+              tester.state(find.byType(GameCard)),
+              same(originalCardState),
+            );
+            final card = tester.widget<GameCard>(find.byType(GameCard));
+            expect(card.game.description, 'Updated');
+            expect(card.game.playScript, 'new-script');
+          }
 
-        // A metadata-only update must not depend on renaming or reordering.
-        repository.games = [
-          Game(id: 'one', name: 'Renamed game', type: 'steam', playersOnline: ['player']),
-        ];
-        bloc.add(const LoadGames(silent: true));
-        await tester.pumpAndSettle();
-        if (layout == 'cards') {
-          final card = tester.widget<GameCard>(find.byType(GameCard));
-          expect(card.game.playersOnline, ['player']);
-          expect(card.game.description, isNull);
-          expect(card.game.playScript, isNull);
-        } else {
-          expect(find.textContaining('1 online'), findsOneWidget);
-        }
-        await tester.pumpWidget(const SizedBox.shrink());
-      });
+          // A metadata-only update must not depend on renaming or reordering.
+          repository.games = [
+            Game(
+              id: 'one',
+              name: 'Renamed game',
+              type: 'steam',
+              playersOnline: ['player'],
+            ),
+          ];
+          bloc.add(const LoadGames(silent: true));
+          await tester.pumpAndSettle();
+          if (layout == 'cards') {
+            final card = tester.widget<GameCard>(find.byType(GameCard));
+            expect(card.game.playersOnline, ['player']);
+            expect(card.game.description, isNull);
+            expect(card.game.playScript, isNull);
+          } else {
+            expect(find.textContaining('1 online'), findsOneWidget);
+          }
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
     }
   }
 }

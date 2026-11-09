@@ -559,7 +559,7 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
     } else if (location == '/dashboard') {
       return 'LAN Nexus - Game Library';
     } else if (location == '/schedules') {
-      return 'LAN Nexus - Game Schedules';
+      return 'LAN Nexus - Events';
     } else if (location == '/settings') {
       return 'LAN Nexus - Settings';
     } else if (location == '/sip-test') {

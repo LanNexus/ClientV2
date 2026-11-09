@@ -434,7 +434,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
               if (hasSelectedServer)
                 _buildCollapsedItem(
                   icon: Icons.calendar_month,
-                  tooltip: 'Game Schedules',
+                  tooltip: 'Events',
                   isSelected: isOnSchedules,
                   onTap: () {
                     if (!isOnSchedules) context.go('/schedules');
@@ -823,7 +823,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
                   isSelected: isOnSchedules,
                   child: ListTile(
                     leading: const Icon(Icons.calendar_month),
-                    title: const Text('Game Schedules'),
+                    title: const Text('Events'),
                     selected: isOnSchedules,
                     shape: selectedTileShape,
                     onTap: () {

@@ -106,7 +106,7 @@ class _ScheduleCountdownWidgetState extends State<ScheduleCountdownWidget> {
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: currentEvent != null
-              ? [colorScheme.primary.withValues(alpha: 0.2), colorScheme.tertiary.withValues(alpha: 0.2)]
+              ? [colorScheme.surfaceContainerLow, colorScheme.surfaceContainer]
               : [
                   colorScheme.secondaryContainer.withValues(alpha: 0.3),
                   colorScheme.primaryContainer.withValues(alpha: 0.3),
@@ -157,8 +157,10 @@ class _ScheduleCountdownWidgetState extends State<ScheduleCountdownWidget> {
           ),
         ],
         const SizedBox(height: 16),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        Wrap(
+          alignment: WrapAlignment.spaceEvenly,
+          spacing: 24,
+          runSpacing: 16,
           children: [
             _AnimatedTimeDisplay(
               label: 'Elapsed',
@@ -168,7 +170,6 @@ class _ScheduleCountdownWidgetState extends State<ScheduleCountdownWidget> {
               textTheme: textTheme,
               isCountUp: true,
             ),
-            Container(height: 40, width: 1, color: colorScheme.outlineVariant),
             _AnimatedTimeDisplay(
               label: 'Remaining',
               duration: remaining,
@@ -264,28 +265,32 @@ class _AnimatedTimeDisplayState extends State<_AnimatedTimeDisplay> {
     final digitSize = widget.isLarge ? 36.0 : 24.0;
 
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
         if (widget.label != null) ...[
           Text(widget.label!, style: widget.textTheme.labelMedium?.copyWith(color: widget.labelColor)),
           const SizedBox(height: 8),
         ],
-        widget.isCountUp
-            ? FlipClockPlus.simple(
-                startTime: DateTime.now()
-                    .copyWith(hour: 0, minute: 0, second: 0, millisecond: 0, microsecond: 0)
-                    .add(widget.duration),
-                digitColor: widget.color,
-                backgroundColor: colorScheme.surfaceContainerHighest,
-                digitSize: digitSize,
-                borderRadius: const BorderRadius.all(Radius.circular(8.0)),
-              )
-            : FlipClockPlus.countdown(
-                duration: widget.duration,
-                digitColor: widget.color,
-                backgroundColor: colorScheme.surfaceContainerHighest,
-                digitSize: digitSize,
-                borderRadius: const BorderRadius.all(Radius.circular(8.0)),
-              ),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: widget.isCountUp
+              ? FlipClockPlus.simple(
+                  startTime: DateTime.now()
+                      .copyWith(hour: 0, minute: 0, second: 0, millisecond: 0, microsecond: 0)
+                      .add(widget.duration),
+                  digitColor: widget.color,
+                  backgroundColor: colorScheme.surfaceContainerHighest,
+                  digitSize: digitSize,
+                  borderRadius: const BorderRadius.all(Radius.circular(8.0)),
+                )
+              : FlipClockPlus.countdown(
+                  duration: widget.duration,
+                  digitColor: widget.color,
+                  backgroundColor: colorScheme.surfaceContainerHighest,
+                  digitSize: digitSize,
+                  borderRadius: const BorderRadius.all(Radius.circular(8.0)),
+                ),
+        ),
       ],
     );
   }

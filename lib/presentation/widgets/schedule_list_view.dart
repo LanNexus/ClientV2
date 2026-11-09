@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../domain/entities/game_schedule.dart';
@@ -21,7 +20,7 @@ class ScheduleListView extends StatelessWidget {
               Icon(Icons.event_busy, size: 64, color: Theme.of(context).colorScheme.onSurfaceVariant),
               const SizedBox(height: 16),
               Text(
-                'No schedules found',
+                'No events found',
                 style: Theme.of(
                   context,
                 ).textTheme.titleLarge?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
@@ -73,12 +72,12 @@ class _ScheduleCard extends StatelessWidget {
     IconData statusIcon;
 
     if (isHappeningNow) {
-      cardColor = colorScheme.primaryContainer;
+      cardColor = colorScheme.surfaceContainerLow;
       onCardColor = colorScheme.surfaceContainerHigh;
       accentColor = colorScheme.primary;
-      iconColor = colorScheme.onPrimary;
+      iconColor = colorScheme.onSurfaceVariant;
       statusIcon = Icons.play_circle_filled;
-      dividerColor = colorScheme.onPrimary.withValues(alpha: 0.5);
+      dividerColor = colorScheme.outlineVariant;
     } else if (isPast) {
       cardColor = colorScheme.surfaceContainerHigh;
       onCardColor = colorScheme.surfaceContainerLowest;
@@ -90,9 +89,9 @@ class _ScheduleCard extends StatelessWidget {
       cardColor = colorScheme.secondaryContainer;
       onCardColor = colorScheme.surfaceContainerHigh;
       accentColor = colorScheme.secondary;
-      iconColor = colorScheme.onSecondary;
+      iconColor = colorScheme.onSecondaryContainer;
       statusIcon = Icons.schedule;
-      dividerColor = colorScheme.onSecondary.withValues(alpha: 0.5);
+      dividerColor = colorScheme.onSecondaryContainer.withValues(alpha: 0.5);
     }
 
     return Card(
@@ -162,22 +161,42 @@ class _ScheduleCard extends StatelessWidget {
               const SizedBox(height: 12),
               Divider(color: dividerColor),
               const SizedBox(height: 12),
-              Row(
+              Wrap(
+                spacing: 16,
+                runSpacing: 8,
                 children: [
-                  Icon(Icons.calendar_today, size: 16, color: iconColor),
-                  const SizedBox(width: 4),
-                  Text(dateFormat.format(schedule.scheduledAt), style: textTheme.bodySmall?.copyWith(color: iconColor)),
-                  const SizedBox(width: 16),
-                  Icon(Icons.access_time, size: 16, color: iconColor),
-                  const SizedBox(width: 4),
-                  Text(
-                    '${timeFormat.format(schedule.scheduledAt)} - ${timeFormat.format(schedule.effectiveEndAt)}',
-                    style: textTheme.bodySmall?.copyWith(color: iconColor),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.calendar_today, size: 16, color: iconColor),
+                      const SizedBox(width: 4),
+                      Text(
+                        dateFormat.format(schedule.scheduledAt),
+                        style: textTheme.bodySmall?.copyWith(color: iconColor),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 16),
-                  Icon(Icons.timer, size: 16, color: iconColor),
-                  const SizedBox(width: 4),
-                  Text('${schedule.durationMinutes} min', style: textTheme.bodySmall?.copyWith(color: iconColor)),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.access_time, size: 16, color: iconColor),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          '${timeFormat.format(schedule.scheduledAt)} - ${timeFormat.format(schedule.effectiveEndAt)}',
+                          style: textTheme.bodySmall?.copyWith(color: iconColor),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.timer, size: 16, color: iconColor),
+                      const SizedBox(width: 4),
+                      Text('${schedule.durationMinutes} min', style: textTheme.bodySmall?.copyWith(color: iconColor)),
+                    ],
+                  ),
                 ],
               ),
               if (schedule.activityCount > 0) ...[
