@@ -25,7 +25,7 @@ void main() async {
 
   final algorithm = Ed25519();
   final keyPair = await algorithm.newKeyPair();
-  final keyPairData = await keyPair.extract() as SimpleKeyPairData;
+  final keyPairData = await keyPair.extract();
   final seedBytes = keyPairData.bytes; // 32-byte seed
   final publicKeyBytes = keyPairData.publicKey.bytes; // 32 bytes
 

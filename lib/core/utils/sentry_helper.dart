@@ -104,8 +104,8 @@ class SentryHelper {
       data: {
         'method': method,
         'url': url,
-        if (statusCode != null) 'status_code': statusCode,
-        if (reason != null) 'reason': reason,
+        'status_code': ?statusCode,
+        'reason': ?reason,
       },
     );
   }

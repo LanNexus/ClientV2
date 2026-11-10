@@ -22,7 +22,7 @@ class _WelcomeSetupPageState extends State<WelcomeSetupPage> with SingleTickerPr
   final AppSettingsService _settingsService = AppSettingsService();
 
   int _currentPage = 0;
-  String _selectedSection = 'top';
+  final String _selectedSection = 'top';
   bool _isLoading = false;
   bool _showBootScreen = true;
   late AnimationController _fadeController;
@@ -172,7 +172,7 @@ class _WelcomeSetupPageState extends State<WelcomeSetupPage> with SingleTickerPr
               decoration: BoxDecoration(
                 color: colorScheme.surfaceContainerLow,
                 boxShadow: [
-                  BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 8, offset: const Offset(0, -2)),
+                  BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 8, offset: const Offset(0, -2)),
                 ],
               ),
               child: Row(
@@ -246,7 +246,7 @@ class _WelcomeSetupPageState extends State<WelcomeSetupPage> with SingleTickerPr
         Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            color: colorScheme.primary.withOpacity(0.1),
+            color: colorScheme.primary.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Icon(icon, size: 24, color: colorScheme.primary),

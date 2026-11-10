@@ -11,9 +11,8 @@ class AvatarSyncCoordinatorService {
   StreamSubscription<dynamic>? _userSubscription;
   bool _isHandlingConflict = false;
 
-  AvatarSyncCoordinatorService({required AuthService authService, required GoRouter router})
-    : _authService = authService,
-      _router = router;
+  AvatarSyncCoordinatorService({required this._authService, required GoRouter router})
+    : _router = router;
 
   /// Start listening to user changes and check avatar sync when user data arrives
   void startListening() {

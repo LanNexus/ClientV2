@@ -35,11 +35,12 @@ class _DebugSharedPrefsPageState extends State<DebugSharedPrefsPage> {
       final dir = await getApplicationSupportDirectory();
       path = '${dir.path}${Platform.pathSeparator}shared_preferences.json';
     } catch (_) {}
-    if (mounted)
+    if (mounted) {
       setState(() {
         _entries = all;
         _filePath = path;
       });
+    }
   }
 
   @override

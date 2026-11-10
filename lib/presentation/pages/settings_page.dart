@@ -58,11 +58,12 @@ class _SettingsPageState extends State<SettingsPage> {
     _devToolsState.addListener(_onDevToolsStateChanged);
     _loadSettings();
     PackageInfo.fromPlatform().then((info) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _appVersion = info.version;
           _buildNumber = info.buildNumber;
         });
+      }
     });
   }
 
@@ -623,7 +624,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     _debugRow('Maintenance', server.maintenance ? 'Yes' : 'No', colorScheme, textTheme),
                     _debugRow(
                       'Last Seen',
-                      '${server.lastSeen.toLocal().toIso8601String().replaceFirst('T', ' ').substring(0, 19)}',
+                      server.lastSeen.toLocal().toIso8601String().replaceFirst('T', ' ').substring(0, 19),
                       colorScheme,
                       textTheme,
                     ),

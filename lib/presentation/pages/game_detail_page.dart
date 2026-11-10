@@ -686,7 +686,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                           layoutBuilder: (currentChild, previousChildren) {
                             return Stack(
                               alignment: Alignment.center,
-                              children: [...previousChildren, if (currentChild != null) currentChild],
+                              children: [...previousChildren, ?currentChild],
                             );
                           },
                           child: _isGameRunning
@@ -989,7 +989,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                     width: double.infinity,
                                     child: Stack(
                                       alignment: Alignment.center,
-                                      children: [...previousChildren, if (currentChild != null) currentChild],
+                                      children: [...previousChildren, ?currentChild],
                                     ),
                                   );
                                 },

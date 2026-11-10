@@ -1617,9 +1617,7 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
             _incomingCallId = callId;
             _statusMessage = 'Incoming call';
             shouldAlertIncoming = true;
-          } else if (_activeCallId == null) {
-            _activeCallId = callId;
-          }
+          } else _activeCallId ??= callId;
         }
         break;
       case CallStateEnum.ACCEPTED:

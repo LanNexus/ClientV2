@@ -8,9 +8,8 @@ class VoipConfigService {
   final DioClient _dioClient;
   final AuthService _authService;
 
-  VoipConfigService({required DioClient dioClient, required AuthService authService})
-    : _dioClient = dioClient,
-      _authService = authService;
+  VoipConfigService({required this._dioClient, required AuthService authService})
+    : _authService = authService;
 
   /// Fetch VoIP server configuration from the API
   Future<VoipServerConfig?> fetchConfig(String baseUrl) async {

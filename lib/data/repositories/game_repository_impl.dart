@@ -25,8 +25,8 @@ class GameRepositoryImpl implements GameRepository {
     this._dataSource,
     this._storageService,
     this._imageCacheService, {
-    ApiGameDataSource? apiDataSource,
-  }) : _apiDataSource = apiDataSource;
+    this._apiDataSource,
+  });
 
   /// Check if we're in offline mode (no API datasource available)
   bool get isOfflineMode => _apiDataSource == null;

@@ -696,7 +696,7 @@ class _SettingsAudioSectionState extends State<SettingsAudioSection> {
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String?>(
-                value: effectiveSelectedInputId,
+                initialValue: effectiveSelectedInputId,
                 decoration: const InputDecoration(labelText: 'Microphone', border: OutlineInputBorder()),
                 items: [
                   const DropdownMenuItem<String?>(value: null, child: Text('System default')),
@@ -713,7 +713,7 @@ class _SettingsAudioSectionState extends State<SettingsAudioSection> {
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String?>(
-                value: effectiveSelectedOutputId,
+                initialValue: effectiveSelectedOutputId,
                 decoration: const InputDecoration(labelText: 'Speaker', border: OutlineInputBorder()),
                 items: [
                   const DropdownMenuItem<String?>(value: null, child: Text('System default')),

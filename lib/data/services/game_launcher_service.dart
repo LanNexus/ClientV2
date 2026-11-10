@@ -37,9 +37,8 @@ class GameLauncherService {
   /// Receives the server future and game name; returns null if cancelled.
   Future<GameServerInfo?> Function(Future<GameServerInfo> future, String gameName)? _bootingDialogCallback;
 
-  GameLauncherService(this._jsExecutor, {GameSessionTrackingService? sessionTracker, GameRepository? repository})
-    : _sessionTracker = sessionTracker,
-      _repository = repository ?? _createDummyRepository() {
+  GameLauncherService(this._jsExecutor, {this._sessionTracker, GameRepository? repository})
+    : _repository = repository ?? _createDummyRepository() {
     _setupCallbacks();
   }
 

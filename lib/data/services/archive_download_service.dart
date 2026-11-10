@@ -145,10 +145,10 @@ Future<void> _downloadExtractWorkerEntry(List<dynamic> args) async {
       // ── ZIP / unknown: download to temp file, then extract ────────────
       final tempPath = '$extractPath.tmp';
       tempFile = File(tempPath);
-      await tempFile!.parent.create(recursive: true);
+      await tempFile.parent.create(recursive: true);
 
       mainPort.send({'type': 'status', 'message': 'Downloading...'});
-      final sink = tempFile!.openWrite();
+      final sink = tempFile.openWrite();
       int received = 0;
       try {
         await for (final chunk in response.stream) {

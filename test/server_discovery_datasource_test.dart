@@ -12,8 +12,9 @@ void main() {
     final subscription = responder.listen((event) {
       if (event != RawSocketEvent.read) return;
       final datagram = responder.receive();
-      if (datagram == null || utf8.decode(datagram.data) != 'lannexus://get_ip')
+      if (datagram == null || utf8.decode(datagram.data) != 'lannexus://get_ip') {
         return;
+      }
       if (!probe.isCompleted) probe.complete(datagram);
       responder.send(
         utf8.encode(

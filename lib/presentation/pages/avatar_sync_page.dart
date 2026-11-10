@@ -283,13 +283,13 @@ class _AvatarOptionState extends State<_AvatarOption> {
             color: _isHovered ? widget.colorScheme.surfaceContainerHighest : widget.colorScheme.surfaceContainerLow,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: _isHovered ? widget.colorScheme.primary : widget.colorScheme.outline.withOpacity(0.2),
+              color: _isHovered ? widget.colorScheme.primary : widget.colorScheme.outline.withValues(alpha: 0.2),
               width: _isHovered ? 2 : 1,
             ),
             boxShadow: _isHovered
                 ? [
                     BoxShadow(
-                      color: widget.colorScheme.primary.withOpacity(0.2),
+                      color: widget.colorScheme.primary.withValues(alpha: 0.2),
                       blurRadius: 12,
                       offset: const Offset(0, 4),
                     ),

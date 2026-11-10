@@ -138,7 +138,6 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
     // (We also suppress during the join window to avoid race conditions.)
     if (_sipBackend.isInGroupRoom || _sipBackend.isJoiningGroupRoom) return false;
     final state = call.state;
-    if (state == null) return false;
     // Only play a ringback tone while the call is establishing/ringing.
     switch (state) {
       case CallStateEnum.CALL_INITIATION:

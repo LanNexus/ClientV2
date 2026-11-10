@@ -15,11 +15,9 @@ class SipAutoRegistrationService {
 
   SipAutoRegistrationService({
     required AuthService authService,
-    required AppSettingsService settingsService,
-    required SipBackendService sipBackend,
-  }) : _authService = authService,
-       _settingsService = settingsService,
-       _sipBackend = sipBackend {
+    required this._settingsService,
+    required this._sipBackend,
+  }) : _authService = authService {
     _voipConfigService = VoipConfigService(
       dioClient: DioClient(baseUrl: ''),
       authService: authService,

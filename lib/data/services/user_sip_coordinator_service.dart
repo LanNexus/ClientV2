@@ -14,12 +14,10 @@ class UserSipCoordinatorService {
   StreamSubscription<dynamic>? _userSubscription;
 
   UserSipCoordinatorService({
-    required AuthService authService,
+    required this._authService,
     required AppSettingsService settingsService,
-    required SipBackendService sipBackend,
-  }) : _authService = authService,
-       _settingsService = settingsService,
-       _sipBackend = sipBackend;
+    required this._sipBackend,
+  }) : _settingsService = settingsService;
 
   /// Start listening to user changes and auto-register SIP when user data arrives
   void startListening() {

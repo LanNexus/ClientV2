@@ -481,23 +481,21 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
             final bloc = GameBloc(repository, launcherService: launcherService)..add(LoadGames(context: context));
 
             // Start session tracking monitoring when games are loaded
-            if (sessionTracker != null) {
-              final tracker = sessionTracker; // Capture in non-nullable variable
-              bloc.stream.listen(
-                (state) {
-                  if (state is GameLoaded) {
-                    tracker.startMonitoring(state.games);
-                  }
-                },
-                onError: (error, stackTrace) {
-                  Sentry.captureException(
-                    error,
-                    stackTrace: stackTrace,
-                    hint: Hint.withMap({'context': 'Game BLoC stream error'}),
-                  );
-                },
-              );
-            }
+            final tracker = sessionTracker; // Capture in non-nullable variable
+            bloc.stream.listen(
+              (state) {
+                if (state is GameLoaded) {
+                  tracker.startMonitoring(state.games);
+                }
+              },
+              onError: (error, stackTrace) {
+                Sentry.captureException(
+                  error,
+                  stackTrace: stackTrace,
+                  hint: Hint.withMap({'context': 'Game BLoC stream error'}),
+                );
+              },
+            );
 
             return bloc;
           },
@@ -528,7 +526,7 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
         ),
       ],
       child: Builder(
-        key: ValueKey(SystemTheme.accentColor.accent.value),
+        key: ValueKey(SystemTheme.accentColor.accent.toARGB32()),
         builder: (context) {
           // Use Windows accent color if available, otherwise fallback to pink
           final accentColor = SystemTheme.accentColor.accent;
@@ -540,7 +538,6 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
             seedColor: seedColor,
             brightness: Brightness.light,
           ).copyWith(primary: seedColor);
-          ;
 
           final darkColorScheme = ColorScheme.fromSeed(
             contrastLevel: -1,

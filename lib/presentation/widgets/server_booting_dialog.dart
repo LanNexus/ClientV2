@@ -148,7 +148,7 @@ class _ServerBootingDialogState extends State<ServerBootingDialog> with TickerPr
 
     return AnimatedBuilder(
       animation: controller,
-      builder: (_, __) => Opacity(
+      builder: (_, _) => Opacity(
         opacity: opacity.value,
         child: Transform.scale(
           scale: scale.value,
@@ -217,7 +217,7 @@ class _ServerBootingDialogState extends State<ServerBootingDialog> with TickerPr
                   // Pulsing icon
                   AnimatedBuilder(
                     animation: _iconPulse,
-                    builder: (_, __) => Transform.scale(
+                    builder: (_, _) => Transform.scale(
                       scale: 0.88 + 0.12 * _iconPulse.value,
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 400),

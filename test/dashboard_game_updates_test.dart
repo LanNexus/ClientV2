@@ -1,5 +1,4 @@
-import 'dart:ui' show PointerDeviceKind;
-
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -35,6 +34,132 @@ class _Catalogue extends GameRepositoryImpl {
 }
 
 void main() {
+  testWidgets('carousel uses the mouse wheel instead of mouse dragging', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = AppSettingsService();
+    await settings.setShowInstalledOnly(false);
+    await settings.setDashboardLayoutMode('carousel');
+    await settings.setDashboardLibraryFilter('platform');
+    final repository = _Catalogue()
+      ..games = [
+        for (final type in ['steam', 'epic'])
+          for (var index = 0; index < 12; index++)
+            Game(id: '$type-$index', name: '$type game $index', type: type),
+      ];
+    final bloc = GameBloc(repository);
+    addTearDown(bloc.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.windows),
+        home: BlocProvider.value(
+          value: bloc,
+          child: const Scaffold(body: DashboardPage()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final carousel = find.byKey(const ValueKey('group-carousel-Steam'));
+    final controller = tester.widget<CarouselView>(carousel).controller!;
+    final scrollbar = find.ancestor(
+      of: carousel,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Scrollbar && widget.controller == controller,
+      ),
+    );
+    expect(scrollbar, findsOneWidget);
+    expect(tester.widget<Scrollbar>(scrollbar).thumbVisibility, isTrue);
+    final carouselView = tester.widget<CarouselView>(carousel);
+    expect(
+      carouselView.flexWeights!.first,
+      lessThan(carouselView.flexWeights![1]),
+    );
+    expect(
+      carouselView.flexWeights!.last,
+      lessThan(carouselView.flexWeights![1]),
+    );
+    final outerScroll = tester.state<ScrollableState>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('source-list-platform')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    final location = tester.getTopLeft(carousel) + const Offset(250, 10);
+
+    Future<void> scroll(double delta) async {
+      await tester.sendEventToBinding(
+        PointerScrollEvent(position: location, scrollDelta: Offset(0, delta)),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await scroll(120);
+    expect(controller.offset, greaterThan(0));
+    expect(outerScroll.position.pixels, 0);
+    await scroll(-120);
+    expect(controller.offset, 0);
+
+    controller.jumpTo(500);
+    await tester.pumpAndSettle();
+    final cards = find.descendant(
+      of: carousel,
+      matching: find.byType(GameCard),
+    );
+    final widths = cards
+        .evaluate()
+        .map((element) => tester.getSize(find.byWidget(element.widget)).width)
+        .where((width) => width > 1)
+        .toList();
+    final widest = widths.reduce((a, b) => a > b ? a : b);
+    expect(widths.first, lessThan(widest * 0.7));
+    expect(widths.last, lessThan(widest * 0.7));
+    expect(widest, greaterThan(150));
+    controller.jumpTo(0);
+    await tester.pumpAndSettle();
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: location);
+    await mouse.down(location);
+    await mouse.moveBy(const Offset(-200, 0));
+    await mouse.up();
+    await tester.pumpAndSettle();
+    expect(controller.offset, 0);
+    await mouse.removePointer();
+
+    final thumbLocation = tester.getBottomLeft(carousel) + const Offset(30, -4);
+    final scrollbarMouse = await tester.createGesture(
+      kind: PointerDeviceKind.mouse,
+    );
+    await scrollbarMouse.addPointer(location: thumbLocation);
+    await scrollbarMouse.down(thumbLocation);
+    await scrollbarMouse.moveBy(const Offset(100, 0));
+    await scrollbarMouse.up();
+    await tester.pumpAndSettle();
+    expect(controller.offset, greaterThan(0));
+    await scrollbarMouse.removePointer();
+    controller.jumpTo(0);
+    await tester.pumpAndSettle();
+
+    await tester.dragFrom(location, const Offset(-200, 0));
+    await tester.pumpAndSettle();
+    expect(controller.offset, greaterThan(0));
+
+    for (
+      var index = 0;
+      index < 30 && outerScroll.position.pixels == 0;
+      index++
+    ) {
+      await scroll(120);
+    }
+    expect(outerScroll.position.pixels, greaterThan(0));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   for (final (layout, filter, edge) in [
     ('cards', 'all', 'left'),
     ('cards', 'all', 'right'),

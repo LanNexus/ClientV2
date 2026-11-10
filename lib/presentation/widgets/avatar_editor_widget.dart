@@ -452,12 +452,12 @@ class _AvatarEditorWidgetState extends State<AvatarEditorWidget> {
           Expanded(
             child: Builder(
               builder: (context) {
-                const _lanNexusAllowedUsers = {'TerryTel', 'SamDems'};
+                const lanNexusAllowedUsers = {'TerryTel', 'SamDems'};
                 final effectiveUsername = widget.seed ?? widget.avatarProvider.prefs?.getString('user_name') ?? '';
                 final availableGraphics = AvataaarsClothingGraphic.values
                     .where(
                       (g) =>
-                          g != AvataaarsClothingGraphic.lanNexus || _lanNexusAllowedUsers.contains(effectiveUsername),
+                          g != AvataaarsClothingGraphic.lanNexus || lanNexusAllowedUsers.contains(effectiveUsername),
                     )
                     .toList();
                 return ListView.builder(
@@ -533,7 +533,7 @@ class _AvatarEditorWidgetState extends State<AvatarEditorWidget> {
     ];
 
     // Check if current color is in predefined palette
-    final isCustomColor = !colors.any((color) => color.value == currentColor.value);
+    final isCustomColor = !colors.any((color) => color.toARGB32() == currentColor.toARGB32());
 
     return GridView.builder(
       padding: const EdgeInsets.all(16),
@@ -564,7 +564,7 @@ class _AvatarEditorWidgetState extends State<AvatarEditorWidget> {
         }
 
         final color = colors[index];
-        final isSelected = currentColor.value == color.value;
+        final isSelected = currentColor.toARGB32() == color.toARGB32();
         return GestureDetector(
           onTap: () => onColorChanged(color),
           child: Container(
@@ -572,7 +572,7 @@ class _AvatarEditorWidgetState extends State<AvatarEditorWidget> {
               color: color,
               shape: BoxShape.circle,
               border: Border.all(
-                color: isSelected ? Theme.of(context).colorScheme.primary : Colors.grey.withOpacity(0.3),
+                color: isSelected ? Theme.of(context).colorScheme.primary : Colors.grey.withValues(alpha: 0.3),
                 width: isSelected ? 4 : 2,
               ),
             ),
@@ -611,7 +611,7 @@ class _AvatarEditorWidgetState extends State<AvatarEditorWidget> {
                       decoration: BoxDecoration(
                         color: selectedColor,
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.grey.withOpacity(0.3), width: 2),
+                        border: Border.all(color: Colors.grey.withValues(alpha: 0.3), width: 2),
                       ),
                     ),
                     const SizedBox(height: 24),

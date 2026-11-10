@@ -1925,6 +1925,7 @@ class _CollapsiblePlatformSection extends StatefulWidget {
 class _CollapsiblePlatformSectionState
     extends State<_CollapsiblePlatformSection> {
   late bool _isExpanded;
+  final CarouselController _carouselController = CarouselController();
 
   @override
   void initState() {
@@ -1938,6 +1939,37 @@ class _CollapsiblePlatformSectionState
     if (oldWidget.isExpanded != widget.isExpanded) {
       _isExpanded = widget.isExpanded;
     }
+  }
+
+  @override
+  void dispose() {
+    _carouselController.dispose();
+    super.dispose();
+  }
+
+  void _handleCarouselPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent ||
+        event.kind != PointerDeviceKind.mouse ||
+        event.scrollDelta.dx != 0 ||
+        event.scrollDelta.dy == 0 ||
+        !_carouselController.hasClients) {
+      return;
+    }
+
+    final position = _carouselController.position;
+    final delta = axisDirectionIsReversed(position.axisDirection)
+        ? -event.scrollDelta.dy
+        : event.scrollDelta.dy;
+    final target = (position.pixels + delta).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    if (target == position.pixels) return;
+
+    GestureBinding.instance.pointerSignalResolver.register(event, (event) {
+      position.pointerScroll(delta);
+      (event as PointerScrollEvent).respond(allowPlatformDefault: false);
+    });
   }
 
   @override
@@ -2027,40 +2059,46 @@ class _CollapsiblePlatformSectionState
     if (widget.layoutMode == GameLayoutMode.carousel) {
       return ScrollConfiguration(
         behavior: const MaterialScrollBehavior().copyWith(
-          dragDevices: {
-            PointerDeviceKind.touch,
-            PointerDeviceKind.mouse,
-            PointerDeviceKind.trackpad,
-          },
+          dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.trackpad},
+          scrollbars: false,
         ),
-        child: SizedBox(
-          height: 334,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              const cardWidth = 180.0;
-              const spacing = 16.0;
-              final fullCardCount = math.max(
-                1,
-                (constraints.maxWidth / (cardWidth + spacing)).round() - 1,
-              );
+        child: Listener(
+          onPointerSignal: _handleCarouselPointerSignal,
+          child: SizedBox(
+            height: 334,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                const cardWidth = 180.0;
+                const spacing = 16.0;
+                final fullCardCount = math.max(
+                  1,
+                  (constraints.maxWidth / (cardWidth + spacing) - 2 / 3)
+                      .round(),
+                );
 
-              return CarouselView.weightedBuilder(
-                key: ValueKey('group-carousel-${widget.title}'),
-                flexWeights: [1, ...List.filled(fullCardCount-1, 1), 1],
-                itemCount: widget.games.length,
-                itemBuilder: (context, index) => Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: spacing / 2,
-                    vertical: 32,
+                return Scrollbar(
+                  controller: _carouselController,
+                  thumbVisibility: true,
+                  child: CarouselView.weightedBuilder(
+                    key: ValueKey('group-carousel-${widget.title}'),
+                    controller: _carouselController,
+                    flexWeights: [1, ...List.filled(fullCardCount, 3), 1],
+                    itemCount: widget.games.length,
+                    itemBuilder: (context, index) => Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: spacing / 2,
+                        vertical: 32,
+                      ),
+                      child: widget.itemBuilder(
+                        context,
+                        widget.games[index],
+                        const AlwaysStoppedAnimation<double>(1),
+                      ),
+                    ),
                   ),
-                  child: widget.itemBuilder(
-                    context,
-                    widget.games[index],
-                    const AlwaysStoppedAnimation<double>(1),
-                  ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       );

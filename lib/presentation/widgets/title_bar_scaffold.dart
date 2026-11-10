@@ -38,7 +38,7 @@ class TitleBarScaffold extends StatelessWidget {
       body: Column(
         children: [
           CustomTitleBar(title: title, leading: leading),
-          if (appBar != null) appBar!,
+          ?appBar,
           Expanded(child: body),
         ],
       ),

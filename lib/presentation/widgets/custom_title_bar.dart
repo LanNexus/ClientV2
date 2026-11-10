@@ -85,7 +85,7 @@ class WindowsTitleBar extends StatefulWidget {
   final Color foregroundColor;
   final Widget? leading;
 
-  const WindowsTitleBar({
+  const WindowsTitleBar({super.key, 
     required this.title,
     required this.backgroundColor,
     required this.foregroundColor,
@@ -313,7 +313,7 @@ class MacOSTitleBar extends StatelessWidget {
   final Color foregroundColor;
   final Widget? leading;
 
-  const MacOSTitleBar({
+  const MacOSTitleBar({super.key, 
     required this.title,
     required this.backgroundColor,
     required this.foregroundColor,
@@ -335,7 +335,7 @@ class MacOSTitleBar extends StatelessWidget {
         ),
         child: Row(
           children: [
-            if (leading != null) leading!,
+            ?leading,
             // Draggable title area
             Expanded(
               child: GestureDetector(
@@ -456,7 +456,7 @@ class LinuxTitleBar extends StatelessWidget {
   final Widget? leading;
   final Future<bool> isUbuntuFuture;
 
-  const LinuxTitleBar({
+  const LinuxTitleBar({super.key, 
     required this.title,
     required this.backgroundColor,
     required this.foregroundColor,
@@ -475,7 +475,7 @@ class LinuxTitleBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          if (leading != null) leading!,
+          ?leading,
           Expanded(
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
