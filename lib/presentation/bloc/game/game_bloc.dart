@@ -192,6 +192,7 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       final allGames = await sourceRepository.getGames(fetchFromApi: true, offlineMode: false, installedOnly: false);
       if (generation != _loadGeneration || emit.isDone) return;
       final sortedAll = _sortGames(allGames);
+      launcherService?.sessionTracker?.startMonitoring(sortedAll);
 
       List<Game> displayGames;
       int hiddenCount = 0;

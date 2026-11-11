@@ -12,10 +12,24 @@ import 'package:lannexus/data/services/auth_service.dart';
 import 'package:lannexus/data/services/credential_vault.dart';
 import 'package:lannexus/data/services/game_storage_service.dart';
 import 'package:lannexus/data/services/game_websocket_service.dart';
+import 'package:lannexus/data/services/game_run_tracking_service.dart';
+import 'package:lannexus/data/services/game_process_identity.dart';
+import 'package:lannexus/data/services/game_session_tracking_service.dart';
+import 'package:lannexus/data/services/game_launcher_service.dart';
+import 'package:lannexus/data/services/js_script_executor_service.dart';
 import 'package:lannexus/data/services/image_cache_service.dart';
 import 'package:lannexus/presentation/bloc/game/game_bloc.dart';
 import 'package:lannexus/presentation/bloc/game/game_event.dart';
 import 'package:lannexus/presentation/bloc/game/game_state.dart';
+
+class _Scripts implements JsScriptExecutorService {
+  @override
+  void registerCallback(String name, DartCallback callback) {}
+  @override
+  void unregisterCallback(String name) {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _Vault implements CredentialVault {
   final _values = <String, String>{};
@@ -41,6 +55,8 @@ class _LanServer {
   List<Map<String, dynamic>> games = [];
   int? rejectCode;
   bool sendReady = true;
+  bool acknowledgeTracking = true;
+  final trackingMessages = <Map<String, dynamic>>[];
   String? redirect;
   int gameRequests = 0;
   Completer<void>? holdGames;
@@ -65,7 +81,24 @@ class _LanServer {
       }
       final socket = await WebSocketTransformer.upgrade(request);
       sockets.add(socket);
-      socket.listen((_) {}, onError: (Object error) {});
+      socket.listen((raw) {
+        final message = jsonDecode(raw as String) as Map<String, dynamic>;
+        trackingMessages.add(message);
+        if (acknowledgeTracking) {
+          final payload = message['payload'] as Map<String, dynamic>;
+          socket.add(
+            jsonEncode({
+              'type': 'tracking:ack',
+              'payload': {
+                ...payload,
+                'operation': message['type'],
+                'sessionId': 1,
+                'status': message['type'] == 'tracking:stop' ? 'ended' : 'active',
+              },
+            }),
+          );
+        }
+      }, onError: (Object error) {});
       if (rejectCode != null) {
         await socket.close(rejectCode);
       } else if (sendReady) {
@@ -146,6 +179,211 @@ void main() {
     sessionToken: token ?? () async => 'desktop-session',
     reconnectDelay: const Duration(milliseconds: 20),
   );
+
+  test('process run identity survives reload but distinguishes PID reuse, machines, players and games', () {
+    String identity({
+      String installationId = 'c2d0cfc1-d374-4f34-9513-d2e5ad6a8878',
+      int pid = 123,
+      String start = '638983000000000000',
+      String gameId = 'published',
+      String server = 'http://localhost:3000',
+      int owner = 42,
+    }) => GameProcessIdentity.deriveRunId(
+      installationId: installationId,
+      pid: pid,
+      processStart: start,
+      gameId: gameId,
+      serverOrigin: server,
+      ownerId: owner,
+    );
+    final first = identity();
+    expect(first, matches(RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')));
+    expect(identity(), first);
+    for (final other in [
+      identity(start: '638983000000000001'),
+      identity(pid: 124),
+      identity(installationId: 'c2d0cfc1-d374-4f34-9513-d2e5ad6a8879'),
+      identity(gameId: 'other'),
+      identity(server: 'http://other:3000'),
+      identity(owner: 43),
+    ]) {
+      expect(other, isNot(first));
+    }
+  });
+
+  test('installation identity is saved and process metadata is stable across observations', () async {
+    final start = await readGameProcessStart(pid);
+    expect(start, isNotNull);
+    expect(await readGameProcessStart(pid), start);
+    final first = await GameProcessIdentity.runId(
+      pid: pid,
+      processStart: start!,
+      gameId: 'published',
+      serverOrigin: server.origin,
+      ownerId: 42,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    final installationId = prefs.getString('game_tracking_installation_id');
+    expect(installationId, isNotNull);
+    expect(
+      GameProcessIdentity.deriveRunId(
+        installationId: installationId!,
+        pid: pid,
+        processStart: start,
+        gameId: 'published',
+        serverOrigin: server.origin,
+        ownerId: 42,
+      ),
+      first,
+    );
+  }, skip: !Platform.isWindows);
+
+  test('disposing and recreating a desktop reporter resumes the run without sending a stop', () async {
+    final socket = service();
+    addTearDown(socket.dispose);
+    await socket.connect();
+    await _until(() => socket.isConnected);
+    final runId = GameProcessIdentity.deriveRunId(
+      installationId: 'c2d0cfc1-d374-4f34-9513-d2e5ad6a8878',
+      pid: 123,
+      processStart: '638983000000000000',
+      gameId: 'published',
+      serverOrigin: server.origin,
+      ownerId: 42,
+    );
+    final first = GameRunTrackingService(socket: socket, trackingEnabled: () async => true, ownerId: () => 42);
+    first.startRun(runId: runId, gameId: 'published');
+    await _until(() => server.trackingMessages.isNotEmpty);
+    await first.dispose();
+    final second = GameRunTrackingService(socket: socket, trackingEnabled: () async => true, ownerId: () => 42);
+    addTearDown(second.dispose);
+    second.startRun(runId: runId, gameId: 'published');
+    await _until(() => server.trackingMessages.where((message) => message['type'] == 'tracking:start').length == 2);
+    expect(server.trackingMessages.any((message) => message['type'] == 'tracking:stop'), isFalse);
+    for (final message in server.trackingMessages) {
+      expect(message['payload']['runId'], runId);
+    }
+    second.stopRun(runId);
+    await _until(() => server.trackingMessages.last['type'] == 'tracking:stop');
+  });
+
+  test(
+    'tracking sends heartbeats on the existing authenticated socket and resyncs the same run after reconnect',
+    () async {
+      final socket = service();
+      final reporter = GameRunTrackingService(
+        socket: socket,
+        trackingEnabled: () async => true,
+        ownerId: () => 42,
+        heartbeatInterval: const Duration(milliseconds: 40),
+      );
+      addTearDown(() async {
+        await reporter.dispose();
+        await socket.dispose();
+      });
+      await socket.connect();
+      await _until(() => socket.isConnected);
+      final runId = createGameRunId();
+      reporter.startRun(runId: runId, gameId: 'published');
+      await _until(() => server.trackingMessages.any((message) => message['type'] == 'tracking:heartbeat'));
+      expect(server.trackingMessages.first['type'], 'tracking:start');
+      final before = server.trackingMessages.length;
+      await server.sockets.single.close();
+      await _until(() => server.sockets.length == 2 && socket.isConnected && server.trackingMessages.length > before);
+      for (final message in server.trackingMessages) {
+        expect(message['payload'], {'runId': runId, 'gameId': 'published'});
+      }
+      expect(server.upgrades.length, 2);
+      reporter.stopRun(runId);
+      await _until(() => server.trackingMessages.last['type'] == 'tracking:stop');
+    },
+  );
+
+  test('a stop while disconnected is retried until its terminal acknowledgement arrives', () async {
+    server.acknowledgeTracking = false;
+    final socket = service();
+    final reporter = GameRunTrackingService(socket: socket, trackingEnabled: () async => true, ownerId: () => 42);
+    addTearDown(() async {
+      await reporter.dispose();
+      await socket.dispose();
+    });
+    await socket.connect();
+    await _until(() => socket.isConnected);
+    final runId = createGameRunId();
+    reporter.startRun(runId: runId, gameId: 'published');
+    await _until(() => server.trackingMessages.isNotEmpty);
+    await socket.disconnect();
+    reporter.stopRun(runId);
+    await reporter.sync();
+    expect(server.trackingMessages.length, 1);
+    await socket.connect();
+    await _until(() => server.trackingMessages.length == 2);
+    expect(server.trackingMessages.last['type'], 'tracking:stop');
+    // An old start acknowledgement cannot remove a pending stop.
+    server.event('tracking:ack', {'runId': runId, 'gameId': 'published', 'status': 'active'});
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    await reporter.sync();
+    await _until(() => server.trackingMessages.length == 3);
+    expect(server.trackingMessages.last['type'], 'tracking:stop');
+    server.event('tracking:ack', {'runId': runId, 'gameId': 'published', 'status': 'ended'});
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await reporter.sync();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(server.trackingMessages.length, 3);
+  });
+
+  test('tracking respects opt-out and never replays another player runs', () async {
+    final socket = service();
+    var enabled = false;
+    int? owner = 42;
+    final reporter = GameRunTrackingService(socket: socket, trackingEnabled: () async => enabled, ownerId: () => owner);
+    addTearDown(() async {
+      await reporter.dispose();
+      await socket.dispose();
+    });
+    await socket.connect();
+    await _until(() => socket.isConnected);
+    final runId = createGameRunId();
+    reporter.startRun(runId: runId, gameId: 'published');
+    await reporter.sync();
+    expect(server.trackingMessages, isEmpty);
+    enabled = true;
+    await reporter.sync();
+    await _until(() => server.trackingMessages.isNotEmpty);
+    final count = server.trackingMessages.length;
+    enabled = false;
+    await reporter.sync();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(server.trackingMessages.length, count);
+    owner = 99;
+    enabled = true;
+    await reporter.sync();
+    reporter.stopRun(runId);
+    await reporter.sync();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(server.trackingMessages.length, count);
+  });
+
+  test('a terminal tracking error stops retries but leaves live game updates connected', () async {
+    final socket = service();
+    final reporter = GameRunTrackingService(socket: socket, trackingEnabled: () async => true, ownerId: () => 42);
+    addTearDown(() async {
+      await reporter.dispose();
+      await socket.dispose();
+    });
+    await socket.connect();
+    await _until(() => socket.isConnected);
+    final runId = createGameRunId();
+    reporter.startRun(runId: runId, gameId: 'unknown');
+    await _until(() => server.trackingMessages.isNotEmpty);
+    server.event('tracking:error', {'runId': runId, 'code': 'NOT_FOUND', 'message': 'Game not found'});
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    final count = server.trackingMessages.length;
+    await reporter.sync();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(server.trackingMessages.length, count);
+    expect(socket.isConnected, true);
+  });
 
   test('native /ws delivers created, updated and deleted payloads after auth ready', () async {
     final socket = service();
@@ -349,6 +587,39 @@ void main() {
     expect(jsonDecode(prefs.getString('cached_games')!), isEmpty);
     await source.auth.disconnect();
     await _until(() => !source.api.webSocketService.isConnected);
+  });
+
+  test('returning to discovery clears games and detaches the server without disposing the reusable tracker', () async {
+    await AppSettingsService().setShowInstalledOnly(false);
+    server.games = [
+      {'id': 'old', 'name': 'Old LAN', 'type': 'custom'},
+    ];
+    final first = await repository(server);
+    final tracker = GameSessionTrackingService(
+      baseUrl: first.api.baseUrl,
+      webSocketService: first.api.webSocketService,
+    );
+    final launcher = GameLauncherService(_Scripts(), sessionTracker: tracker, repository: first.repository);
+    final bloc = GameBloc(first.repository, launcherService: launcher)..add(const LoadGames());
+    addTearDown(() async {
+      await bloc.close();
+      await tracker.dispose();
+      launcher.dispose();
+    });
+    await _until(() => bloc.state is GameLoaded && first.api.webSocketService.isConnected);
+    bloc.updateRepository(GameRepositoryImpl(GameDataSource(), GameStorageService(), ImageCacheService()));
+    bloc.add(const ClearGames());
+    await first.auth.disconnect();
+    await _until(() => bloc.state is GameInitial && !first.api.webSocketService.isConnected);
+    expect(tracker.baseUrl, 'http://offline');
+    expect(() => tracker.startMonitoring([]), returnsNormally);
+
+    final next = await repository(server);
+    bloc.updateRepository(next.repository);
+    bloc.add(const LoadGames());
+    await _until(() => bloc.state is GameLoaded && next.api.webSocketService.isConnected);
+    expect((bloc.state as GameLoaded).games.single.id, 'old');
+    expect(tracker.baseUrl, next.api.baseUrl);
   });
 
   test('server switching discards an in-flight old catalogue and closes the old socket', () async {

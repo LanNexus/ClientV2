@@ -55,6 +55,11 @@ class GameLauncherService {
       (_repository as GameRepositoryImpl).apiDataSource?.dispose();
     }
     _repository = newRepository;
+    final api = newRepository is GameRepositoryImpl ? newRepository.apiDataSource : null;
+    _sessionTracker?.updateConnection(
+      baseUrl: api?.baseUrl ?? 'http://offline',
+      webSocketService: api?.webSocketService,
+    );
   }
 
   /// Get the session tracker (null if not available)

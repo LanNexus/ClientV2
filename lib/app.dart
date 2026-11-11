@@ -461,6 +461,7 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
               }
               sessionTracker = GameSessionTrackingService(
                 baseUrl: baseUrl,
+                webSocketService: apiDataSource?.webSocketService,
                 onGameStopped: (game) async {
                   await launcherService?.executeStopScript(game);
                   await launcherService?.unassignGameKeyIfNeeded(game.id);
@@ -479,23 +480,6 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
 
             launcherService = GameLauncherService(jsExecutor, sessionTracker: sessionTracker, repository: repository);
             final bloc = GameBloc(repository, launcherService: launcherService)..add(LoadGames(context: context));
-
-            // Start session tracking monitoring when games are loaded
-            final tracker = sessionTracker; // Capture in non-nullable variable
-            bloc.stream.listen(
-              (state) {
-                if (state is GameLoaded) {
-                  tracker.startMonitoring(state.games);
-                }
-              },
-              onError: (error, stackTrace) {
-                Sentry.captureException(
-                  error,
-                  stackTrace: stackTrace,
-                  hint: Hint.withMap({'context': 'Game BLoC stream error'}),
-                );
-              },
-            );
 
             return bloc;
           },

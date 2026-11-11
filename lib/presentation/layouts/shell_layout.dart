@@ -246,22 +246,12 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
           title: const Text('Server Discovery'),
           selected: isOnDiscovery,
           onTap: () async {
+            final gameBloc = context.read<GameBloc>();
+            final router = GoRouter.of(context);
             if (!widget.isPermanent) {
               Navigator.pop(context);
             }
             if (!isOnDiscovery) {
-              // Access gameBloc from context
-              final gameBloc = context.read<GameBloc>();
-
-              if (gameBloc.repository is GameRepositoryImpl) {
-                final repository = gameBloc.repository as GameRepositoryImpl;
-                repository.apiDataSource?.dispose();
-              }
-
-              if (gameBloc.launcherService?.sessionTracker != null) {
-                await gameBloc.launcherService!.sessionTracker!.dispose();
-              }
-
               try {
                 final authService = AuthService();
                 await authService.dispose(sipBackend);
@@ -270,10 +260,6 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
                 await bridgesService.disconnect();
               } catch (e) {
                 debugPrint('Error during SIP/user cleanup: $e');
-              }
-
-              if (gameBloc.repository is GameRepositoryImpl) {
-                (gameBloc.repository as GameRepositoryImpl).dispose();
               }
 
               final dataSource = GameDataSource();
@@ -286,7 +272,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar> with Autom
 
               SelectedServer.server = null;
               gameBloc.add(const ClearGames());
-              context.go('/');
+              router.go('/');
             }
           },
         ),

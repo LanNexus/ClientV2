@@ -1,11 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import '../../domain/entities/game.dart';
 import 'auth_service.dart';
 import 'app_settings_service.dart';
+import 'game_run_tracking_service.dart';
+import 'game_process_identity.dart';
+import 'game_websocket_service.dart';
+import 'steam_game_tracking_service.dart';
 
 /// Represents an active game session being tracked
 class GameSession {
@@ -13,8 +17,9 @@ class GameSession {
   final int pid;
   final DateTime startTime;
   final List<String> executableNames;
+  final String runId;
+  final String processStart;
   Timer? monitorTimer;
-  Timer? pingTimer;
   bool hasEnded;
 
   GameSession({
@@ -22,16 +27,22 @@ class GameSession {
     required this.pid,
     required this.startTime,
     required this.executableNames,
+    required this.runId,
+    required this.processStart,
     this.hasEnded = false,
   });
 }
 
 /// Service for tracking game sessions and communicating with the API
 class GameSessionTrackingService {
-  final String baseUrl;
-  final AuthService _authService;
-  final AppSettingsService _settingsService;
-  final Dio dio;
+  String baseUrl;
+  GameRunTrackingService? _reporter;
+  GameWebSocketService? _webSocketService;
+  final Set<String> _reportedRuns = {};
+  int _monitorGeneration = 0;
+  bool _disposed = false;
+  bool _checkingProcesses = false;
+  final SteamGameTrackingService _steamTracker = SteamGameTrackingService();
   final Future<void> Function(Game game)? onGameStopped;
 
   // Map of game ID to active sessions
@@ -58,16 +69,42 @@ class GameSessionTrackingService {
   // These are treated as trusted roots for matching all related processes.
   final Map<String, Set<String>> _runtimeKnownDirsByGameId = {};
 
-  GameSessionTrackingService({required this.baseUrl, Dio? dio, this.onGameStopped})
-    : dio = dio ?? Dio(),
-      _authService = AuthService(),
-      _settingsService = AppSettingsService();
+  GameSessionTrackingService({required this.baseUrl, GameWebSocketService? webSocketService, this.onGameStopped}) {
+    updateConnection(baseUrl: baseUrl, webSocketService: webSocketService);
+  }
+
+  void updateConnection({required String baseUrl, required GameWebSocketService? webSocketService}) {
+    if (_disposed) throw StateError('Game session tracking has been disposed');
+    if (this.baseUrl == baseUrl && identical(_webSocketService, webSocketService)) return;
+    ++_monitorGeneration;
+    final oldReporter = _reporter;
+    if (oldReporter != null) unawaited(oldReporter.dispose());
+    this.baseUrl = baseUrl;
+    _webSocketService = webSocketService;
+    _reporter = null;
+    _reportedRuns.clear();
+    _gamesLibrary = [];
+    _executableToGameMap.clear();
+    if (webSocketService != null) {
+      final auth = AuthService();
+      _reporter = GameRunTrackingService(
+        socket: webSocketService,
+        trackingEnabled: AppSettingsService().getStatsTracking,
+        ownerId: () => auth.activeOrigin == AuthService.canonicalOrigin(baseUrl) ? auth.currentUser?.id : null,
+      );
+    }
+  }
 
   /// Start continuous monitoring of all games
   /// Call this with your game library to enable automatic tracking
   void startMonitoring(List<Game> games) {
+    if (_disposed) throw StateError('Game session tracking has been disposed');
     _gamesLibrary = games;
     _buildExecutableMap();
+    final gameIds = games.map((game) => game.id).toSet();
+    for (final session in _activeSessions.values) {
+      if (gameIds.contains(session.gameId)) _reportRun(session);
+    }
 
     // Prime runtime mappings from configured .lnk files so cold-start
     // detection (app starts after game) can still match target executables.
@@ -150,6 +187,7 @@ class GameSessionTrackingService {
   }
 
   Future<void> _primeRuntimePathsFromConfiguredShortcuts() async {
+    final generation = _monitorGeneration;
     if (!Platform.isWindows) {
       return;
     }
@@ -159,6 +197,7 @@ class GameSessionTrackingService {
       final shortcuts = _getConfiguredShortcutPaths(game);
       for (final shortcutPath in shortcuts) {
         final target = await _resolveWindowsShortcutTarget(shortcutPath);
+        if (generation != _monitorGeneration) return;
         if (target != null && target.isNotEmpty) {
           registerRuntimeExecutablePath(game.id, target, rebuildMap: false);
           changed = true;
@@ -341,11 +380,25 @@ class GameSessionTrackingService {
 
   /// Check all running processes and start tracking if we find a match
   Future<void> _checkForRunningGames() async {
-    if (!Platform.isWindows) return;
+    if (_disposed || _checkingProcesses || !Platform.isWindows) return;
+    _checkingProcesses = true;
+    final generation = _monitorGeneration;
 
     try {
+      try {
+        final steamRuns = await _steamTracker.runningGames(_gamesLibrary);
+        if (generation != _monitorGeneration) return;
+        for (final game in _gamesLibrary) {
+          final pid = steamRuns[game.id];
+          if (pid != null) await _autoStartTracking(game, pid);
+        }
+      } catch (error) {
+        debugPrint('Steam process discovery failed; configured executable monitoring will continue: $error');
+      }
+      if (generation != _monitorGeneration) return;
       // Get all running processes
       final result = await Process.run('tasklist', ['/FO', 'CSV', '/NH'], runInShell: false);
+      if (generation != _monitorGeneration) return;
 
       if (result.exitCode != 0) return;
 
@@ -367,6 +420,7 @@ class GameSessionTrackingService {
           try {
             final pid = int.parse(pidString);
             final processPath = await _getProcessPath(pid);
+            if (generation != _monitorGeneration) return;
             // Prefer a path-validated candidate first.
             // If none match, allow runtime-registered executable matches
             // (e.g. launches through shortcuts that target a different folder).
@@ -412,13 +466,25 @@ class GameSessionTrackingService {
       }
     } catch (e) {
       print('Error checking for running games: $e');
+    } finally {
+      _checkingProcesses = false;
     }
   }
 
   /// Automatically start tracking a game that was detected running
   Future<void> _autoStartTracking(Game game, int pid) async {
-    if (game.gameID == null) {
-      print('Cannot track game ${game.name}: missing gameID');
+    if (_disposed || _activeSessions.containsKey(game.id)) return;
+    final generation = _monitorGeneration;
+    final processStart = await readGameProcessStart(pid);
+    if (processStart == null) return;
+    final runId = await GameProcessIdentity.runId(
+      pid: pid,
+      processStart: processStart,
+      gameId: game.id,
+      serverOrigin: AuthService.canonicalOrigin(baseUrl),
+      ownerId: AuthService().currentUser?.id,
+    );
+    if (_disposed || generation != _monitorGeneration || _activeSessions.containsKey(game.id)) {
       return;
     }
 
@@ -427,28 +493,34 @@ class GameSessionTrackingService {
     final executableNames = _getExecutableNames(game);
 
     // Create session
-    final session = GameSession(gameId: game.id, pid: pid, startTime: DateTime.now(), executableNames: executableNames);
+    final session = GameSession(
+      gameId: game.id,
+      pid: pid,
+      startTime: DateTime.now(),
+      executableNames: executableNames,
+      runId: runId,
+      processStart: processStart,
+    );
 
     _activeSessions[game.id] = session;
 
-    // Call API to register session start
-    await _notifySessionStart(session);
+    _reportRun(session);
 
     // Start monitoring the process every 2 seconds
     _startProcessMonitoring(session);
+  }
 
-    // Start ping timer for after 60 seconds
-    _schedulePing(session);
+  void _reportRun(GameSession session) {
+    if (_reporter != null && !session.hasEnded && _reportedRuns.add(session.runId)) {
+      _reporter!.startRun(runId: session.runId, gameId: session.gameId);
+    }
   }
 
   /// Manually start tracking a game session (legacy method, prefer startMonitoring)
   /// Returns the PID of the game process, or null if not found
   Future<int?> startTrackingGame(Game game) async {
-    if (game.gameID == null) {
-      print('Cannot track game ${game.name}: missing gameID');
-      return null;
-    }
-
+    if (_disposed) throw StateError('Game session tracking has been disposed');
+    final generation = _monitorGeneration;
     // Get list of executable names to monitor
     final executableNames = _getExecutableNames(game);
     if (executableNames.isEmpty) {
@@ -465,6 +537,7 @@ class GameSessionTrackingService {
       allowSteamLayout: (game.type ?? '').toLowerCase() == 'steam',
       allowInstallPathMismatch: hasRuntimeOverrides,
     );
+    if (generation != _monitorGeneration) return null;
     if (pid == null) {
       print('Cannot find process for game ${game.name}');
       return null;
@@ -675,30 +748,6 @@ class GameSessionTrackingService {
     return parts;
   }
 
-  /// Check if a process is still running by PID
-  Future<bool> _isProcessRunning(int pid) async {
-    if (!Platform.isWindows) {
-      return false;
-    }
-
-    try {
-      // Use tasklist to check if the PID exists
-      final result = await Process.run('tasklist', ['/FI', 'PID eq $pid', '/NH'], runInShell: false);
-
-      if (result.exitCode != 0) {
-        return false;
-      }
-
-      // If process exists, output will contain the PID
-      // If not found, output will contain "INFO: No tasks are running"
-      final output = result.stdout.toString();
-      return !output.contains('No tasks') && output.contains('$pid');
-    } catch (e) {
-      print('Error checking process status: $e');
-      return false;
-    }
-  }
-
   /// Start monitoring a game session
   void _startProcessMonitoring(GameSession session) {
     session.monitorTimer = Timer.periodic(const Duration(seconds: 2), (timer) async {
@@ -707,102 +756,17 @@ class GameSessionTrackingService {
         return;
       }
 
-      final isRunning = await _isProcessRunning(session.pid);
-      if (!isRunning) {
-        print('Game process ${session.pid} has ended');
-        await _endSession(session);
+      try {
+        final processStart = await readGameProcessStart(session.pid);
+        if (_disposed || session.hasEnded) return;
+        if (processStart != session.processStart) {
+          print('Game process ${session.pid} has ended');
+          await _endSession(session);
+        }
+      } catch (error) {
+        debugPrint('Could not verify game process ${session.pid}; monitoring will retry: $error');
       }
     });
-  }
-
-  /// Schedule ping to be sent after 60 seconds
-  void _schedulePing(GameSession session) {
-    session.pingTimer = Timer(const Duration(seconds: 60), () async {
-      if (!session.hasEnded) {
-        await _sendPing(session);
-
-        // Continue pinging every 60 seconds
-        _scheduleContinuousPing(session);
-      }
-    });
-  }
-
-  /// Schedule continuous pinging every 60 seconds
-  void _scheduleContinuousPing(GameSession session) {
-    session.pingTimer = Timer.periodic(const Duration(seconds: 60), (timer) async {
-      if (session.hasEnded) {
-        timer.cancel();
-        return;
-      }
-      await _sendPing(session);
-    });
-  }
-
-  /// Notify API that session has started
-  Future<void> _notifySessionStart(GameSession session) async {
-    // Check if stats tracking is enabled
-    final isEnabled = await _settingsService.getStatsTracking();
-    if (!isEnabled) {
-      print('Stats tracking disabled - skipping session start notification');
-      return;
-    }
-
-    try {
-      final token = await _authService.getToken();
-      if (token == null) {
-        print('Cannot notify session start: no auth token');
-        return;
-      }
-
-      final response = await dio.post(
-        '$baseUrl/api/game-sessions',
-        options: Options(
-          headers: {'Accept': 'application/json', 'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
-        ),
-        data: {'game_id': session.gameId, 'pid_init': session.pid},
-      );
-
-      if (response.statusCode != null && response.statusCode! >= 200 && response.statusCode! < 300) {
-        print('Session start notification sent for game ${session.gameId}');
-      } else {
-        print('Failed to notify session start: ${response.statusCode} ${response.data}');
-      }
-    } catch (e) {
-      print('Error notifying session start: $e');
-    }
-  }
-
-  /// Send ping to API
-  Future<void> _sendPing(GameSession session) async {
-    // Check if stats tracking is enabled
-    final isEnabled = await _settingsService.getStatsTracking();
-    if (!isEnabled) {
-      return; // Silently skip ping if disabled
-    }
-
-    try {
-      final token = await _authService.getToken();
-      if (token == null) {
-        print('Cannot send ping: no auth token');
-        return;
-      }
-
-      final response = await dio.post(
-        '$baseUrl/api/game-sessions/ping',
-        options: Options(
-          headers: {'Accept': 'application/json', 'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
-        ),
-        data: {'pid': session.pid},
-      );
-
-      if (response.statusCode != null && response.statusCode! >= 200 && response.statusCode! < 300) {
-        print('Ping sent for game session ${session.pid}');
-      } else {
-        print('Failed to send ping: ${response.statusCode} ${response.data}');
-      }
-    } catch (e) {
-      print('Error sending ping: $e');
-    }
   }
 
   /// End a game session
@@ -815,38 +779,8 @@ class GameSessionTrackingService {
 
     // Cancel timers
     session.monitorTimer?.cancel();
-    session.pingTimer?.cancel();
-
-    // Notify API (only if tracking enabled)
-    final isEnabled = await _settingsService.getStatsTracking();
-    if (isEnabled) {
-      try {
-        final token = await _authService.getToken();
-        if (token == null) {
-          print('Cannot notify session end: no auth token');
-        } else {
-          final response = await dio.post(
-            '$baseUrl/api/game-sessions/end-current',
-            options: Options(
-              headers: {
-                'Accept': 'application/json',
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer $token',
-              },
-            ),
-            data: {'pid': session.pid},
-          );
-
-          if (response.statusCode != null && response.statusCode! >= 200 && response.statusCode! < 300) {
-            print('Session end notification sent for game ${session.gameId}');
-          } else {
-            print('Failed to notify session end: ${response.statusCode} ${response.data}');
-          }
-        }
-      } catch (e) {
-        print('Error notifying session end: $e');
-      }
-    }
+    _reporter?.stopRun(session.runId);
+    _reportedRuns.remove(session.runId);
 
     // Remove from active sessions
     _activeSessions.remove(session.gameId);
@@ -946,12 +880,15 @@ class GameSessionTrackingService {
 
   /// Stop tracking all games and clean up
   Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    ++_monitorGeneration;
     _processMonitorTimer?.cancel();
     _fastCheckTimer?.cancel();
-    final sessions = List<GameSession>.from(_activeSessions.values);
-    for (final session in sessions) {
-      await _endSession(session);
+    for (final session in _activeSessions.values) {
+      session.monitorTimer?.cancel();
     }
+    await _reporter?.dispose();
     _activeSessions.clear();
     _executableToGameMap.clear();
     _runtimeExecutableNamesByGameId.clear();

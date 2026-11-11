@@ -14,6 +14,7 @@ class GameWebSocketService {
   final _deletions = StreamController<String>.broadcast();
   final _syncRequests = StreamController<void>.broadcast();
   final _scheduleSyncRequests = StreamController<void>.broadcast();
+  final _trackingEvents = StreamController<Map<String, dynamic>>.broadcast();
   WebSocket? _socket;
   StreamSubscription<dynamic>? _subscription;
   Timer? _reconnectTimer;
@@ -38,11 +39,27 @@ class GameWebSocketService {
   Stream<String> get gameDeletions => _deletions.stream;
   Stream<void> get syncRequests => _syncRequests.stream;
   Stream<void> get scheduleSyncRequests => _scheduleSyncRequests.stream;
+  Stream<Map<String, dynamic>> get trackingEvents => _trackingEvents.stream;
   bool get isConnected => _connected;
   bool get isConnecting => _connecting;
   DateTime? get connectedAt => _connectedAt;
   DateTime? get lastDisconnectedAt => _lastDisconnectedAt;
   String? get lastDisconnectReason => _lastDisconnectReason;
+
+  bool sendTracking(String operation, {required String runId, required String gameId}) {
+    if (!const {'tracking:start', 'tracking:heartbeat', 'tracking:stop'}.contains(operation)) {
+      throw ArgumentError.value(operation, 'operation', 'Unknown game tracking operation');
+    }
+    final socket = _socket;
+    if (!_connected || socket == null || socket.readyState != WebSocket.open) return false;
+    socket.add(
+      jsonEncode({
+        'type': operation,
+        'payload': {'runId': runId, 'gameId': gameId},
+      }),
+    );
+    return true;
+  }
 
   Future<void> connect() async {
     if (_disposed || _connecting || _socket != null) return;
@@ -153,6 +170,18 @@ class GameWebSocketService {
         // A fresh snapshot covers events missed before auth or while disconnected.
         _syncRequests.add(null);
         _scheduleSyncRequests.add(null);
+      } else if (type == 'tracking:ack' || type == 'tracking:error') {
+        final payload = event['payload'];
+        if (!_connected ||
+            payload is! Map<String, dynamic> ||
+            (type == 'tracking:error' && payload['code'] is! String) ||
+            (type == 'tracking:ack' &&
+                (payload['runId'] is! String ||
+                    payload['gameId'] is! String ||
+                    !const {'active', 'ended'}.contains(payload['status'])))) {
+          throw const FormatException('Invalid game tracking response');
+        }
+        _trackingEvents.add({'type': type, 'payload': payload});
       } else if (type == 'game:created' || type == 'game:updated' || type == 'game:deleted') {
         final payload = event['payload'];
         if (!_connected ||
@@ -238,6 +267,12 @@ class GameWebSocketService {
     if (_disposed) return;
     _disposed = true;
     await disconnect();
-    await Future.wait([_updates.close(), _deletions.close(), _syncRequests.close(), _scheduleSyncRequests.close()]);
+    await Future.wait([
+      _updates.close(),
+      _deletions.close(),
+      _syncRequests.close(),
+      _scheduleSyncRequests.close(),
+      _trackingEvents.close(),
+    ]);
   }
 }

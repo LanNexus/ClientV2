@@ -82,6 +82,30 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
   bool _isAvatarHovered = false;
   final GlobalKey _settingsButtonKey = GlobalKey();
 
+  Future<void> _returnToDiscovery() async {
+    final gameBloc = context.read<GameBloc>();
+    final router = GoRouter.of(context);
+    if (!widget.isPermanent) Navigator.pop(context);
+    if (widget.location == '/') return;
+
+    try {
+      await AuthService().dispose(_sipBackend);
+    } catch (error) {
+      debugPrint('Error during SIP/user cleanup: $error');
+    }
+    try {
+      await SipBridgesWebSocketService.instance.disconnect();
+    } catch (error) {
+      debugPrint('Error disconnecting server voice bridges: $error');
+    }
+    final imageCacheService = ImageCacheService();
+    imageCacheService.initialize();
+    gameBloc.updateRepository(GameRepositoryImpl(GameDataSource(), GameStorageService(), imageCacheService));
+    SelectedServer.server = null;
+    gameBloc.add(const ClearGames());
+    router.go('/');
+  }
+
   // Animation: 0.0 = fully expanded, 1.0 = fully collapsed
   late final AnimationController _sidebarController;
   late final Animation<double> _widthAnim;
@@ -449,38 +473,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
           icon: Icons.router,
           tooltip: 'Server Discovery',
           isSelected: isOnDiscovery,
-          onTap: () async {
-            if (!isOnDiscovery) {
-              final gameBloc = context.read<GameBloc>();
-              if (gameBloc.repository is GameRepositoryImpl) {
-                final repository = gameBloc.repository as GameRepositoryImpl;
-                repository.apiDataSource?.dispose();
-              }
-              if (gameBloc.launcherService?.sessionTracker != null) {
-                await gameBloc.launcherService!.sessionTracker!.dispose();
-              }
-              try {
-                final authService = AuthService();
-                await authService.dispose(_sipBackend);
-                final bridgesService = SipBridgesWebSocketService.instance;
-                await bridgesService.disconnect();
-              } catch (e) {
-                debugPrint('Error during SIP/user cleanup: \$e');
-              }
-              if (gameBloc.repository is GameRepositoryImpl) {
-                (gameBloc.repository as GameRepositoryImpl).dispose();
-              }
-              final dataSource = GameDataSource();
-              final storageService = GameStorageService();
-              final imageCacheService = ImageCacheService();
-              imageCacheService.initialize();
-              final offlineRepository = GameRepositoryImpl(dataSource, storageService, imageCacheService);
-              gameBloc.updateRepository(offlineRepository);
-              SelectedServer.server = null;
-              gameBloc.add(const ClearGames());
-              context.go('/');
-            }
-          },
+          onTap: _returnToDiscovery,
         ),
         const SizedBox(height: 4),
       ],
@@ -939,50 +932,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
             title: const Text('Server Discovery'),
             selected: isOnDiscovery,
             shape: selectedTileShape,
-            onTap: () async {
-              if (!widget.isPermanent) {
-                Navigator.pop(context);
-              }
-              if (!isOnDiscovery) {
-                // Access gameBloc from context
-                final gameBloc = context.read<GameBloc>();
-
-                if (gameBloc.repository is GameRepositoryImpl) {
-                  final repository = gameBloc.repository as GameRepositoryImpl;
-                  repository.apiDataSource?.dispose();
-                }
-
-                if (gameBloc.launcherService?.sessionTracker != null) {
-                  await gameBloc.launcherService!.sessionTracker!.dispose();
-                }
-
-                try {
-                  final authService = AuthService();
-                  await authService.dispose(_sipBackend);
-
-                  final bridgesService = SipBridgesWebSocketService.instance;
-                  await bridgesService.disconnect();
-                } catch (e) {
-                  debugPrint('Error during SIP/user cleanup: $e');
-                }
-
-                if (gameBloc.repository is GameRepositoryImpl) {
-                  (gameBloc.repository as GameRepositoryImpl).dispose();
-                }
-
-                final dataSource = GameDataSource();
-                final storageService = GameStorageService();
-                final imageCacheService = ImageCacheService();
-                imageCacheService.initialize();
-
-                final offlineRepository = GameRepositoryImpl(dataSource, storageService, imageCacheService);
-                gameBloc.updateRepository(offlineRepository);
-
-                SelectedServer.server = null;
-                gameBloc.add(const ClearGames());
-                context.go('/');
-              }
-            },
+            onTap: _returnToDiscovery,
           ),
         ),
       ],
@@ -1149,10 +1099,7 @@ class SidebarShellState extends State<SidebarShell> with SingleTickerProviderSta
             ? 'http://${SelectedServer.ipAddress}'
             : 'http://lannexus.local';
         final service = AppUpdateService();
-        final controller = await service.getTrustedController(
-          lanBaseUrl: lanBase,
-          cloudManifestUrl: 'https://deploy.lannexus.cloud/app-archive.json',
-        );
+        final controller = await service.getTrustedController(lanBaseUrl: lanBase);
 
         await Future.delayed(const Duration(seconds: 3));
         if (!mounted) return;
