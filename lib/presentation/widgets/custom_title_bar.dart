@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:snap_layouts/snap_layouts.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:yaru/yaru.dart';
+
 import '../providers/download_queue_provider.dart';
 import '../../domain/entities/download_queue_item.dart';
 
@@ -13,7 +14,13 @@ class CustomTitleBar extends StatefulWidget {
   final Color? foregroundColor;
   final Widget? leading;
 
-  const CustomTitleBar({super.key, this.title = 'LAN Nexus', this.backgroundColor, this.foregroundColor, this.leading});
+  const CustomTitleBar({
+    super.key,
+    this.title = 'LAN Nexus',
+    this.backgroundColor,
+    this.foregroundColor,
+    this.leading,
+  });
 
   @override
   State<CustomTitleBar> createState() => _CustomTitleBarState();
@@ -33,7 +40,11 @@ class _CustomTitleBarState extends State<CustomTitleBar> {
         final parts = trimmed.split('=');
         if (parts.length < 2) continue;
         final key = parts.first.toLowerCase();
-        final value = parts.sublist(1).join('=').replaceAll('"', '').toLowerCase();
+        final value = parts
+            .sublist(1)
+            .join('=')
+            .replaceAll('"', '')
+            .toLowerCase();
         values[key] = value;
       }
       final id = values['id'] ?? '';
@@ -85,7 +96,8 @@ class WindowsTitleBar extends StatefulWidget {
   final Color foregroundColor;
   final Widget? leading;
 
-  const WindowsTitleBar({super.key, 
+  const WindowsTitleBar({
+    super.key,
     required this.title,
     required this.backgroundColor,
     required this.foregroundColor,
@@ -96,7 +108,8 @@ class WindowsTitleBar extends StatefulWidget {
   State<WindowsTitleBar> createState() => _WindowsTitleBarState();
 }
 
-class _WindowsTitleBarState extends State<WindowsTitleBar> implements WindowListener {
+class _WindowsTitleBarState extends State<WindowsTitleBar>
+    implements WindowListener {
   @override
   void onWindowClose() {}
 
@@ -190,7 +203,12 @@ class _WindowsTitleBarState extends State<WindowsTitleBar> implements WindowList
       height: 40,
       decoration: BoxDecoration(
         color: widget.backgroundColor,
-        border: Border(bottom: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.2), width: 1)),
+        border: Border(
+          bottom: BorderSide(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.2),
+            width: 1,
+          ),
+        ),
       ),
       child: Row(
         children: [
@@ -215,16 +233,26 @@ class _WindowsTitleBarState extends State<WindowsTitleBar> implements WindowList
                   children: [
                     Text(
                       widget.title,
-                      style: TextStyle(color: widget.foregroundColor, fontSize: 13, fontWeight: FontWeight.w500),
+                      style: TextStyle(
+                        color: widget.foregroundColor,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                     ListenableBuilder(
                       listenable: DownloadQueueProvider(),
                       builder: (context, child) {
                         final q = DownloadQueueProvider();
                         final active = q.activeItem;
-                        final queued = q.queue.where((i) => i.status == DownloadStatus.queued).length;
-                        if (active == null && queued == 0) return const SizedBox.shrink();
-                        final phase = active?.status == DownloadStatus.extracting ? 'Extracting' : 'Downloading';
+                        final queued = q.queue
+                            .where((i) => i.status == DownloadStatus.queued)
+                            .length;
+                        if (active == null && queued == 0)
+                          return const SizedBox.shrink();
+                        final phase =
+                            active?.status == DownloadStatus.extracting
+                            ? 'Extracting'
+                            : 'Downloading';
                         final label = active != null
                             ? (queued > 0 ? '$phase · $queued queued' : phase)
                             : '$queued queued';
@@ -238,13 +266,20 @@ class _WindowsTitleBarState extends State<WindowsTitleBar> implements WindowList
                                 height: 12,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(colorScheme.primary),
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    colorScheme.primary,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 8),
                               Text(
                                 label,
-                                style: TextStyle(color: widget.foregroundColor.withValues(alpha: 0.7), fontSize: 11),
+                                style: TextStyle(
+                                  color: widget.foregroundColor.withValues(
+                                    alpha: 0.7,
+                                  ),
+                                  fontSize: 11,
+                                ),
                               ),
                             ],
                           ),
@@ -313,7 +348,8 @@ class MacOSTitleBar extends StatelessWidget {
   final Color foregroundColor;
   final Widget? leading;
 
-  const MacOSTitleBar({super.key, 
+  const MacOSTitleBar({
+    super.key,
     required this.title,
     required this.backgroundColor,
     required this.foregroundColor,
@@ -331,7 +367,12 @@ class MacOSTitleBar extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 4),
         decoration: BoxDecoration(
           color: backgroundColor,
-          border: Border(bottom: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.2), width: 1)),
+          border: Border(
+            bottom: BorderSide(
+              color: colorScheme.outlineVariant.withValues(alpha: 0.2),
+              width: 1,
+            ),
+          ),
         ),
         child: Row(
           children: [
@@ -352,21 +393,34 @@ class MacOSTitleBar extends StatelessWidget {
                   }
                 },
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 0),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 0,
+                    vertical: 0,
+                  ),
                   child: Row(
                     children: [
                       Text(
                         title,
-                        style: TextStyle(color: foregroundColor, fontSize: 13, fontWeight: FontWeight.w500),
+                        style: TextStyle(
+                          color: foregroundColor,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                       ListenableBuilder(
                         listenable: DownloadQueueProvider(),
                         builder: (context, child) {
                           final q = DownloadQueueProvider();
                           final active = q.activeItem;
-                          final queued = q.queue.where((i) => i.status == DownloadStatus.queued).length;
-                          if (active == null && queued == 0) return const SizedBox.shrink();
-                          final phase = active?.status == DownloadStatus.extracting ? 'Extracting' : 'Downloading';
+                          final queued = q.queue
+                              .where((i) => i.status == DownloadStatus.queued)
+                              .length;
+                          if (active == null && queued == 0)
+                            return const SizedBox.shrink();
+                          final phase =
+                              active?.status == DownloadStatus.extracting
+                              ? 'Extracting'
+                              : 'Downloading';
                           final label = active != null
                               ? (queued > 0 ? '$phase · $queued queued' : phase)
                               : '$queued queued';
@@ -380,13 +434,20 @@ class MacOSTitleBar extends StatelessWidget {
                                   height: 12,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    valueColor: AlwaysStoppedAnimation<Color>(colorScheme.primary),
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      colorScheme.primary,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
                                 Text(
                                   label,
-                                  style: TextStyle(color: foregroundColor.withValues(alpha: 0.7), fontSize: 11),
+                                  style: TextStyle(
+                                    color: foregroundColor.withValues(
+                                      alpha: 0.7,
+                                    ),
+                                    fontSize: 11,
+                                  ),
                                 ),
                               ],
                             ),
@@ -439,9 +500,16 @@ class _MacOSWindowButtonState extends State<_MacOSWindowButton> {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: widget.color,
-            border: _isHovered ? Border.all(color: widget.color.withValues(alpha: 0.5), width: 0.5) : null,
+            border: _isHovered
+                ? Border.all(
+                    color: widget.color.withValues(alpha: 0.5),
+                    width: 0.5,
+                  )
+                : null,
           ),
-          child: (widget.showIcon || _isHovered) ? Center(child: Icon(widget.symbol)) : null,
+          child: (widget.showIcon || _isHovered)
+              ? Center(child: Icon(widget.symbol))
+              : null,
         ),
       ),
     );
@@ -456,7 +524,8 @@ class LinuxTitleBar extends StatelessWidget {
   final Widget? leading;
   final Future<bool> isUbuntuFuture;
 
-  const LinuxTitleBar({super.key, 
+  const LinuxTitleBar({
+    super.key,
     required this.title,
     required this.backgroundColor,
     required this.foregroundColor,
@@ -471,7 +540,12 @@ class LinuxTitleBar extends StatelessWidget {
       height: 40,
       decoration: BoxDecoration(
         color: backgroundColor,
-        border: Border(bottom: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.2), width: 1)),
+        border: Border(
+          bottom: BorderSide(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.2),
+            width: 1,
+          ),
+        ),
       ),
       child: Row(
         children: [
@@ -495,16 +569,26 @@ class LinuxTitleBar extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: TextStyle(color: foregroundColor, fontSize: 13, fontWeight: FontWeight.w500),
+                      style: TextStyle(
+                        color: foregroundColor,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                     ListenableBuilder(
                       listenable: DownloadQueueProvider(),
                       builder: (context, child) {
                         final q = DownloadQueueProvider();
                         final active = q.activeItem;
-                        final queued = q.queue.where((i) => i.status == DownloadStatus.queued).length;
-                        if (active == null && queued == 0) return const SizedBox.shrink();
-                        final phase = active?.status == DownloadStatus.extracting ? 'Extracting' : 'Downloading';
+                        final queued = q.queue
+                            .where((i) => i.status == DownloadStatus.queued)
+                            .length;
+                        if (active == null && queued == 0)
+                          return const SizedBox.shrink();
+                        final phase =
+                            active?.status == DownloadStatus.extracting
+                            ? 'Extracting'
+                            : 'Downloading';
                         final label = active != null
                             ? (queued > 0 ? '$phase · $queued queued' : phase)
                             : '$queued queued';
@@ -518,13 +602,18 @@ class LinuxTitleBar extends StatelessWidget {
                                 height: 12,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(colorScheme.primary),
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    colorScheme.primary,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 8),
                               Text(
                                 label,
-                                style: TextStyle(color: foregroundColor.withValues(alpha: 0.7), fontSize: 11),
+                                style: TextStyle(
+                                  color: foregroundColor.withValues(alpha: 0.7),
+                                  fontSize: 11,
+                                ),
                               ),
                             ],
                           ),
@@ -544,14 +633,19 @@ class LinuxTitleBar extends StatelessWidget {
                 return Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    YaruWindowControl(type: YaruWindowControlType.minimize, onTap: windowManager.minimize),
+                    YaruWindowControl(
+                      type: YaruWindowControlType.minimize,
+                      onTap: windowManager.minimize,
+                    ),
                     SizedBox.fromSize(size: Size(4, 4)),
                     FutureBuilder(
                       future: windowManager.isMaximized(),
                       builder: (context, maximizeSnapshot) {
                         final isMaximized = maximizeSnapshot.data ?? false;
                         return YaruWindowControl(
-                          type: isMaximized ? YaruWindowControlType.restore : YaruWindowControlType.maximize,
+                          type: isMaximized
+                              ? YaruWindowControlType.restore
+                              : YaruWindowControlType.maximize,
                           onTap: () async {
                             if (await windowManager.isMaximized()) {
                               windowManager.unmaximize();
@@ -563,50 +657,178 @@ class LinuxTitleBar extends StatelessWidget {
                       },
                     ),
                     SizedBox.fromSize(size: Size(4, 4)),
-                    YaruWindowControl(type: YaruWindowControlType.close, onTap: windowManager.close),
+                    YaruWindowControl(
+                      type: YaruWindowControlType.close,
+                      onTap: windowManager.close,
+                    ),
                     SizedBox.fromSize(size: Size(4, 4)),
                   ],
                 );
               }
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _WindowButton(
-                    icon: Icons.remove,
-                    tooltip: 'Minimize',
-                    foregroundColor: foregroundColor,
-                    onPressed: windowManager.minimize,
-                  ),
-                  FutureBuilder(
-                    future: windowManager.isMaximized(),
-                    builder: (context, maximizeSnapshot) {
-                      final isMaximized = maximizeSnapshot.data ?? false;
-                      return _WindowButton(
-                        icon: isMaximized ? Icons.filter_none : Icons.crop_square,
-                        tooltip: isMaximized ? 'Restore' : 'Maximize',
-                        foregroundColor: foregroundColor,
-                        onPressed: () async {
-                          if (await windowManager.isMaximized()) {
-                            windowManager.unmaximize();
-                          } else {
-                            windowManager.maximize();
-                          }
-                        },
-                      );
-                    },
-                  ),
-                  _WindowButton(
-                    icon: Icons.close,
-                    tooltip: 'Close',
-                    foregroundColor: foregroundColor,
-                    isClose: true,
-                    onPressed: windowManager.close,
-                  ),
-                ],
-              );
+              return _LinuxWindowControls(foregroundColor: foregroundColor);
             },
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _LinuxWindowControls extends StatefulWidget {
+  final Color foregroundColor;
+
+  const _LinuxWindowControls({required this.foregroundColor});
+
+  @override
+  State<_LinuxWindowControls> createState() => _LinuxWindowControlsState();
+}
+
+class _LinuxWindowControlsState extends State<_LinuxWindowControls>
+    with WindowListener {
+  bool _isMaximized = false;
+  bool _isFocused = true;
+  bool _receivedFocusEvent = false;
+
+  @override
+  void initState() {
+    super.initState();
+    windowManager.addListener(this);
+    _loadWindowState();
+  }
+
+  Future<void> _loadWindowState() async {
+    final isMaximized = await windowManager.isMaximized();
+    if (mounted) setState(() => _isMaximized = isMaximized);
+    final isFocused = await windowManager.isFocused();
+    if (mounted && !_receivedFocusEvent) {
+      setState(() => _isFocused = isFocused);
+    }
+  }
+
+  @override
+  void dispose() {
+    windowManager.removeListener(this);
+    super.dispose();
+  }
+
+  @override
+  void onWindowMaximize() => setState(() => _isMaximized = true);
+
+  @override
+  void onWindowUnmaximize() => setState(() => _isMaximized = false);
+
+  @override
+  void onWindowFocus() {
+    _receivedFocusEvent = true;
+    setState(() => _isFocused = true);
+  }
+
+  @override
+  void onWindowBlur() {
+    _receivedFocusEvent = true;
+    setState(() => _isFocused = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _LinuxWindowButton(
+            icon: Icons.keyboard_arrow_down,
+            iconSize: 20,
+            tooltip: 'Minimize',
+            foregroundColor: widget.foregroundColor,
+            onPressed: windowManager.minimize,
+          ),
+          _LinuxWindowButton(
+            icon: _isMaximized ? Icons.crop_square : Icons.keyboard_arrow_up,
+            iconSize: _isMaximized ? 14 : 20,
+            iconRotation: _isMaximized ? 0.7853981634 : 0,
+            tooltip: _isMaximized ? 'Restore' : 'Maximize',
+            foregroundColor: widget.foregroundColor,
+            onPressed: () async {
+              if (await windowManager.isMaximized()) {
+                await windowManager.unmaximize();
+              } else {
+                await windowManager.maximize();
+              }
+            },
+          ),
+          _LinuxWindowButton(
+            icon: Icons.close,
+            tooltip: 'Close',
+            foregroundColor: widget.foregroundColor,
+            isClose: true,
+            isWindowFocused: _isFocused,
+            onPressed: windowManager.close,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LinuxWindowButton extends StatelessWidget {
+  final IconData icon;
+  final double iconSize;
+  final double iconRotation;
+  final String tooltip;
+  final Color foregroundColor;
+  final VoidCallback onPressed;
+  final bool isClose;
+  final bool isWindowFocused;
+
+  const _LinuxWindowButton({
+    required this.icon,
+    this.iconSize = 14,
+    this.iconRotation = 0,
+    required this.tooltip,
+    required this.foregroundColor,
+    required this.onPressed,
+    this.isClose = false,
+    this.isWindowFocused = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isLightTheme = Theme.of(context).brightness == Brightness.light;
+    final closeHoverColor = HSLColor.fromColor(colorScheme.error)
+        .withLightness(isWindowFocused ? 0.78 : 0.58)
+        .toColor();
+    return SizedBox(
+      width: 24,
+      height: 32,
+      child: Center(
+        child: IconButton(
+          tooltip: tooltip,
+          onPressed: onPressed,
+          icon: Transform.rotate(
+            angle: iconRotation,
+            child: Icon(icon, size: iconSize),
+          ),
+          style:
+              IconButton.styleFrom(
+                foregroundColor: foregroundColor,
+                hoverColor: isClose
+                    ? closeHoverColor
+                    : (isLightTheme ? Colors.black : Colors.white),
+                minimumSize: const Size(24, 24),
+                fixedSize: const Size(24, 24),
+                padding: EdgeInsets.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ).copyWith(
+                foregroundColor: WidgetStateProperty.resolveWith((states) {
+                  if (states.contains(WidgetState.hovered)) {
+                    return isLightTheme ? Colors.white : Colors.black;
+                  }
+                  return foregroundColor;
+                }),
+              ),
+        ),
       ),
     );
   }
@@ -646,9 +868,13 @@ class _WindowButtonState extends State<_WindowButton> {
     if (widget.isClose && _isHovered) {
       bgColor = isLinux ? colorScheme.errorContainer : const Color(0xFFE81123);
     } else if (_isPressed) {
-      bgColor = isDark ? Colors.white.withValues(alpha: 0.0419) : Colors.black.withValues(alpha: 0.0241);
+      bgColor = isDark
+          ? Colors.white.withValues(alpha: 0.0419)
+          : Colors.black.withValues(alpha: 0.0241);
     } else if (_isHovered) {
-      bgColor = isDark ? Colors.white.withValues(alpha: 0.0605) : Colors.black.withValues(alpha: 0.0373);
+      bgColor = isDark
+          ? Colors.white.withValues(alpha: 0.0605)
+          : Colors.black.withValues(alpha: 0.0373);
     } else {
       bgColor = Colors.transparent;
     }
@@ -658,9 +884,13 @@ class _WindowButtonState extends State<_WindowButton> {
     if (widget.isClose && _isHovered) {
       iconColor = Colors.white;
     } else if (_isPressed) {
-      iconColor = isDark ? Colors.white.withValues(alpha: 0.786) : Colors.black.withValues(alpha: 0.6063);
+      iconColor = isDark
+          ? Colors.white.withValues(alpha: 0.786)
+          : Colors.black.withValues(alpha: 0.6063);
     } else {
-      iconColor = isDark ? Colors.white : Colors.black.withValues(alpha: 0.8956);
+      iconColor = isDark
+          ? Colors.white
+          : Colors.black.withValues(alpha: 0.8956);
     }
 
     return Tooltip(

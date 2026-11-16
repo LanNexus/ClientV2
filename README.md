@@ -31,6 +31,18 @@ flutter pub get
 flutter run -d windows  # or macos, linux
 ```
 
+On Linux, build and register the desktop launcher to show the app icon in
+Wayland taskbars:
+
+```bash
+flutter build linux --debug
+desktop-file-install --dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications" build/linux/x64/debug/cloud.lanNexus.desktop
+```
+
+For a release build, use `flutter build linux` and replace `debug` with
+`release` in the launcher path. Reinstall the launcher after moving the build
+directory, since it refers to the bundle by its absolute path.
+
 ## Quick Start
 
 Games with a non-empty `steamAppId` from the server are treated as Steam games,

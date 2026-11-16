@@ -80,7 +80,7 @@ void main(List<String> args) async {
     center: true,
     backgroundColor: Colors.transparent,
     skipTaskbar: false,
-    titleBarStyle: Platform.isMacOS ? null : TitleBarStyle.hidden,
+    titleBarStyle: Platform.isWindows ? TitleBarStyle.hidden : null,
   );
 
   if (Platform.isMacOS) {

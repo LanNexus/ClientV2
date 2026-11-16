@@ -75,11 +75,20 @@ set_target_properties(${BINARY_NAME}
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+if(TARGET flutter_webrtc_plugin AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  target_compile_options(flutter_webrtc_plugin PRIVATE -Wno-error=unused-but-set-global)
+endif()
+
 
 # === Installation ===
 # By default, "installing" just makes a relocatable bundle in the build
 # directory.
 set(BUILD_BUNDLE_DIR "${PROJECT_BINARY_DIR}/bundle")
+configure_file(
+  "${CMAKE_CURRENT_SOURCE_DIR}/cloud.lanNexus.desktop.in"
+  "${PROJECT_BINARY_DIR}/${APPLICATION_ID}.desktop"
+  @ONLY
+)
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
   set(CMAKE_INSTALL_PREFIX "${BUILD_BUNDLE_DIR}" CACHE PATH "..." FORCE)
 endif()
