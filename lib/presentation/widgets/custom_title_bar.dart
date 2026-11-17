@@ -1,6 +1,6 @@
 import 'dart:io' show File, Platform;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:snap_layouts/snap_layouts.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:yaru/yaru.dart';
@@ -247,8 +247,9 @@ class _WindowsTitleBarState extends State<WindowsTitleBar>
                         final queued = q.queue
                             .where((i) => i.status == DownloadStatus.queued)
                             .length;
-                        if (active == null && queued == 0)
+                        if (active == null && queued == 0) {
                           return const SizedBox.shrink();
+                        }
                         final phase =
                             active?.status == DownloadStatus.extracting
                             ? 'Extracting'
@@ -415,8 +416,9 @@ class MacOSTitleBar extends StatelessWidget {
                           final queued = q.queue
                               .where((i) => i.status == DownloadStatus.queued)
                               .length;
-                          if (active == null && queued == 0)
+                          if (active == null && queued == 0) {
                             return const SizedBox.shrink();
+                          }
                           final phase =
                               active?.status == DownloadStatus.extracting
                               ? 'Extracting'
@@ -583,8 +585,9 @@ class LinuxTitleBar extends StatelessWidget {
                         final queued = q.queue
                             .where((i) => i.status == DownloadStatus.queued)
                             .length;
-                        if (active == null && queued == 0)
+                        if (active == null && queued == 0) {
                           return const SizedBox.shrink();
+                        }
                         final phase =
                             active?.status == DownloadStatus.extracting
                             ? 'Extracting'

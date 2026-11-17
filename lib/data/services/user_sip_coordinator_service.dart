@@ -15,9 +15,9 @@ class UserSipCoordinatorService {
 
   UserSipCoordinatorService({
     required this._authService,
-    required AppSettingsService settingsService,
+    required this._settingsService,
     required this._sipBackend,
-  }) : _settingsService = settingsService;
+  });
 
   /// Start listening to user changes and auto-register SIP when user data arrives
   void startListening() {

@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flip_panel_plus/flip_panel_plus.dart';
 import '../../../domain/entities/game_schedule.dart';
 

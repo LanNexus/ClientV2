@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../widgets/custom_title_bar.dart';
 
 /// A scaffold wrapper that includes the custom title bar

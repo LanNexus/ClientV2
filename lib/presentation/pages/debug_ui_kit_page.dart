@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A developer-only page that showcases every Material 3 surface, colour role,
 /// typography style, button variant, chip, card, and container pattern used in

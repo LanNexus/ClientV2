@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:sip_ua/sip_ua.dart';
@@ -1617,7 +1617,9 @@ class SipBackendService extends ChangeNotifier with WidgetsBindingObserver imple
             _incomingCallId = callId;
             _statusMessage = 'Incoming call';
             shouldAlertIncoming = true;
-          } else _activeCallId ??= callId;
+          } else {
+            _activeCallId ??= callId;
+          }
         }
         break;
       case CallStateEnum.ACCEPTED:

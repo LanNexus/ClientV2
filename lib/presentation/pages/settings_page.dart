@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -17,7 +17,6 @@ import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
 import '../../core/utils/developer_tools_state.dart';
 import '../../core/utils/app_notification_service.dart';
-import 'licenses_page.dart';
 import '../widgets/update_checker_widget.dart';
 import 'settings_audio_section.dart';
 import '../../data/repositories/game_repository_impl.dart';

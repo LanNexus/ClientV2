@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../data/services/reverb_websocket_service.dart';
 
 /// Animated overlay shown while waiting for a game server to boot.

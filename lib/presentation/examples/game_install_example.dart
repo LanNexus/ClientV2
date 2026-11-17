@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../domain/entities/game.dart';
 import '../providers/game_operations_provider.dart';
 import '../providers/install_directories_provider.dart';

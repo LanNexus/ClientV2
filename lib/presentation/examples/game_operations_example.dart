@@ -4,7 +4,7 @@
 /// Copy relevant sections into your actual widgets.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../domain/entities/game.dart';
 import '../providers/game_operations_provider.dart';
 import '../../core/utils/app_notification_service.dart';

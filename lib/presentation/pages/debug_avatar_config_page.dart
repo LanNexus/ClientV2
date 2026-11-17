@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../providers/avatar_config_provider.dart';
 import '../../core/utils/sip_client_data_codec.dart';
 
