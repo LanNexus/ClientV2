@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=LAN Nexus
+Comment=Discover and launch LAN games
+Exec=LanNexus
+Icon=LANexus
+Terminal=false
+Categories=Game;
+StartupWMClass=cloud.lanNexus

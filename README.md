@@ -43,6 +43,62 @@ For a release build, use `flutter build linux` and replace `debug` with
 `release` in the launcher path. Reinstall the launcher after moving the build
 directory, since it refers to the bundle by its absolute path.
 
+### Linux AppImage
+
+Build the portable x86-64 AppImage with:
+
+```bash
+scripts/build_appimage.sh
+```
+
+`appimagetool` must be installed on `PATH`, or its location supplied with
+`APPIMAGE_TOOL=/path/to/appimagetool.AppImage`. The script builds the Flutter
+release bundle and writes the artifact to
+`dist/<build>/<version>-linux/LANexus-<semver>-x86_64.AppImage`, together with a
+`.sha256` checksum file. It is a **packaging script**, not an installer: run the
+generated AppImage directly or register it with an AppImage manager. No root
+access is required.
+
+The package includes the Flutter engine, plugins, desktop metadata, icon, the
+OpenSSL SONAMEs required by the release bundle, and a pinned portable `umu-run`.
+Set `UMU_RUN_SOURCE` to a trusted local executable to avoid the network download,
+or use `--skip-umu` when the host will provide it. To package an already-built
+Flutter release without rebuilding it, add `--skip-flutter-build`. The script
+supports FUSE-less build hosts through appimagetool's extraction mode.
+
+```bash
+chmod +x LANexus-2.1.3-x86_64.AppImage
+./LANexus-2.1.3-x86_64.AppImage
+sha256sum -c LANexus-2.1.3-x86_64.AppImage.sha256
+```
+
+The AppImage still uses host GTK 3, GLib, graphics/Wayland or X11, audio, and
+Secret Service libraries. Typical packages are `gtk3`, `glib2`, `libsecret`,
+`mesa`/graphics drivers on Arch-family systems; `libgtk-3-0`, `libglib2.0-0`,
+`libsecret-1-0`, and Mesa/GPU drivers on Debian/Ubuntu; or `gtk3`, `glib2`,
+`libsecret`, and Mesa/GPU drivers on Fedora/RHEL. The host must provide an
+unlocked Secret Service keyring to save sign-in credentials. Running Windows
+games through `umu-run` additionally requires Python 3, network access,
+Proton/runtime downloads, and compatible Vulkan/GPU drivers.
+
+### Windows games on Linux
+
+Custom-game executables ending in `.exe` (case-insensitive) launch through
+`umu-run`; native Linux executables launch directly. On Linux startup, LAN Nexus
+looks for an existing umu launcher in the AppImage/bundle, system PATH, and
+standard user locations. If none is found, it downloads the pinned official
+portable umu 1.4.4 zipapp to `~/.local/share/lannexus/umu/umu-run` and verifies
+its SHA-256 before use. No administrator access is requested and the setup
+happens in the background; if it fails, the next Windows-game launch retries
+and reports an actionable error.
+
+AppImage builds can bundle a local launcher by setting `UMU_RUN_SOURCE` when
+running `scripts/build_appimage.sh`; otherwise an executable `umu-run` on the
+build host is copied automatically. The portable launcher still requires Python
+3 and system graphics/runtime dependencies. It also requires network access and
+storage for Proton/runtime components selected by umu. The launcher does not
+bundle Wine prefixes or every GPU/desktop host library.
+
 ## Quick Start
 
 Games with a non-empty `steamAppId` from the server are treated as Steam games,
@@ -66,7 +122,7 @@ Navigate to the Server Discovery page to:
 - Connect to servers automatically
 - Monitor server status in real-time
 
-### Desktop server sign-in (Windows)
+### Desktop server sign-in (Windows and Linux)
 
 Servers must expose authentication protocol 1 at `/api/v1/auth/config`.
 Discovery checks the server policy: basic mode automatically creates/reconnects
@@ -86,13 +142,26 @@ confirmation; changing the server UUID at a known origin requires confirmation
 before any saved credentials are sent. TLS certificate validation stays enabled,
 and credential-bearing requests do not follow redirects.
 
-Session and random reconnect secrets are stored in the current Windows user's
-**Windows Credential Manager**, using the maintained `win32` package's
-`CredReadW`/`CredWriteW` generic credential bindings (`CRED_PERSIST_LOCAL_MACHINE`).
-This is actual Credential Manager storage, not a DPAPI-encrypted application
-file. Other platforms fail closed for sign-in until a secure backend is added.
-There is no plaintext fallback. Preferences contain only public bookmarks,
-origin-to-server-ID bindings, HTTP consent, and the local profile.
+Session and random reconnect secrets are stored in the native operating-system
+vault. On Windows, LAN Nexus uses **Windows Credential Manager** through the
+maintained `win32` package's `CredReadW`/`CredWriteW` generic credential bindings
+(`CRED_PERSIST_LOCAL_MACHINE`). On Linux, it uses **Secret Service** via
+`libsecret` and `flutter_secure_storage`; GNOME Keyring or KWallet's Secret
+Service bridge can provide the keyring. Discord sign-in does not store a Discord
+password or OAuth token supplied by the browser: the keyring stores the resulting
+LAN Nexus session credential and, for basic mode, the random reconnect secret.
+
+This is actual operating-system credential storage, not an application plaintext
+file or preferences entry. Linux requires `libsecret-1-0` (Debian/Ubuntu) or
+`libsecret` (Fedora/RHEL/Arch-family distributions), plus an unlocked Secret
+Service provider in the active user session. The AppImage does not provide the
+keyring daemon itself. If the keyring is unavailable or locked, sign-in fails
+closed rather than falling back to plaintext. To start a headless Linux session,
+install and run a compatible Secret Service daemon before launching LAN Nexus.
+
+Other platforms still fail closed for desktop sign-in until a secure backend is
+added. Preferences contain only public bookmarks, origin-to-server-ID bindings,
+HTTP consent, and the local profile.
 
 Disconnect clears active memory but preserves saved sign-in. **Settings >
 General > Forget server sign-in** revokes the session/reconnect secret and removes

@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
+
 import '../../domain/entities/game.dart';
 import 'auth_service.dart';
 import 'app_settings_service.dart';
@@ -69,13 +71,22 @@ class GameSessionTrackingService {
   // These are treated as trusted roots for matching all related processes.
   final Map<String, Set<String>> _runtimeKnownDirsByGameId = {};
 
-  GameSessionTrackingService({required this.baseUrl, GameWebSocketService? webSocketService, this.onGameStopped}) {
+  GameSessionTrackingService({
+    required this.baseUrl,
+    GameWebSocketService? webSocketService,
+    this.onGameStopped,
+  }) {
     updateConnection(baseUrl: baseUrl, webSocketService: webSocketService);
   }
 
-  void updateConnection({required String baseUrl, required GameWebSocketService? webSocketService}) {
+  void updateConnection({
+    required String baseUrl,
+    required GameWebSocketService? webSocketService,
+  }) {
     if (_disposed) throw StateError('Game session tracking has been disposed');
-    if (this.baseUrl == baseUrl && identical(_webSocketService, webSocketService)) return;
+    if (this.baseUrl == baseUrl &&
+        identical(_webSocketService, webSocketService))
+      return;
     ++_monitorGeneration;
     final oldReporter = _reporter;
     if (oldReporter != null) unawaited(oldReporter.dispose());
@@ -90,7 +101,9 @@ class GameSessionTrackingService {
       _reporter = GameRunTrackingService(
         socket: webSocketService,
         trackingEnabled: AppSettingsService().getStatsTracking,
-        ownerId: () => auth.activeOrigin == AuthService.canonicalOrigin(baseUrl) ? auth.currentUser?.id : null,
+        ownerId: () => auth.activeOrigin == AuthService.canonicalOrigin(baseUrl)
+            ? auth.currentUser?.id
+            : null,
       );
     }
   }
@@ -123,7 +136,9 @@ class GameSessionTrackingService {
   /// Start normal 2-second interval monitoring
   void _startNormalMonitoring() {
     _processMonitorTimer?.cancel();
-    _processMonitorTimer = Timer.periodic(const Duration(seconds: 2), (timer) async {
+    _processMonitorTimer = Timer.periodic(const Duration(seconds: 2), (
+      timer,
+    ) async {
       await _checkForRunningGames();
     });
   }
@@ -136,7 +151,9 @@ class GameSessionTrackingService {
 
     // Switch to fast checking (500ms interval)
     _processMonitorTimer?.cancel();
-    _processMonitorTimer = Timer.periodic(const Duration(milliseconds: 500), (timer) async {
+    _processMonitorTimer = Timer.periodic(const Duration(milliseconds: 500), (
+      timer,
+    ) async {
       await _checkForRunningGames();
     });
 
@@ -155,7 +172,9 @@ class GameSessionTrackingService {
     for (final game in _gamesLibrary) {
       final executableNames = _getExecutableNames(game);
       for (final exeName in executableNames) {
-        _executableToGameMap.putIfAbsent(exeName.toLowerCase(), () => []).add(game);
+        _executableToGameMap
+            .putIfAbsent(exeName.toLowerCase(), () => [])
+            .add(game);
       }
     }
   }
@@ -163,20 +182,32 @@ class GameSessionTrackingService {
   /// Register an executable path that was actually launched at runtime.
   /// This improves process detection when the configured executable is a
   /// shortcut (.lnk) whose target process has a different name.
-  void registerRuntimeExecutablePath(String gameId, String executablePath, {bool rebuildMap = true}) {
+  void registerRuntimeExecutablePath(
+    String gameId,
+    String executablePath, {
+    bool rebuildMap = true,
+  }) {
     final exeName = _extractExecutableName(executablePath).toLowerCase();
     if (exeName.isEmpty) return;
 
-    final normalized = exeName.endsWith('.exe') ? exeName : '$exeName.exe';
-    _runtimeExecutableNamesByGameId.putIfAbsent(gameId, () => <String>{}).add(normalized);
+    final normalized = exeName.endsWith('.exe')
+        ? exeName
+        : Platform.isWindows
+        ? '$exeName.exe'
+        : exeName;
+    _runtimeExecutableNamesByGameId
+        .putIfAbsent(gameId, () => <String>{})
+        .add(normalized);
 
     // Also register the target directory as a trusted root so helper
     // processes under the same folder tree can be matched.
-    final normalizedPath = executablePath.replaceAll('/', '\\').trim();
+    final normalizedPath = p.normalize(executablePath).trim();
     if (normalizedPath.isNotEmpty) {
-      final dir = File(normalizedPath).parent.path.replaceAll('/', '\\').toLowerCase();
+      final dir = File(normalizedPath).parent.path.toLowerCase();
       if (dir.isNotEmpty) {
-        _runtimeKnownDirsByGameId.putIfAbsent(gameId, () => <String>{}).add(dir);
+        _runtimeKnownDirsByGameId
+            .putIfAbsent(gameId, () => <String>{})
+            .add(dir);
       }
     }
 
@@ -215,7 +246,8 @@ class GameSessionTrackingService {
   List<String> _getConfiguredShortcutPaths(Game game) {
     final rawPaths = <String>[];
 
-    if (game.executable != null && game.executable!.trim().toLowerCase().endsWith('.lnk')) {
+    if (game.executable != null &&
+        game.executable!.trim().toLowerCase().endsWith('.lnk')) {
       rawPaths.add(game.executable!.trim());
     }
 
@@ -321,7 +353,10 @@ class GameSessionTrackingService {
     final seen = <String>{};
     final normalized = <String>[];
     for (final dir in dirs) {
-      final n = dir.toLowerCase().replaceAll('/', '\\').trim();
+      final n = dir
+          .toLowerCase()
+          .replaceAll('/', Platform.isWindows ? '\\' : '/')
+          .trim();
       if (n.isNotEmpty && seen.add(n)) {
         normalized.add(n);
       }
@@ -335,12 +370,19 @@ class GameSessionTrackingService {
       return 0;
     }
 
-    final proc = processPath.toLowerCase().replaceAll('/', '\\');
+    final proc = processPath.toLowerCase().replaceAll(
+      Platform.isWindows ? '/' : '\\',
+      Platform.isWindows ? '\\' : '/',
+    );
     var best = 0;
 
     for (var dir in knownDirs) {
-      dir = dir.toLowerCase().replaceAll('/', '\\');
-      if (!dir.endsWith('\\')) dir = '$dir\\';
+      dir = dir.toLowerCase().replaceAll(
+        Platform.isWindows ? '/' : '\\',
+        Platform.isWindows ? '\\' : '/',
+      );
+      if (!dir.endsWith(Platform.pathSeparator))
+        dir = '$dir${Platform.pathSeparator}';
       if (proc.startsWith(dir) && dir.length > best) {
         best = dir.length;
       }
@@ -361,10 +403,15 @@ class GameSessionTrackingService {
     }
 
     final normalized = processPath.toLowerCase().replaceAll('/', '\\');
-    return normalized.contains('\\steamapps\\common\\') || normalized.contains('\\steam\\steamapps\\');
+    return normalized.contains('\\steamapps\\common\\') ||
+        normalized.contains('\\steam\\steamapps\\');
   }
 
-  bool _matchesProcessPathForGame(Game game, String? processPath, List<String> knownDirs) {
+  bool _matchesProcessPathForGame(
+    Game game,
+    String? processPath,
+    List<String> knownDirs,
+  ) {
     if (_matchesKnownDirs(processPath, knownDirs)) {
       return true;
     }
@@ -380,7 +427,10 @@ class GameSessionTrackingService {
 
   /// Check all running processes and start tracking if we find a match
   Future<void> _checkForRunningGames() async {
-    if (_disposed || _checkingProcesses || !Platform.isWindows) return;
+    if (_disposed ||
+        _checkingProcesses ||
+        !Platform.isWindows && !Platform.isLinux)
+      return;
     _checkingProcesses = true;
     final generation = _monitorGeneration;
 
@@ -393,11 +443,36 @@ class GameSessionTrackingService {
           if (pid != null) await _autoStartTracking(game, pid);
         }
       } catch (error) {
-        debugPrint('Steam process discovery failed; configured executable monitoring will continue: $error');
+        debugPrint(
+          'Steam process discovery failed; configured executable monitoring will continue: $error',
+        );
       }
       if (generation != _monitorGeneration) return;
       // Get all running processes
-      final result = await Process.run('tasklist', ['/FO', 'CSV', '/NH'], runInShell: false);
+      if (Platform.isLinux) {
+        final processes = await _linuxProcessSnapshot();
+        if (generation != _monitorGeneration) return;
+        for (final game in _gamesLibrary) {
+          if (_activeSessions.containsKey(game.id)) continue;
+          final pid = await _findProcessPidLinux(
+            _getExecutableNames(game),
+            knownDirs: _getKnownInstallDirs(game),
+            allowSteamLayout: (game.type ?? '').toLowerCase() == 'steam',
+            allowInstallPathMismatch:
+                (_runtimeExecutableNamesByGameId[game.id]?.isNotEmpty ?? false),
+            processes: processes,
+          );
+          if (generation != _monitorGeneration) return;
+          if (pid != null) await _autoStartTracking(game, pid);
+        }
+        return;
+      }
+
+      final result = await Process.run('tasklist', [
+        '/FO',
+        'CSV',
+        '/NH',
+      ], runInShell: false);
       if (generation != _monitorGeneration) return;
 
       if (result.exitCode != 0) return;
@@ -429,7 +504,10 @@ class GameSessionTrackingService {
             var bestScore = 0;
 
             for (final candidate in candidates) {
-              final score = _directoryMatchScore(processPath, _getKnownInstallDirs(candidate));
+              final score = _directoryMatchScore(
+                processPath,
+                _getKnownInstallDirs(candidate),
+              );
               if (score > bestScore) {
                 bestScore = score;
                 game = candidate;
@@ -450,7 +528,8 @@ class GameSessionTrackingService {
 
             if (!_activeSessions.containsKey(game.id)) {
               final knownDirs = _getKnownInstallDirs(game);
-              if (enforceInstallPathCheck && !_matchesProcessPathForGame(game, processPath, knownDirs)) {
+              if (enforceInstallPathCheck &&
+                  !_matchesProcessPathForGame(game, processPath, knownDirs)) {
                 print(
                   'Skipping $processName (PID $pid): path "$processPath" '
                   'did not match known game directories: $knownDirs',
@@ -484,7 +563,9 @@ class GameSessionTrackingService {
       serverOrigin: AuthService.canonicalOrigin(baseUrl),
       ownerId: AuthService().currentUser?.id,
     );
-    if (_disposed || generation != _monitorGeneration || _activeSessions.containsKey(game.id)) {
+    if (_disposed ||
+        generation != _monitorGeneration ||
+        _activeSessions.containsKey(game.id)) {
       return;
     }
 
@@ -511,7 +592,9 @@ class GameSessionTrackingService {
   }
 
   void _reportRun(GameSession session) {
-    if (_reporter != null && !session.hasEnded && _reportedRuns.add(session.runId)) {
+    if (_reporter != null &&
+        !session.hasEnded &&
+        _reportedRuns.add(session.runId)) {
       _reporter!.startRun(runId: session.runId, gameId: session.gameId);
     }
   }
@@ -529,7 +612,8 @@ class GameSessionTrackingService {
     }
 
     // Find the PID of the game process
-    final hasRuntimeOverrides = (_runtimeExecutableNamesByGameId[game.id]?.isNotEmpty ?? false);
+    final hasRuntimeOverrides =
+        (_runtimeExecutableNamesByGameId[game.id]?.isNotEmpty ?? false);
     final knownDirs = _getKnownInstallDirs(game);
     final pid = await _findProcessPid(
       executableNames,
@@ -572,8 +656,11 @@ class GameSessionTrackingService {
       }
 
       final normalized = lower.endsWith('.exe') ? exeName : '$exeName.exe';
-      if (!names.any((existing) => existing.toLowerCase() == normalized.toLowerCase())) {
-        names.add(normalized);
+      final platformName = Platform.isWindows ? normalized : exeName;
+      if (!names.any(
+        (existing) => existing.toLowerCase() == platformName.toLowerCase(),
+      )) {
+        names.add(platformName);
       }
     }
 
@@ -614,10 +701,16 @@ class GameSessionTrackingService {
     bool allowSteamLayout = false,
     bool allowInstallPathMismatch = false,
   }) async {
-    if (!Platform.isWindows) {
-      print('PID tracking only supported on Windows');
-      return null;
+    if (Platform.isLinux) {
+      return _findProcessPidLinux(
+        executableNames,
+        knownDirs: knownDirs,
+        allowSteamLayout: allowSteamLayout,
+        allowInstallPathMismatch: allowInstallPathMismatch,
+      );
     }
+
+    if (!Platform.isWindows) return null;
 
     return await _findProcessPidWin32(
       executableNames,
@@ -636,7 +729,11 @@ class GameSessionTrackingService {
   }) async {
     try {
       // Use tasklist with CSV format for easier parsing
-      final result = await Process.run('tasklist', ['/FO', 'CSV', '/NH'], runInShell: false);
+      final result = await Process.run('tasklist', [
+        '/FO',
+        'CSV',
+        '/NH',
+      ], runInShell: false);
 
       if (result.exitCode != 0) {
         print('Failed to run tasklist command');
@@ -665,16 +762,24 @@ class GameSessionTrackingService {
               final pid = int.parse(pidString);
               // Verify the process is from the installed game location
               final processPath = await _getProcessPath(pid);
-              final matchesKnownDirs = _matchesKnownDirs(processPath, knownDirs);
-              final matchesSteamLayout = allowSteamLayout && _isSteamLayoutPath(processPath);
-              if (!allowInstallPathMismatch && !matchesKnownDirs && !matchesSteamLayout) {
+              final matchesKnownDirs = _matchesKnownDirs(
+                processPath,
+                knownDirs,
+              );
+              final matchesSteamLayout =
+                  allowSteamLayout && _isSteamLayoutPath(processPath);
+              if (!allowInstallPathMismatch &&
+                  !matchesKnownDirs &&
+                  !matchesSteamLayout) {
                 print(
                   'Skipping $processName (PID $pid): path "$processPath" '
                   'did not match known directories: $knownDirs',
                 );
                 continue;
               }
-              print('Found process $processName with PID: $pid (path verified against known directories)');
+              print(
+                'Found process $processName with PID: $pid (path verified against known directories)',
+              );
               return pid;
             } catch (e) {
               print('Failed to parse PID: $pidString');
@@ -692,9 +797,100 @@ class GameSessionTrackingService {
   }
 
   /// Get the full executable path of a process by PID using PowerShell/WMI.
+  Future<int?> _findProcessPidLinux(
+    List<String> executableNames, {
+    List<String> knownDirs = const [],
+    bool allowSteamLayout = false,
+    bool allowInstallPathMismatch = false,
+    List<_LinuxProcessSnapshot>? processes,
+  }) async {
+    final targets = executableNames.map((name) => name.toLowerCase()).toSet();
+    if (targets.isEmpty) return null;
+
+    try {
+      for (final process in processes ?? await _linuxProcessSnapshot()) {
+        final pid = process.pid;
+        try {
+          final arguments = process.arguments;
+          final executableCandidates = arguments
+              .map(
+                (argument) => argument
+                    .replaceAll('\\', '/')
+                    .split('/')
+                    .last
+                    .toLowerCase(),
+              )
+              .toList();
+          final processPath = await _getProcessPath(pid);
+          final processName = processPath == null
+              ? ''
+              : processPath.replaceAll('\\', '/').split('/').last.toLowerCase();
+          if (!executableCandidates.any(targets.contains) &&
+              !targets.contains(processName))
+            continue;
+
+          final launchPath = arguments.firstWhere(
+            (argument) => targets.contains(
+              argument.replaceAll('\\', '/').split('/').last.toLowerCase(),
+            ),
+            orElse: () => processPath ?? '',
+          );
+          final matchesKnownDirs =
+              _matchesKnownDirs(launchPath, knownDirs) ||
+              _matchesKnownDirs(processPath, knownDirs);
+          final steamPath =
+              _isSteamLayoutPath(launchPath) || _isSteamLayoutPath(processPath);
+          if (!allowInstallPathMismatch &&
+              !matchesKnownDirs &&
+              !(allowSteamLayout && steamPath)) {
+            continue;
+          }
+          return pid;
+        } on FileSystemException {
+          // Processes can exit while /proc is being inspected.
+        }
+      }
+    } catch (error) {
+      debugPrint('Error finding game PID on Linux: $error');
+    }
+    return null;
+  }
+
+  Future<List<_LinuxProcessSnapshot>> _linuxProcessSnapshot() async {
+    final processes = <_LinuxProcessSnapshot>[];
+    try {
+      for (final entry in Directory('/proc').listSync()) {
+        if (entry is! Directory) continue;
+        final pid = int.tryParse(p.basename(entry.path));
+        if (pid == null) continue;
+        try {
+          final commandLine = await File('${entry.path}/cmdline').readAsBytes();
+          if (commandLine.isEmpty) continue;
+          final arguments = utf8
+              .decode(commandLine, allowMalformed: true)
+              .split('\u0000')
+              .where((argument) => argument.isNotEmpty)
+              .toList();
+          if (arguments.isNotEmpty) {
+            processes.add(_LinuxProcessSnapshot(pid, arguments));
+          }
+        } on FileSystemException {
+          // The process exited while its command line was read.
+        }
+      }
+    } catch (error) {
+      debugPrint('Could not take Linux process snapshot: $error');
+    }
+    return processes;
+  }
+
+  /// Get the full executable path of a process by PID using OS process APIs.
   /// Returns null if the path cannot be determined.
   Future<String?> _getProcessPath(int pid) async {
     try {
+      if (Platform.isLinux) {
+        return await Link('/proc/$pid/exe').resolveSymbolicLinks();
+      }
       final result = await Process.run('powershell', [
         '-NoProfile',
         '-NonInteractive',
@@ -707,18 +903,6 @@ class GameSessionTrackingService {
       print('Could not get process path for PID $pid: $e');
       return null;
     }
-  }
-
-  /// Returns true if [processPath] is located inside [installPath].
-  /// When either value is unknown we allow the match (fail-open) so that
-  /// games with no recorded install path are still tracked.
-  bool _isFromInstallPath(String? processPath, String? installPath) {
-    if (installPath == null || installPath.isEmpty) return true;
-    if (processPath == null || processPath.isEmpty) return true;
-    final proc = processPath.toLowerCase().replaceAll('/', '\\');
-    var inst = installPath.toLowerCase().replaceAll('/', '\\');
-    if (!inst.endsWith('\\')) inst = '$inst\\';
-    return proc.startsWith(inst);
   }
 
   /// Parse a CSV line with quoted values
@@ -750,7 +934,9 @@ class GameSessionTrackingService {
 
   /// Start monitoring a game session
   void _startProcessMonitoring(GameSession session) {
-    session.monitorTimer = Timer.periodic(const Duration(seconds: 2), (timer) async {
+    session.monitorTimer = Timer.periodic(const Duration(seconds: 2), (
+      timer,
+    ) async {
       if (session.hasEnded) {
         timer.cancel();
         return;
@@ -764,7 +950,9 @@ class GameSessionTrackingService {
           await _endSession(session);
         }
       } catch (error) {
-        debugPrint('Could not verify game process ${session.pid}; monitoring will retry: $error');
+        debugPrint(
+          'Could not verify game process ${session.pid}; monitoring will retry: $error',
+        );
       }
     });
   }
@@ -785,27 +973,33 @@ class GameSessionTrackingService {
     // Remove from active sessions
     _activeSessions.remove(session.gameId);
 
-    // Fire stop script callback if available
+    // Fire the stop script asynchronously so a slow script cannot delay the
+    // stop button or keep the UI showing the game as running.
     if (onGameStopped != null) {
-      try {
-        Game? game;
-        for (final g in _gamesLibrary) {
-          if (g.id == session.gameId || g.gameID == session.gameId) {
-            game = g;
-            break;
-          }
+      Game? game;
+      for (final g in _gamesLibrary) {
+        if (g.id == session.gameId || g.gameID == session.gameId) {
+          game = g;
+          break;
         }
-        if (game != null) {
-          await onGameStopped!(game);
-        }
-      } catch (e) {
-        print('Error in onGameStopped callback: $e');
       }
+      if (game != null) unawaited(_runStoppedCallback(game));
+    }
+  }
+
+  Future<void> _runStoppedCallback(Game game) async {
+    try {
+      await onGameStopped!(game);
+    } catch (error) {
+      debugPrint('Error in onGameStopped callback: $error');
     }
   }
 
   /// Stop tracking a specific game
-  Future<void> stopTrackingGame(String gameId, {bool killProcess = false}) async {
+  Future<void> stopTrackingGame(
+    String gameId, {
+    bool killProcess = false,
+  }) async {
     final session =
         _activeSessions[gameId] ??
         _activeSessions.values.where((s) {
@@ -835,7 +1029,8 @@ class GameSessionTrackingService {
           executableNames,
           knownDirs: knownDirs,
           allowSteamLayout: (game.type ?? '').toLowerCase() == 'steam',
-          allowInstallPathMismatch: (_runtimeExecutableNamesByGameId[game.id]?.isNotEmpty ?? false),
+          allowInstallPathMismatch:
+              (_runtimeExecutableNamesByGameId[game.id]?.isNotEmpty ?? false),
         );
         if (pid != null) {
           await _killProcessTree(pid);
@@ -857,13 +1052,72 @@ class GameSessionTrackingService {
 
   /// Kill a process tree by PID.
   Future<bool> _killProcessTree(int pid) async {
-    if (!Platform.isWindows) {
-      return false;
+    if (Platform.isLinux) {
+      try {
+        final descendants = <int>{};
+        var parents = <int>{pid};
+        for (var depth = 0; depth < 20 && parents.isNotEmpty; depth++) {
+          final next = <int>{};
+          for (final entry in Directory('/proc').listSync()) {
+            if (entry is! Directory) continue;
+            final childPid = int.tryParse(p.basename(entry.path));
+            if (childPid == null || descendants.contains(childPid)) continue;
+            try {
+              final stat = await File('${entry.path}/stat').readAsString();
+              final commandEnd = stat.lastIndexOf(')');
+              if (commandEnd < 0) continue;
+              final fields = stat
+                  .substring(commandEnd + 1)
+                  .trim()
+                  .split(RegExp(r'\s+'));
+              final parentPid = fields.length > 1
+                  ? int.tryParse(fields[1])
+                  : null;
+              if (parentPid != null && parents.contains(parentPid))
+                next.add(childPid);
+            } on FileSystemException {
+              // The process exited while its process table entry was read.
+            }
+          }
+          descendants.addAll(next);
+          parents = next;
+        }
+        descendants.add(pid);
+        var killed = false;
+        final orderedPids = descendants.toList();
+        for (final processPid in orderedPids.reversed) {
+          if (Process.killPid(processPid, ProcessSignal.sigterm)) killed = true;
+        }
+
+        // Give normal processes a short grace period, then force Proton/UMU
+        // helpers that ignore SIGTERM to exit. This call blocks only briefly
+        // and confirms termination before the UI reports success.
+        final deadline = DateTime.now().add(const Duration(milliseconds: 400));
+        while (DateTime.now().isBefore(deadline)) {
+          if (!orderedPids.any(_linuxProcessExists)) break;
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        for (final processPid in orderedPids.reversed) {
+          if (_linuxProcessExists(processPid)) {
+            if (Process.killPid(processPid, ProcessSignal.sigkill)) killed = true;
+          }
+        }
+        return killed;
+      } catch (error) {
+        debugPrint('Error killing process tree for PID $pid: $error');
+        return false;
+      }
     }
+    if (!Platform.isWindows) return false;
 
     try {
       // /T ensures child processes spawned by launchers are also terminated.
-      final result = await Process.run('taskkill', ['/F', '/T', '/PID', '$pid'], runInShell: false);
+      final result = await Process.run('taskkill', [
+        '/F',
+        '/T',
+        '/PID',
+        '$pid',
+      ], runInShell: false);
 
       if (result.exitCode == 0) {
         print('Successfully killed process tree for PID $pid');
@@ -874,6 +1128,14 @@ class GameSessionTrackingService {
       }
     } catch (e) {
       print('Error killing process tree for PID $pid: $e');
+      return false;
+    }
+  }
+
+  bool _linuxProcessExists(int pid) {
+    try {
+      return Directory('/proc/$pid').existsSync();
+    } on FileSystemException {
       return false;
     }
   }
@@ -905,4 +1167,19 @@ class GameSessionTrackingService {
   bool isTracking(String gameId) {
     return _activeSessions.containsKey(gameId);
   }
+
+  /// Trigger an immediate process check and temporarily poll quickly.
+  /// Used after launching a game so tracking does not wait for normal polling.
+  void refreshProcessTracking() {
+    if (_disposed) return;
+    _enableFastCheckMode();
+    unawaited(_checkForRunningGames());
+  }
+}
+
+class _LinuxProcessSnapshot {
+  final int pid;
+  final List<String> arguments;
+
+  const _LinuxProcessSnapshot(this.pid, this.arguments);
 }

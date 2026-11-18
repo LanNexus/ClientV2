@@ -71,7 +71,7 @@ scripts:
         $linux: flutter build linux --release
       $script:
         $windows: dart pub global run flutter_distributor:main package --platform windows --targets exe
-        $linux: bash -lc "echo Linux bundle built"
+        $linux: bash scripts/build_appimage.sh --skip-flutter-build
       $after:
         $windows: >-
           powershell -NoProfile -Command "& {
@@ -84,15 +84,7 @@ scripts:
           Remove-Item -Force -Recurse $src;
           }";
           dart run scripts/sign_release.dart windows
-        $linux: >-
-          bash -lc "set -euo pipefail;
-          ver=$(grep '^version:' pubspec.yaml | sed 's/version:[[:space:]]*//');
-          build=${ver##*+};
-          src=build/linux/x64/release/bundle;
-          dest=dist/${build}/${ver}-linux;
-          mkdir -p \"$dest\";
-          cp -a \"$src\"/. \"$dest\";
-          dart run scripts/sign_release.dart linux"
+        $linux: dart run scripts/sign_release.dart linux
 
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
@@ -172,6 +164,7 @@ dependencies:
   leak_tracker: 11.0.2
 
   material_ui: any
+  flutter_secure_storage: ^11.2.0
 dev_dependencies:
   sentry_dart_plugin: 3.4.0
   flutter_test:

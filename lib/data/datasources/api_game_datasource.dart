@@ -1,8 +1,11 @@
 import 'dart:convert';
 import 'dart:async';
+
 import 'package:dio/dio.dart';
+
 import '../../domain/entities/game.dart';
 import '../../domain/entities/game_package.dart';
+import '../../domain/entities/game_platform.dart';
 import '../services/auth_service.dart';
 import '../services/reverb_websocket_service.dart';
 import '../services/game_websocket_service.dart';
@@ -26,18 +29,23 @@ class ApiGameDataSource {
 
   /// Native LAN Nexus WebSocket status for developer tooling.
   GameWebSocketService get webSocketService => _webSocketService;
-  Stream<void> get scheduleSyncRequests => _webSocketService.scheduleSyncRequests;
+  Stream<void> get scheduleSyncRequests =>
+      _webSocketService.scheduleSyncRequests;
 
   ApiGameDataSource({required this.baseUrl, Dio? dio, AuthService? authService})
     : _dioClient = DioClient(baseUrl: baseUrl, dio: dio),
       _authService = authService ?? AuthService(),
-      _legacyWebSocketService = ReverbWebSocketService(baseUrl: baseUrl, dio: dio) {
+      _legacyWebSocketService = ReverbWebSocketService(
+        baseUrl: baseUrl,
+        dio: dio,
+      ) {
     _webSocketService = GameWebSocketService(
       baseUrl: baseUrl,
       sessionToken: () => _authService.webSocketToken(baseUrl),
     );
     _sessionSubscription = _authService.userStream.listen((user) {
-      if (user == null || _authService.activeOrigin != AuthService.canonicalOrigin(baseUrl)) {
+      if (user == null ||
+          _authService.activeOrigin != AuthService.canonicalOrigin(baseUrl)) {
         unawaited(_webSocketService.disconnect());
       }
     });
@@ -47,7 +55,10 @@ class ApiGameDataSource {
 
   /// Ensure user is authenticated - call this proactively after server connection.
   /// Returns null on success, or an error message string on failure.
-  Future<String?> ensureAuthenticated({ConfirmServer? confirm, void Function(String)? onStatus}) async {
+  Future<String?> ensureAuthenticated({
+    ConfirmServer? confirm,
+    void Function(String)? onStatus,
+  }) async {
     try {
       // Check if token already exists
       final existingToken = await _authService.getToken(baseUrl: baseUrl);
@@ -59,14 +70,17 @@ class ApiGameDataSource {
       await _authService.connect(baseUrl, confirm: confirm, onStatus: onStatus);
       return null;
     } catch (e) {
-      final message = e is Exception ? e.toString().replaceFirst('Exception: ', '') : e.toString();
+      final message = e is Exception
+          ? e.toString().replaceFirst('Exception: ', '')
+          : e.toString();
       print('Error during authentication: $message');
       return message;
     }
   }
 
   /// Stream of real-time game updates
-  Stream<Game> get gameUpdates => _webSocketService.gameUpdates.map(_gameFromJson);
+  Stream<Game> get gameUpdates =>
+      _webSocketService.gameUpdates.map(_gameFromJson);
 
   /// Stream of game deletions (emits game IDs)
   Stream<String> get gameDeletions => _webSocketService.gameDeletions;
@@ -82,18 +96,28 @@ class ApiGameDataSource {
   Future<GameServerInfo> getOrStartServer(String gameId) async {
     final uri = '/api/games/$gameId/get-or-start';
     final token = await _authService.getToken(baseUrl: baseUrl);
-    final headers = <String, String>{'Accept': 'application/json', if (token != null) 'Authorization': 'Bearer $token'};
+    final headers = <String, String>{
+      'Accept': 'application/json',
+      if (token != null) 'Authorization': 'Bearer $token',
+    };
     try {
-      final response = await _dioClient.post(uri, options: Options(headers: headers));
+      final response = await _dioClient.post(
+        uri,
+        options: Options(headers: headers),
+      );
       final data = response.data as Map<String, dynamic>;
 
       if (response.statusCode == 200) {
         return GameServerInfo(
           ipAddress: data['ip_address'].toString(),
           serverPort: num.parse(
-            (data['server_port'] ?? (throw FormatException('server_port is null'))).toString(),
+            (data['server_port'] ??
+                    (throw FormatException('server_port is null')))
+                .toString(),
           ).toInt(),
-          maxPlayers: data['max_players'] != null ? num.parse(data['max_players'].toString()).toInt() : null,
+          maxPlayers: data['max_players'] != null
+              ? num.parse(data['max_players'].toString()).toInt()
+              : null,
           gameId: data['game_id'].toString(),
           status: data['status'].toString(),
         );
@@ -103,12 +127,16 @@ class ApiGameDataSource {
       final channelName = data['channel'] as String;
       final rawEvent = data['event'] as String;
       // Strip leading dot if present (Laravel broadcast naming convention).
-      final eventName = rawEvent.startsWith('.') ? rawEvent.substring(1) : rawEvent;
+      final eventName = rawEvent.startsWith('.')
+          ? rawEvent.substring(1)
+          : rawEvent;
       return _legacyWebSocketService.waitForServerReady(channelName, eventName);
     } on DioException catch (e) {
       if (e.response?.statusCode == 503) {
         final body = e.response?.data;
-        final message = body is Map ? (body['message'] as String? ?? 'Agent is offline') : 'Agent is offline';
+        final message = body is Map
+            ? (body['message'] as String? ?? 'Agent is offline')
+            : 'Agent is offline';
         throw GameServerOfflineException(message);
       }
       rethrow;
@@ -129,7 +157,10 @@ class ApiGameDataSource {
   Future<List<Game>> _fetchGamesWithAuth({bool isRetry = false}) async {
     try {
       final token = await _authService.getToken(baseUrl: baseUrl);
-      if (token == null) throw const DesktopAuthException('Connect to this server before browsing games.');
+      if (token == null)
+        throw const DesktopAuthException(
+          'Connect to this server before browsing games.',
+        );
       final result = <Game>[];
       var page = 1;
       var totalPages = 1;
@@ -137,13 +168,23 @@ class ApiGameDataSource {
         final response = await _dioClient.get(
           '/api/v1/games',
           queryParameters: {'page': page, 'perPage': 100},
-          options: Options(headers: {'Accept': 'application/json', 'Authorization': 'Bearer $token'}),
+          options: Options(
+            headers: {
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+          ),
         );
         final jsonData = response.data as Map<String, dynamic>;
         final items = jsonData['items'] as List<dynamic>;
-        result.addAll(items.map((game) => _gameFromJson(game as Map<String, dynamic>)));
-        totalPages = ((jsonData['meta'] as Map<String, dynamic>)['totalPages'] as num).toInt();
-        if (page < totalPages && items.isEmpty) throw const FormatException('Invalid game pagination');
+        result.addAll(
+          items.map((game) => _gameFromJson(game as Map<String, dynamic>)),
+        );
+        totalPages =
+            ((jsonData['meta'] as Map<String, dynamic>)['totalPages'] as num)
+                .toInt();
+        if (page < totalPages && items.isEmpty)
+          throw const FormatException('Invalid game pagination');
         page++;
       } while (page <= totalPages);
       return result;
@@ -192,7 +233,10 @@ class ApiGameDataSource {
   }
 
   /// Internal method to fetch auto-assign key with authentication handling
-  Future<AutoAssignedGameKey?> _fetchAutoAssignKeyWithAuth(String gameId, {bool isRetry = false}) async {
+  Future<AutoAssignedGameKey?> _fetchAutoAssignKeyWithAuth(
+    String gameId, {
+    bool isRetry = false,
+  }) async {
     final uri = '/api/games/$gameId/auto-assign-key';
     print('Fetching auto-assign key from: $baseUrl$uri');
     final token = await _authService.getToken(baseUrl: baseUrl);
@@ -225,7 +269,10 @@ class ApiGameDataSource {
       final jsonData = response.data as Map<String, dynamic>;
       final gameKey = jsonData['game_key'] as Map<String, dynamic>?;
       if (gameKey != null && gameKey['id'] != null && gameKey['key'] != null) {
-        return AutoAssignedGameKey(id: int.parse(gameKey['id'].toString()), key: gameKey['key'] as String);
+        return AutoAssignedGameKey(
+          id: int.parse(gameKey['id'].toString()),
+          key: gameKey['key'] as String,
+        );
       }
 
       return null;
@@ -260,7 +307,10 @@ class ApiGameDataSource {
   }
 
   /// Internal method to unassign game key with authentication handling
-  Future<void> _unassignGameKeyWithAuth(int gameKeyId, {bool isRetry = false}) async {
+  Future<void> _unassignGameKeyWithAuth(
+    int gameKeyId, {
+    bool isRetry = false,
+  }) async {
     final uri = '/api/game-keys/$gameKeyId/unassign';
     print('Unassigning game key from: $baseUrl$uri');
     final token = await _authService.getToken(baseUrl: baseUrl);
@@ -289,11 +339,14 @@ class ApiGameDataSource {
       if (response.statusCode == 200 || response.statusCode == 201) {
         print('Successfully unassigned game key: $gameKeyId');
       } else {
-        print('Failed to unassign game key: ${response.statusCode} ${response.statusMessage}');
+        print(
+          'Failed to unassign game key: ${response.statusCode} ${response.statusMessage}',
+        );
         throw ApiHttpException(
           statusCode: response.statusCode ?? 0,
           reasonPhrase: response.statusMessage,
-          message: 'Failed to unassign game key: ${response.statusCode} ${response.statusMessage}',
+          message:
+              'Failed to unassign game key: ${response.statusCode} ${response.statusMessage}',
         );
       }
     } on DioException catch (e) {
@@ -325,11 +378,17 @@ class ApiGameDataSource {
 
   /// Convert JSON to Game entity
   Game _gameFromJson(Map<String, dynamic> json) {
-    final steamAppId = json['steamAppId']?.toString().trim();
-    final isSteam = steamAppId != null && steamAppId.isNotEmpty;
+    final platform = resolveGamePlatform(json);
+    final rawType = json['type']?.toString().trim().toLowerCase() ?? '';
+    const externalTypes = {'steam', 'epic', 'gog'};
+    final resolvedType =
+        platform?.type ??
+        (externalTypes.contains(rawType)
+            ? 'custom'
+            : (rawType.isEmpty ? 'custom' : rawType));
     return Game(
       id: json['id']?.toString() ?? '',
-      gameID: isSteam ? steamAppId : (json['gameId'] ?? json['game_id'])?.toString(),
+      gameID: platform?.id ?? (json['gameId'] ?? json['game_id'])?.toString(),
       name: json['name']?.toString() ?? 'Unnamed Game',
       description: json['description']?.toString(),
       icon: _buildImageUrl(json['icon']?.toString()),
@@ -341,16 +400,25 @@ class ApiGameDataSource {
           _buildImageUrl(json['headerImage']?.toString()) ??
           _buildImageUrl(json['imageCard']?.toString()) ??
           _buildImageUrl(json['heroImage']?.toString()),
-      archives: _buildImageUrl((json['archive'] ?? json['archives'])?.toString()),
-      archivesSizeBytes: _parseInt(json['archiveSizeBytes'] ?? json['archives_size_bytes']),
-      type: isSteam ? 'steam' : json['type']?.toString(),
+      archives: _buildImageUrl(
+        (json['archive'] ?? json['archives'])?.toString(),
+      ),
+      archivesSizeBytes: _parseInt(
+        json['archiveSizeBytes'] ?? json['archives_size_bytes'],
+      ),
+      type: resolvedType,
       installScript: json['install']?.toString(),
       uninstallScript: json['uninstall']?.toString(),
       playScript: json['play']?.toString(),
       stopScript: json['stop']?.toString(),
-      needKeys: json['needsKey'] == true || json['needs_key'] == 1 || json['needs_key'] == true,
+      needKeys:
+          json['needsKey'] == true ||
+          json['needs_key'] == 1 ||
+          json['needs_key'] == true,
       executable: json['executable']?.toString(),
-      executables: (json['executables'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
+      executables: (json['executables'] as List<dynamic>?)
+          ?.map((e) => e.toString())
+          .toList(),
       status: json['status']?.toString(),
       packages: (json['packages'] as List<dynamic>?)
           ?.map((p) => GamePackage.fromJson(p as Map<String, dynamic>))
@@ -393,7 +461,11 @@ class ApiHttpException implements Exception {
   final String? reasonPhrase;
   final String message;
 
-  ApiHttpException({required this.statusCode, this.reasonPhrase, required this.message});
+  ApiHttpException({
+    required this.statusCode,
+    this.reasonPhrase,
+    required this.message,
+  });
 
   @override
   String toString() => '$message: $statusCode ${reasonPhrase ?? ''}'.trim();

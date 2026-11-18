@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:leak_tracker/leak_tracker.dart';
@@ -9,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:system_theme/system_theme.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:path/path.dart' as path;
+
 import 'app.dart';
 import 'core/commands/command_handler.dart';
 import 'core/utils/app_logger.dart';
@@ -16,12 +18,17 @@ import 'core/utils/exit_codes.dart';
 import 'core/utils/sentry_bloc_observer.dart';
 import 'data/services/app_settings_service.dart';
 import 'data/services/sip_backend_service.dart';
+import 'data/services/umu_launcher_service.dart';
+
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 // Global navigator key for Sentry feedback
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
-const bool _sentrySdkDebugLogs = bool.fromEnvironment('SENTRY_SDK_DEBUG_LOGS', defaultValue: false);
+const bool _sentrySdkDebugLogs = bool.fromEnvironment(
+  'SENTRY_SDK_DEBUG_LOGS',
+  defaultValue: false,
+);
 
 void main(List<String> args) async {
   SharedPreferences.setPrefix('ln.');
@@ -35,7 +42,10 @@ void main(List<String> args) async {
       await Sentry.captureException(
         e,
         stackTrace: stackTrace,
-        hint: Hint.withMap({'context': 'Command handling', 'args': args.toString()}),
+        hint: Hint.withMap({
+          'context': 'Command handling',
+          'args': args.toString(),
+        }),
       );
       exit(ExitCode.unknownError);
     }
@@ -63,6 +73,19 @@ void main(List<String> args) async {
   // Initialize window manager
   await windowManager.ensureInitialized();
 
+  if (Platform.isLinux) {
+    unawaited(
+      UmuLauncherService()
+          .ensureAvailable()
+          .then((path) {
+            AppLogger.debug('umu-launcher ready: $path');
+          })
+          .catchError((Object error) {
+            AppLogger.debug('umu-launcher bootstrap deferred: $error');
+          }),
+    );
+  }
+
   // Check for single instance - if another instance exists, focus it and exit
   final isSingleInstance = await _checkSingleInstance();
   if (!isSingleInstance) {
@@ -78,9 +101,11 @@ void main(List<String> args) async {
     size: const Size(1280, 720),
     minimumSize: const Size(800, 600),
     center: true,
-    backgroundColor: Colors.transparent,
+    backgroundColor: Platform.isLinux ? Colors.black : Colors.transparent,
     skipTaskbar: false,
-    titleBarStyle: Platform.isWindows ? TitleBarStyle.hidden : null,
+    titleBarStyle: Platform.isWindows || Platform.isLinux
+        ? TitleBarStyle.hidden
+        : null,
   );
 
   if (Platform.isMacOS) {
@@ -135,7 +160,9 @@ void main(List<String> args) async {
           stack.toString().contains('MediaDevice') ||
           stack.toString().contains('mediadevices_impl') ||
           error.toString().contains('Unexpected extension byte')) {
-        AppLogger.debug('🎤 Microphone error detected in PlatformDispatcher.onError');
+        AppLogger.debug(
+          '🎤 Microphone error detected in PlatformDispatcher.onError',
+        );
         // Route to microphone error stream
         try {
           SipBackendService.instance.emitMicrophoneError(
@@ -162,39 +189,58 @@ void main(List<String> args) async {
       options.dsn = 'https://d1850f981731320c681f5b702a153667@o4510737410228224.ingest.de.sentry.io/4510737411539024';
 
       // Performance monitoring
-      options.tracesSampleRate = kDebugMode ? 0.1 : 0.2; // Lower volume in debug to avoid quota/rate-limit churn
+      options.tracesSampleRate = kDebugMode
+          ? 0.1
+          : 0.2; // Lower volume in debug to avoid quota/rate-limit churn
 
       // Session Replay - capture video-like recordings of user sessions
-      options.replay.sessionSampleRate = kDebugMode ? 0.0 : 0.1; // Disable in debug by default to reduce noise
-      options.replay.onErrorSampleRate = 1.0; // Always capture replay when errors occur
+      options.replay.sessionSampleRate = kDebugMode
+          ? 0.0
+          : 0.1; // Disable in debug by default to reduce noise
+      options.replay.onErrorSampleRate =
+          1.0; // Always capture replay when errors occur
 
       // Environment and release info
       options.environment = kDebugMode ? 'development' : 'production';
       options.dist = '1';
 
       // Error tracking enhancements
-      options.attachScreenshot = !kDebugMode; // Keep debug payloads smaller to reduce rate limiting
-      options.attachViewHierarchy = !kDebugMode; // Keep debug payloads smaller to reduce rate limiting
+      options.attachScreenshot =
+          !kDebugMode; // Keep debug payloads smaller to reduce rate limiting
+      options.attachViewHierarchy =
+          !kDebugMode; // Keep debug payloads smaller to reduce rate limiting
       options.enableAutoSessionTracking = true; // Track app sessions
-      options.screenshotQuality = SentryScreenshotQuality.high; // High quality screenshots
-      options.enableUserInteractionTracing = !kDebugMode; // Reduce debug event volume
+      options.screenshotQuality =
+          SentryScreenshotQuality.high; // High quality screenshots
+      options.enableUserInteractionTracing =
+          !kDebugMode; // Reduce debug event volume
       // Breadcrumbs - track user actions leading to errors
       options.maxBreadcrumbs = 100; // Keep more breadcrumbs
-      options.enableUserInteractionBreadcrumbs = true; // Track taps, scrolls, etc.
-      options.enableAutoPerformanceTracing = true; // Track route changes automatically
+      options.enableUserInteractionBreadcrumbs =
+          true; // Track taps, scrolls, etc.
+      options.enableAutoPerformanceTracing =
+          true; // Track route changes automatically
       // Debug information
       options.debug = _sentrySdkDebugLogs; // Opt-in via --dart-define=SENTRY_SDK_DEBUG_LOGS=true
-      options.diagnosticLevel = _sentrySdkDebugLogs ? SentryLevel.debug : SentryLevel.info;
+      options.diagnosticLevel = _sentrySdkDebugLogs
+          ? SentryLevel.debug
+          : SentryLevel.info;
 
       // Source context - include surrounding code lines in stack traces
       options.attachStacktrace = true;
-      options.sendDefaultPii = true; // Allow sending text, images, and UI data for better debugging
-      options.maxAttachmentSize = 20 * 1024 * 1024; // 20MB for screenshots and attachments
+      options.sendDefaultPii =
+          true; // Allow sending text, images, and UI data for better debugging
+      options.maxAttachmentSize =
+          20 * 1024 * 1024; // 20MB for screenshots and attachments
 
       // Platform-specific context
       options.beforeSend = (event, hint) async {
         // Add custom context directly
-        event.contexts.app = SentryApp(name: 'LAN Nexus', version: '1.0.0', build: '1');
+        event.contexts.app = SentryApp(
+          name: 'LAN Nexus',
+          version: '1.0.0',
+          build: '1',
+        );
 
         // Add platform tags directly
         event.tags ??= {};
@@ -205,7 +251,8 @@ void main(List<String> args) async {
         // Filter out sample/test exceptions in production
         if (!kDebugMode) {
           final exceptionString = event.exceptions?.firstOrNull?.value ?? '';
-          if (exceptionString.contains('sample exception') || exceptionString.contains('test event')) {
+          if (exceptionString.contains('sample exception') ||
+              exceptionString.contains('test event')) {
             return null; // Don't send test exceptions in production
           }
         }
@@ -257,7 +304,9 @@ List<String> _normalizeCommandArgs(List<String> args) {
 /// Check if another instance is already running using a lock file
 Future<bool> _checkSingleInstance() async {
   try {
-    final lockFile = File(path.join(Platform.environment['TEMP'] ?? '/tmp', 'lan_nexus.lock'));
+    final lockFile = File(
+      path.join(Platform.environment['TEMP'] ?? '/tmp', 'lan_nexus.lock'),
+    );
 
     // Try to create lock file exclusively
     if (await lockFile.exists()) {
@@ -278,7 +327,11 @@ Future<bool> _checkSingleInstance() async {
     return true; // We are the first instance
   } catch (e, stackTrace) {
     AppLogger.debug('Error checking single instance: $e');
-    await Sentry.captureException(e, stackTrace: stackTrace, hint: Hint.withMap({'context': 'Single instance check'}));
+    await Sentry.captureException(
+      e,
+      stackTrace: stackTrace,
+      hint: Hint.withMap({'context': 'Single instance check'}),
+    );
     return true; // Assume single instance on error
   }
 }
@@ -287,7 +340,11 @@ Future<bool> _checkSingleInstance() async {
 Future<bool> _isProcessRunning(int processId) async {
   try {
     if (Platform.isWindows) {
-      final result = await Process.run('tasklist', ['/FI', 'PID eq $processId', '/NH'], runInShell: false);
+      final result = await Process.run('tasklist', [
+        '/FI',
+        'PID eq $processId',
+        '/NH',
+      ], runInShell: false);
       return result.exitCode == 0 &&
           !result.stdout.toString().contains('No tasks') &&
           result.stdout.toString().contains(processId.toString());
@@ -299,7 +356,10 @@ Future<bool> _isProcessRunning(int processId) async {
     await Sentry.captureException(
       e,
       stackTrace: stackTrace,
-      hint: Hint.withMap({'context': 'Process running check', 'pid': processId.toString()}),
+      hint: Hint.withMap({
+        'context': 'Process running check',
+        'pid': processId.toString(),
+      }),
     );
     return false;
   }
@@ -308,8 +368,12 @@ Future<bool> _isProcessRunning(int processId) async {
 /// Signal the existing instance to show and focus itself
 Future<void> _signalExistingInstance() async {
   try {
-    final signalFile = File(path.join(Platform.environment['TEMP'] ?? '/tmp', 'lan_nexus.show'));
-    await signalFile.writeAsString(DateTime.now().millisecondsSinceEpoch.toString());
+    final signalFile = File(
+      path.join(Platform.environment['TEMP'] ?? '/tmp', 'lan_nexus.show'),
+    );
+    await signalFile.writeAsString(
+      DateTime.now().millisecondsSinceEpoch.toString(),
+    );
   } catch (e, stackTrace) {
     AppLogger.debug('Error signaling existing instance: $e');
     await Sentry.captureException(

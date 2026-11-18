@@ -1,5 +1,7 @@
 import 'dart:async';
+
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../domain/entities/game.dart';
 import '../../domain/repositories/game_repository.dart';
 import '../services/js_script_executor_service.dart';
@@ -25,11 +27,18 @@ class GameOperationsService {
     GameSessionTrackingService? sessionTracker,
     GameRepository? repository,
   }) : _scriptExecutor = scriptExecutor,
-       _archiveDownloader = archiveDownloader ?? ArchiveDownloadService(authService ?? AuthService()),
-       _packageInstaller = packageInstaller ?? PackageInstallService(authService: authService),
+       _archiveDownloader =
+           archiveDownloader ??
+           ArchiveDownloadService(authService ?? AuthService()),
+       _packageInstaller =
+           packageInstaller ?? PackageInstallService(authService: authService),
        _launcherService =
            launcherService ??
-           GameLauncherService(scriptExecutor, sessionTracker: sessionTracker, repository: repository);
+           GameLauncherService(
+             scriptExecutor,
+             sessionTracker: sessionTracker,
+             repository: repository,
+           );
 
   /// Install a game using its install script.
   /// For archive type games, downloads and extracts the archive first.
@@ -42,15 +51,26 @@ class GameOperationsService {
     void Function(int, int)? onExtractProgress,
     void Function(String)? onStatusUpdate,
     bool Function()? isCancelled,
-    void Function(int received, int total, String packageName, int packageIndex, int totalPackages)? onPackageProgress,
+    void Function(
+      int received,
+      int total,
+      String packageName,
+      int packageIndex,
+      int totalPackages,
+    )?
+    onPackageProgress,
   }) async {
-    // Handle Steam games differently
-    if (game.type == 'steam') {
-      return GameOperationResult(success: true, message: 'Steam games are managed through Steam. Use Play to launch.');
+    // Handle external platform games differently
+    if (!game.isDownloadable) {
+      return GameOperationResult(
+        success: true,
+        message:
+            '${game.platformType} games are managed through their platform. Use Play to launch.',
+      );
     }
 
-    // For archive type games, download and extract first
-    if (game.type == 'Custom' && game.archives != null && game.archives!.isNotEmpty) {
+    // For downloadable games with archives, download and extract first
+    if (game.archives != null && game.archives!.isNotEmpty) {
       // Shared cancellation flag so a failure in either concurrent task
       // signals the other to stop as soon as it next checks.
       // Declared outside try so the catch block can inspect it.
@@ -63,11 +83,16 @@ class GameOperationsService {
         // main archive download so total installation time stays minimal.
         final hasPackages = game.packages != null && game.packages!.isNotEmpty;
         if (hasPackages) {
-          onStatusUpdate?.call('Downloading packages and game archive in parallel...');
-          print('[INSTALL] Installing ${game.packages!.length} package(s) in parallel with archive download');
+          onStatusUpdate?.call(
+            'Downloading packages and game archive in parallel...',
+          );
+          print(
+            '[INSTALL] Installing ${game.packages!.length} package(s) in parallel with archive download',
+          );
         }
 
-        bool combinedIsCancelled() => parallelCancelled || (isCancelled?.call() ?? false);
+        bool combinedIsCancelled() =>
+            parallelCancelled || (isCancelled?.call() ?? false);
 
         final archiveFuture = _archiveDownloader
             .downloadAndExtract(
@@ -86,7 +111,11 @@ class GameOperationsService {
 
         final packageFuture = hasPackages
             ? _packageInstaller
-                  .installPackages(game.packages!, onStatusUpdate: onStatusUpdate, onPackageProgress: onPackageProgress)
+                  .installPackages(
+                    game.packages!,
+                    onStatusUpdate: onStatusUpdate,
+                    onPackageProgress: onPackageProgress,
+                  )
                   .catchError((Object e) {
                     parallelCancelled = true; // cancel archive if packages fail
                     throw e;
@@ -96,7 +125,10 @@ class GameOperationsService {
         // Run archive download and package installs concurrently.  If either
         // side fails it sets parallelCancelled so the other side aborts at its
         // next cancellation-check point rather than running to completion.
-        final results = await Future.wait<dynamic>([archiveFuture, packageFuture]);
+        final results = await Future.wait<dynamic>([
+          archiveFuture,
+          packageFuture,
+        ]);
         final extractPath = results[0] as String;
 
         // Execute custom install script if provided
@@ -105,7 +137,10 @@ class GameOperationsService {
 
           final context = await _buildScriptContext(game, extractPath);
 
-          await _scriptExecutor.executeScriptWithContext(game.installScript!, context);
+          await _scriptExecutor.executeScriptWithContext(
+            game.installScript!,
+            context,
+          );
         }
 
         return GameOperationResult(
@@ -123,7 +158,10 @@ class GameOperationsService {
           message: 'Package install failed, aborting ${game.name} installation',
         );
       } catch (e) {
-        return GameOperationResult(success: false, message: 'Error installing ${game.name}: $e');
+        return GameOperationResult(
+          success: false,
+          message: 'Error installing ${game.name}: $e',
+        );
       }
     }
 
@@ -132,7 +170,10 @@ class GameOperationsService {
       try {
         final context = await _buildScriptContext(game, installDirectory);
 
-        await _scriptExecutor.executeScriptWithContext(game.installScript!, context);
+        await _scriptExecutor.executeScriptWithContext(
+          game.installScript!,
+          context,
+        );
 
         return GameOperationResult(
           success: true,
@@ -140,7 +181,10 @@ class GameOperationsService {
           installPath: installDirectory,
         );
       } catch (e) {
-        return GameOperationResult(success: false, message: 'Error installing ${game.name}: $e');
+        return GameOperationResult(
+          success: false,
+          message: 'Error installing ${game.name}: $e',
+        );
       }
     }
 
@@ -153,30 +197,54 @@ class GameOperationsService {
   }
 
   /// Uninstall a game using its uninstall script
-  Future<GameOperationResult> uninstallGame(Game game, String installDirectory) async {
+  Future<GameOperationResult> uninstallGame(
+    Game game,
+    String installDirectory,
+  ) async {
     if (game.uninstallScript == null || game.uninstallScript!.isEmpty) {
-      return GameOperationResult(success: false, message: 'No uninstall script available for ${game.name}');
+      return GameOperationResult(
+        success: false,
+        message: 'No uninstall script available for ${game.name}',
+      );
     }
 
     try {
       final context = await _buildScriptContext(game, installDirectory);
 
-      await _scriptExecutor.executeScriptWithContext(game.uninstallScript!, context);
+      await _scriptExecutor.executeScriptWithContext(
+        game.uninstallScript!,
+        context,
+      );
 
-      return GameOperationResult(success: true, message: 'Successfully uninstalled ${game.name}');
+      return GameOperationResult(
+        success: true,
+        message: 'Successfully uninstalled ${game.name}',
+      );
     } catch (e) {
-      return GameOperationResult(success: false, message: 'Error uninstalling ${game.name}: $e');
+      return GameOperationResult(
+        success: false,
+        message: 'Error uninstalling ${game.name}: $e',
+      );
     }
   }
 
   /// Launch a game using its play script
   /// Delegates to GameLauncherService so all launch behavior uses one path.
-  Future<GameOperationResult> playGame(Game game, String? installDirectory) async {
+  Future<GameOperationResult> playGame(
+    Game game,
+    String? installDirectory,
+  ) async {
     try {
       await _launcherService.launchGame(game);
-      return GameOperationResult(success: true, message: 'Successfully launched ${game.name}');
+      return GameOperationResult(
+        success: true,
+        message: 'Successfully launched ${game.name}',
+      );
     } catch (e) {
-      return GameOperationResult(success: false, message: 'Error launching ${game.name}: $e');
+      return GameOperationResult(
+        success: false,
+        message: 'Error launching ${game.name}: $e',
+      );
     }
   }
 
@@ -190,7 +258,10 @@ class GameOperationsService {
     _scriptExecutor.dispose();
   }
 
-  Future<Map<String, dynamic>> _buildScriptContext(Game game, String installPath) async {
+  Future<Map<String, dynamic>> _buildScriptContext(
+    Game game,
+    String installPath,
+  ) async {
     final username = await _getCurrentUsername();
     return {
       'id': game.id,
@@ -220,5 +291,11 @@ class GameOperationResult {
   final int? processId;
   final String? installPath;
 
-  GameOperationResult({required this.success, required this.message, this.output, this.processId, this.installPath});
+  GameOperationResult({
+    required this.success,
+    required this.message,
+    this.output,
+    this.processId,
+    this.installPath,
+  });
 }

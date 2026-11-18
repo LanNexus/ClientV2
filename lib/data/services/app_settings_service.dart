@@ -73,6 +73,8 @@ class AppSettingsService {
   static const String _sidebarCollapsedKey = 'sidebar_collapsed';
   static const String _dashboardLayoutModeKey = 'dashboard_layout_mode';
   static const String _dashboardLibraryFilterKey = 'dashboard_library_filter';
+  static const String _umuLauncherModeKey = 'umu_launcher_mode';
+  static const String _umuLauncherPathKey = 'umu_launcher_path';
 
   static const String _audioInputDeviceIdKey = 'audio_input_device_id';
   static const String _audioOutputDeviceIdKey = 'audio_output_device_id';
@@ -161,6 +163,38 @@ class AppSettingsService {
   Future<void> setDashboardLibraryFilter(String value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_dashboardLibraryFilterKey, value);
+  }
+
+  Future<String> getUmuLauncherMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    final mode = prefs.getString(_umuLauncherModeKey) ?? 'automatic';
+    return const {'automatic', 'local', 'system', 'custom'}.contains(mode)
+        ? mode
+        : 'automatic';
+  }
+
+  Future<void> setUmuLauncherMode(String mode) async {
+    if (!const {'automatic', 'local', 'system', 'custom'}.contains(mode)) {
+      throw ArgumentError.value(mode, 'mode');
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_umuLauncherModeKey, mode);
+  }
+
+  Future<String?> getUmuLauncherPath() async {
+    final prefs = await SharedPreferences.getInstance();
+    final path = prefs.getString(_umuLauncherPathKey)?.trim();
+    return path == null || path.isEmpty ? null : path;
+  }
+
+  Future<void> setUmuLauncherPath(String? path) async {
+    final prefs = await SharedPreferences.getInstance();
+    final normalized = path?.trim();
+    if (normalized == null || normalized.isEmpty) {
+      await prefs.remove(_umuLauncherPathKey);
+    } else {
+      await prefs.setString(_umuLauncherPathKey, normalized);
+    }
   }
 
   Future<SipSettings> getSipSettings() async {

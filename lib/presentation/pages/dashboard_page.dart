@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+
 import '../../data/services/app_settings_service.dart';
 import '../../domain/entities/game.dart';
 import '../bloc/game/game_bloc.dart';
@@ -947,6 +949,7 @@ class _DashboardPageState extends State<DashboardPage> {
   Timer? _sessionCheckTimer;
   Timer? _searchDebounceTimer;
   final Set<String> _launchingGames = {};
+  final Set<String> _stoppingGames = {};
   String _searchQuery = '';
   GameLibraryFilter _selectedFilter = GameLibraryFilter.platform;
   GameLayoutMode _selectedLayoutMode = GameLayoutMode.cards;
@@ -1046,15 +1049,15 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
-  String _dashboardLayoutModeToValue(GameLayoutMode mode) {
-    switch (mode) {
-      case GameLayoutMode.list:
-        return 'list';
-      case GameLayoutMode.cards:
-        return 'cards';
-      case GameLayoutMode.carousel:
-        return 'carousel';
-    }
+  Future<void> _updateLayoutMode(GameLayoutMode mode) async {
+    if (_selectedLayoutMode == mode) return;
+
+    setState(() {
+      _selectedLayoutMode = mode;
+    });
+    await _settingsService.setDashboardLayoutMode(
+      _dashboardLayoutModeToValue(mode),
+    );
   }
 
   GameLibraryFilter _dashboardLibraryFilterFromValue(String value) {
@@ -1071,6 +1074,28 @@ class _DashboardPageState extends State<DashboardPage> {
     }
   }
 
+  Future<void> _updateSelectedFilter(GameLibraryFilter filter) async {
+    if (_selectedFilter == filter) return;
+
+    setState(() {
+      _selectedFilter = filter;
+    });
+    await _settingsService.setDashboardLibraryFilter(
+      _dashboardLibraryFilterToValue(filter),
+    );
+  }
+
+  String _dashboardLayoutModeToValue(GameLayoutMode mode) {
+    switch (mode) {
+      case GameLayoutMode.list:
+        return 'list';
+      case GameLayoutMode.cards:
+        return 'cards';
+      case GameLayoutMode.carousel:
+        return 'carousel';
+    }
+  }
+
   String _dashboardLibraryFilterToValue(GameLibraryFilter filter) {
     switch (filter) {
       case GameLibraryFilter.all:
@@ -1082,28 +1107,6 @@ class _DashboardPageState extends State<DashboardPage> {
       case GameLibraryFilter.lastPlayed:
         return 'lastPlayed';
     }
-  }
-
-  Future<void> _updateLayoutMode(GameLayoutMode mode) async {
-    if (_selectedLayoutMode == mode) return;
-
-    setState(() {
-      _selectedLayoutMode = mode;
-    });
-    await _settingsService.setDashboardLayoutMode(
-      _dashboardLayoutModeToValue(mode),
-    );
-  }
-
-  Future<void> _updateSelectedFilter(GameLibraryFilter filter) async {
-    if (_selectedFilter == filter) return;
-
-    setState(() {
-      _selectedFilter = filter;
-    });
-    await _settingsService.setDashboardLibraryFilter(
-      _dashboardLibraryFilterToValue(filter),
-    );
   }
 
   List<Game> _filterGames(List<Game> games) {
@@ -1271,7 +1274,7 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   bool _isGameReadyToPlay(Game game) {
-    if (game.type?.toLowerCase() == 'steam') {
+    if (!game.isDownloadable) {
       return true;
     }
     final installPath = game.installPath;
@@ -1302,9 +1305,8 @@ class _DashboardPageState extends State<DashboardPage> {
               const SizedBox(height: 4),
               Text(
                 'Try a different search or filter.',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: colorScheme.onSurfaceVariant),
               ),
             ],
           ),
@@ -1363,9 +1365,8 @@ class _DashboardPageState extends State<DashboardPage> {
               const SizedBox(height: 4),
               Text(
                 'Try a different search.',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: colorScheme.onSurfaceVariant),
               ),
             ],
           ),
@@ -1375,7 +1376,7 @@ class _DashboardPageState extends State<DashboardPage> {
 
     final groupedGames = <String, List<Game>>{};
     for (final game in games) {
-      final group = _platformGroupLabel(game.type);
+      final group = _platformGroupLabel(game.platformType);
       groupedGames.putIfAbsent(group, () => <Game>[]).add(game);
     }
 
@@ -1426,7 +1427,7 @@ class _DashboardPageState extends State<DashboardPage> {
         normalized == 'custom' ||
         normalized == 'archive' ||
         normalized == 'standalone') {
-      return 'Local';
+      return 'Downloadable';
     }
 
     if (normalized == 'steam') {
@@ -1524,6 +1525,7 @@ class _DashboardPageState extends State<DashboardPage> {
     final isRunning =
         gameBloc.launcherService?.sessionTracker?.isTracking(game.id) ?? false;
     final isLaunching = _launchingGames.contains(game.id);
+    final isStopping = _stoppingGames.contains(game.id);
     final isReady = _isGameReadyToPlay(game);
 
     if (isRunning && isLaunching) {
@@ -1566,7 +1568,11 @@ class _DashboardPageState extends State<DashboardPage> {
               ),
               if (isReady)
                 IconButton.filledTonal(
-                  tooltip: isRunning ? 'Stop game' : 'Play game',
+                  tooltip: isStopping
+                      ? 'Stopping game'
+                      : isRunning
+                      ? 'Stop game'
+                      : 'Play game',
                   visualDensity: VisualDensity.compact,
                   iconSize: 16,
                   style: IconButton.styleFrom(
@@ -1575,7 +1581,7 @@ class _DashboardPageState extends State<DashboardPage> {
                     padding: EdgeInsets.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  onPressed: isLaunching
+                  onPressed: isLaunching || isStopping
                       ? null
                       : () {
                           if (isRunning) {
@@ -1584,7 +1590,7 @@ class _DashboardPageState extends State<DashboardPage> {
                             _onLaunchGame(context, game);
                           }
                         },
-                  icon: isLaunching
+                  icon: isLaunching || isStopping
                       ? SizedBox(
                           width: 14,
                           height: 14,
@@ -1702,6 +1708,9 @@ class _DashboardPageState extends State<DashboardPage> {
 
     // Only stop if user confirmed
     if (confirmed == true && context.mounted) {
+      if (_stoppingGames.contains(game.id)) return;
+      setState(() => _stoppingGames.add(game.id));
+
       // Show stopping message
       context.showBanner(
         'Stopping ${game.name}…',
@@ -1709,7 +1718,15 @@ class _DashboardPageState extends State<DashboardPage> {
       );
 
       // Dispatch stop event
-      context.read<GameBloc>().add(StopGame(game.id));
+      try {
+        await context
+            .read<GameBloc>()
+            .launcherService
+            ?.sessionTracker
+            ?.stopTrackingGame(game.id, killProcess: true);
+      } finally {
+        if (mounted) setState(() => _stoppingGames.remove(game.id));
+      }
     }
   }
 
@@ -1723,6 +1740,7 @@ class _DashboardPageState extends State<DashboardPage> {
     final isRunning =
         gameBloc.launcherService?.sessionTracker?.isTracking(game.id) ?? false;
     final isLaunching = _launchingGames.contains(game.id);
+    final isStopping = _stoppingGames.contains(game.id);
 
     // Clear launching state if game is now running
     if (isRunning && isLaunching) {
@@ -1751,6 +1769,7 @@ class _DashboardPageState extends State<DashboardPage> {
           onStop: () => _onStopGame(context, game),
           isRunning: isRunning,
           isLaunching: isLaunching,
+          isStopping: isStopping,
         ),
       ),
     );

@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_html/flutter_html.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
+
 import '../../domain/entities/game.dart';
 import '../widgets/cached_network_image.dart';
 import '../../data/services/game_storage_service.dart';
@@ -27,13 +29,19 @@ class GameDetailPage extends StatefulWidget {
   final VoidCallback? onPlay;
   final VoidCallback? onInstall;
 
-  const GameDetailPage({super.key, required this.game, this.onPlay, this.onInstall});
+  const GameDetailPage({
+    super.key,
+    required this.game,
+    this.onPlay,
+    this.onInstall,
+  });
 
   @override
   State<GameDetailPage> createState() => _GameDetailPageState();
 }
 
-class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObserver {
+class _GameDetailPageState extends State<GameDetailPage>
+    with WidgetsBindingObserver {
   late InstallDirectoriesProvider _provider;
   late GameOperationsProvider _opsProvider;
   late GameStorageService _storageService;
@@ -54,6 +62,7 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
   Timer? _lastPlayedUpdateTimer;
   DateTime? _lastButtonPress;
   bool _isLaunching = false;
+  bool _isStopping = false;
   static const _buttonCooldown = Duration(seconds: 2);
 
   @override
@@ -189,7 +198,8 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
 
   bool _canPressButton() {
     final now = DateTime.now();
-    if (_lastButtonPress == null || now.difference(_lastButtonPress!) >= _buttonCooldown) {
+    if (_lastButtonPress == null ||
+        now.difference(_lastButtonPress!) >= _buttonCooldown) {
       _lastButtonPress = now;
       return true;
     }
@@ -207,7 +217,10 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
       await Sentry.captureException(
         e,
         stackTrace: stackTrace,
-        hint: Hint.withMap({'context': 'Provider initialization', 'game': widget.game.name}),
+        hint: Hint.withMap({
+          'context': 'Provider initialization',
+          'game': widget.game.name,
+        }),
       );
       // Provider initialization failed, but page can still function
     }
@@ -216,15 +229,23 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
   void _initializeLogoImage() {
     if (widget.game.logo != null) {
       final logoPath = widget.game.logo!;
-      final isNetwork = logoPath.startsWith('http://') || logoPath.startsWith('https://');
+      final isNetwork =
+          logoPath.startsWith('http://') || logoPath.startsWith('https://');
       final imageProvider = isNetwork
-          ? CachedNetworkImageProvider(networkUrl: logoPath, cachedPath: widget.game.cachedLogoPath) as ImageProvider
+          ? CachedNetworkImageProvider(
+              networkUrl: logoPath,
+              cachedPath: widget.game.cachedLogoPath,
+            ) as ImageProvider
           : AssetImage(logoPath);
       _logoImageInfoFuture = _getImageInfo(imageProvider);
     }
   }
 
-  double _calculateLogoHeight(BuildContext context, ImageInfo? imageInfo, {required double expandedHeight}) {
+  double _calculateLogoHeight(
+    BuildContext context,
+    ImageInfo? imageInfo, {
+    required double expandedHeight,
+  }) {
     if (imageInfo == null) return 80.0; // Default height estimate
 
     final width = imageInfo.image.width.toDouble();
@@ -321,12 +342,12 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
   );
 
   bool _shouldShowPlayButton() {
-    // Show Play button for non-custom games (like Steam) or installed custom games
-    final gameType = widget.game.type?.toLowerCase();
-    if (gameType != null && gameType != 'custom') {
+    // External platform launch requires an effective platform ID. Otherwise
+    // the game follows the downloadable/installable flow.
+    if (!widget.game.isDownloadable) {
       return true; // Steam, Epic, GOG, etc.
     }
-    return _isInstalled; // Custom games only show Play when installed
+    return _isInstalled;
   }
 
   bool get _shouldShowPlaySplitButton {
@@ -334,13 +355,24 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
   }
 
   Future<void> _handleStopGame() async {
-    if (_sessionTracker != null) {
-      await _sessionTracker!.stopTrackingGame(widget.game.id, killProcess: true);
-      setState(() {
-        _isGameRunning = false;
-      });
-      if (mounted) {
-        context.showBanner('${widget.game.name} stopped', autoDismiss: const Duration(seconds: 2));
+    if (_sessionTracker != null && !_isStopping) {
+      setState(() => _isStopping = true);
+      try {
+        await _sessionTracker!.stopTrackingGame(
+          widget.game.id,
+          killProcess: true,
+        );
+        if (mounted) {
+          setState(() {
+            _isGameRunning = false;
+          });
+          context.showBanner(
+            '${widget.game.name} stopped',
+            autoDismiss: const Duration(seconds: 2),
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _isStopping = false);
       }
     }
   }
@@ -366,15 +398,19 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
       return;
     }
 
-    // Check if game is custom type - only custom games need installation
-    if (widget.game.type != null && widget.game.type!.toLowerCase() != 'custom') {
-      // Handle non-custom games by launching them directly
+    // Check if game is downloadable - only downloadable games need installation
+    if (!widget.game.isDownloadable) {
+      // Handle platform games by launching them directly
       _launchGame();
       return;
     }
 
     // Ask user to select install location
-    final selectedPath = await InstallLocationPickerDialog.show(context, _provider, widget.game.name);
+    final selectedPath = await InstallLocationPickerDialog.show(
+      context,
+      _provider,
+      widget.game.name,
+    );
 
     if (selectedPath == null || !mounted) {
       return; // User cancelled
@@ -415,10 +451,15 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
     });
 
     final launcher = context.read<GameBloc>().launcherService;
-    if (waitForServer && widget.game.playScript?.contains('getOrStartServer') == true) {
+    if (waitForServer &&
+        widget.game.playScript?.contains('getOrStartServer') == true) {
       launcher?.setBootingDialogCallback((future, gameName) {
         if (!mounted) return Future.value(null);
-        return ServerBootingDialog.show(context, serverFuture: future, gameName: gameName);
+        return ServerBootingDialog.show(
+          context,
+          serverFuture: future,
+          gameName: gameName,
+        );
       });
     } else {
       launcher?.setBootingDialogCallback(null);
@@ -426,12 +467,16 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
 
     // Show launching message
     context.showBanner(
-      waitForServer ? 'Launching ${widget.game.name}…' : 'Starting ${widget.game.name} without waiting…',
+      waitForServer
+          ? 'Launching ${widget.game.name}…'
+          : 'Starting ${widget.game.name} without waiting…',
       autoDismiss: const Duration(seconds: 2),
     );
 
     // Use BLoC to launch game (handles all game types: Steam, custom, etc.)
-    context.read<GameBloc>().add(LaunchGame(widget.game.id, waitForServer: waitForServer));
+    context.read<GameBloc>().add(
+      LaunchGame(widget.game.id, waitForServer: waitForServer),
+    );
 
     // Reset launching flag after a delay
     Future.delayed(const Duration(seconds: 5), () {
@@ -465,7 +510,8 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
             child: Icon(
               Icons.broken_image,
               size: 120,
-              color: Theme.of(context).colorScheme.onSurfaceVariant.withValues(alpha: 0.3),
+              color: Theme.of(context).colorScheme.onSurfaceVariant
+                  .withValues(alpha: 0.3),
             ),
           ),
         ),
@@ -476,7 +522,8 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
   }
 
   Widget _buildLogoImage(String logoPath) {
-    final isNetwork = logoPath.startsWith('http://') || logoPath.startsWith('https://');
+    final isNetwork =
+        logoPath.startsWith('http://') || logoPath.startsWith('https://');
 
     return FutureBuilder<ImageInfo>(
       future: _logoImageInfoFuture,
@@ -516,13 +563,20 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
             ),
           );
         } else {
-          imageWidget = Image.asset(logoPath, fit: BoxFit.contain, gaplessPlayback: true);
+          imageWidget = Image.asset(
+            logoPath,
+            fit: BoxFit.contain,
+            gaplessPlayback: true,
+          );
         }
 
         // If wider than tall, constrain by width
         if (aspectRatio > 1.2) {
           return ClipRRect(
-            child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 320), child: imageWidget),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: 320),
+              child: imageWidget,
+            ),
           );
         }
         // If taller than wide, constrain by width
@@ -531,7 +585,10 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
             borderRadius: BorderRadius.circular(8),
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: 150),
-              child: Padding(padding: const EdgeInsets.only(top: 70), child: imageWidget),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 70),
+                child: imageWidget,
+              ),
             ),
           );
         }
@@ -540,7 +597,12 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
           return ClipRRect(
             borderRadius: BorderRadius.circular(8),
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: (MediaQuery.of(context).size.width * 0.5).clamp(100, 200)),
+              constraints: BoxConstraints(
+                maxWidth: (MediaQuery.of(context).size.width * 0.5).clamp(
+                  100,
+                  200,
+                ),
+              ),
               child: imageWidget,
             ),
           );
@@ -588,9 +650,14 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
 
         // Navigate back if the game has been removed from the list
         if (state is GameLoaded) {
-          final gameStillExists = state.games.any((g) => g.id == widget.game.id || g.gameID == widget.game.id);
+          final gameStillExists = state.games.any(
+            (g) => g.id == widget.game.id || g.gameID == widget.game.id,
+          );
           if (!gameStillExists && context.mounted) {
-            context.showBanner('This game is no longer available.', autoDismiss: const Duration(seconds: 3));
+            context.showBanner(
+              'This game is no longer available.',
+              autoDismiss: const Duration(seconds: 3),
+            );
             context.pop();
           }
         }
@@ -650,7 +717,12 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                 bottom: _isBarFullyCollapsed
                     ? PreferredSize(
                         preferredSize: const Size.fromHeight(2),
-                        child: Container(height: 2, color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
+                        child: Container(
+                          height: 2,
+                          color: colorScheme.outlineVariant.withValues(
+                            alpha: 0.5,
+                          ),
+                        ),
                       )
                     : null,
                 automaticallyImplyLeading: false,
@@ -681,7 +753,10 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                           switchInCurve: Curves.easeIn,
                           switchOutCurve: Curves.easeOut,
                           transitionBuilder: (child, animation) {
-                            return FadeTransition(opacity: animation, child: child);
+                            return FadeTransition(
+                              opacity: animation,
+                              child: child,
+                            );
                           },
                           layoutBuilder: (currentChild, previousChildren) {
                             return Stack(
@@ -692,12 +767,23 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                           child: _isGameRunning
                               ? FilledButton.icon(
                                   key: const ValueKey('stop-appbar'),
-                                  onPressed: _handleStopGame,
-                                  icon: const Icon(Icons.stop_rounded, size: 20),
-                                  label: const Text('Stop'),
+                                  onPressed: _isStopping ? null : _handleStopGame,
+                                  icon: _isStopping
+                                      ? const SizedBox(
+                                          width: 20,
+                                          height: 20,
+                                          child: CircularProgressIndicator(strokeWidth: 2),
+                                        )
+                                      : const Icon(Icons.stop_rounded, size: 20),
+                                  label: Text(_isStopping ? 'Stopping…' : 'Stop'),
                                   style: FilledButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 12),
-                                    textStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 60,
+                                      vertical: 12,
+                                    ),
+                                    textStyle: textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                     backgroundColor: colorScheme.error,
                                     foregroundColor: colorScheme.onError,
                                   ),
@@ -711,27 +797,55 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                         child: SizedBox.expand(
                                           child: FilledButton.icon(
                                             key: const ValueKey('play-appbar'),
-                                            onPressed: _isLaunching ? null : _handlePlay,
+                                            onPressed: _isLaunching
+                                                ? null
+                                                : _handlePlay,
                                             icon: _isLaunching
                                                 ? const SizedBox(
                                                     width: 20,
                                                     height: 20,
-                                                    child: CircularProgressIndicator(
-                                                      strokeWidth: 2,
-                                                      color: Colors.white,
-                                                    ),
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                          strokeWidth: 2,
+                                                          color: Colors.white,
+                                                        ),
                                                   )
-                                                : const Icon(Icons.play_arrow_rounded, size: 20),
-                                            label: Text(_isLaunching ? 'Launching...' : 'Play'),
+                                                : const Icon(
+                                                    Icons.play_arrow_rounded,
+                                                    size: 20,
+                                                  ),
+                                            label: Text(
+                                              _isLaunching
+                                                  ? 'Launching...'
+                                                  : 'Play',
+                                            ),
                                             style: FilledButton.styleFrom(
-                                              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 24,
+                                                    vertical: 12,
+                                                  ),
                                               minimumSize: const Size(0, 48),
-                                              maximumSize: const Size(double.infinity, 48),
-                                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                              shape: const RoundedRectangleBorder(
-                                                borderRadius: BorderRadius.horizontal(left: Radius.circular(12)),
+                                              maximumSize: const Size(
+                                                double.infinity,
+                                                48,
                                               ),
-                                              textStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                                              tapTargetSize:
+                                                  MaterialTapTargetSize
+                                                      .shrinkWrap,
+                                              shape:
+                                                  const RoundedRectangleBorder(
+                                                    borderRadius:
+                                                        BorderRadius.horizontal(
+                                                          left: Radius.circular(
+                                                            12,
+                                                          ),
+                                                        ),
+                                                  ),
+                                              textStyle: textTheme.titleSmall
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
                                             ),
                                           ),
                                         ),
@@ -778,16 +892,24 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                           child: DecoratedBox(
                                             decoration: BoxDecoration(
                                               color: colorScheme.primary,
-                                              borderRadius: const BorderRadius.horizontal(right: Radius.circular(12)),
+                                              borderRadius:
+                                                  const BorderRadius.horizontal(
+                                                    right: Radius.circular(12),
+                                                  ),
                                               border: Border(
                                                 left: BorderSide(
-                                                  color: colorScheme.onPrimary.withValues(alpha: 0.16),
+                                                  color: colorScheme.onPrimary
+                                                      .withValues(alpha: 0.16),
                                                   width: 1,
                                                 ),
                                               ),
                                             ),
                                             child: const Center(
-                                              child: Icon(Icons.arrow_drop_down_rounded, size: 24, color: Colors.white),
+                                              child: Icon(
+                                                Icons.arrow_drop_down_rounded,
+                                                size: 24,
+                                                color: Colors.white,
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -796,13 +918,31 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                   ),
                                 )
                               : FilledButton.icon(
-                                  key: ValueKey(_isGameQueued ? 'queued-appbar' : 'install-appbar'),
-                                  onPressed: _isGameQueued ? () => context.go('/downloads') : _handleInstall,
-                                  icon: Icon(_isGameQueued ? Icons.queue_rounded : Icons.download_rounded, size: 20),
-                                  label: Text(_isGameQueued ? 'In Queue' : 'Install'),
+                                  key: ValueKey(
+                                    _isGameQueued
+                                        ? 'queued-appbar'
+                                        : 'install-appbar',
+                                  ),
+                                  onPressed: _isGameQueued
+                                      ? () => context.go('/downloads')
+                                      : _handleInstall,
+                                  icon: Icon(
+                                    _isGameQueued
+                                        ? Icons.queue_rounded
+                                        : Icons.download_rounded,
+                                    size: 20,
+                                  ),
+                                  label: Text(
+                                    _isGameQueued ? 'In Queue' : 'Install',
+                                  ),
                                   style: FilledButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(horizontal: 60, vertical: 12),
-                                    textStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 60,
+                                      vertical: 12,
+                                    ),
+                                    textStyle: textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                     backgroundColor: colorScheme.secondary,
                                     foregroundColor: colorScheme.onSecondary,
                                   ),
@@ -824,12 +964,18 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                   builder: (context, constraints) {
                     final currentHeight = constraints.maxHeight;
                     final expandedRange = expandedHeight - kToolbarHeight;
-                    final shrinkRatio = ((currentHeight - kToolbarHeight) / expandedRange).clamp(0.0, 1.0);
+                    final shrinkRatio =
+                        ((currentHeight - kToolbarHeight) / expandedRange)
+                            .clamp(0.0, 1.0);
 
                     // Background parallax: image drifts up at 40% of the collapse rate
-                    final parallaxOffset = (1.0 - shrinkRatio) * expandedRange * 0.4;
+                    final parallaxOffset =
+                        (1.0 - shrinkRatio) * expandedRange * 0.4;
                     // Logo fades in between shrinkRatio 0.25–0.65 to hide before full collapse
-                    final logoOpacity = ((shrinkRatio - 0.25) / 0.4).clamp(0.0, 1.0);
+                    final logoOpacity = ((shrinkRatio - 0.25) / 0.4).clamp(
+                      0.0,
+                      1.0,
+                    );
                     // Logo bottom position — stays near the lower 1/3 of the header
                     final logoBottom = shrinkRatio * 32.0 + 16.0;
 
@@ -849,7 +995,10 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                 gradient: LinearGradient(
                                   begin: Alignment.topCenter,
                                   end: Alignment.bottomCenter,
-                                  colors: [colorScheme.primaryContainer, colorScheme.surfaceContainerHighest],
+                                  colors: [
+                                    colorScheme.primaryContainer,
+                                    colorScheme.surfaceContainerHighest,
+                                  ],
                                 ),
                               ),
                               child: game.heroImage != null
@@ -862,7 +1011,8 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                       child: Icon(
                                         Icons.sports_esports_rounded,
                                         size: 120,
-                                        color: colorScheme.onPrimaryContainer.withValues(alpha: 0.2),
+                                        color: colorScheme.onPrimaryContainer
+                                            .withValues(alpha: 0.2),
                                       ),
                                     ),
                             ),
@@ -873,9 +1023,13 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                             Positioned.fill(
                               child: IgnorePointer(
                                 child: Container(
-                                  color: colorScheme.primaryContainer.withValues(
-                                    alpha: (1.0 - shrinkRatio).clamp(0.0, 1.0),
-                                  ),
+                                  color: colorScheme.primaryContainer
+                                      .withValues(
+                                        alpha: (1.0 - shrinkRatio).clamp(
+                                          0.0,
+                                          1.0,
+                                        ),
+                                      ),
                                 ),
                               ),
                             ),
@@ -897,7 +1051,11 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                         begin: Alignment.topCenter,
                                         end: Alignment.bottomCenter,
                                         stops: const [0.0, 0.85, 1.0],
-                                        colors: [Colors.transparent, colorScheme.surface, colorScheme.surface],
+                                        colors: [
+                                          Colors.transparent,
+                                          colorScheme.surface,
+                                          colorScheme.surface,
+                                        ],
                                       ),
                                     ),
                                   ),
@@ -915,17 +1073,20 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                 child: Opacity(
                                   opacity: logoOpacity,
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       game.logo != null
                                           ? _buildLogoImage(game.logo!)
                                           : Text(
                                               game.name,
-                                              style: textTheme.headlineLarge?.copyWith(
-                                                fontWeight: FontWeight.bold,
-                                                color: colorScheme.onSurface,
-                                              ),
+                                              style: textTheme.headlineLarge
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.bold,
+                                                    color:
+                                                        colorScheme.onSurface,
+                                                  ),
                                             ),
                                       const SizedBox(height: 32),
                                     ],
@@ -946,14 +1107,20 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                   borderRadius: BorderRadius.circular(12),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: Colors.black.withValues(alpha: 0.3),
+                                      color: Colors.black.withValues(
+                                        alpha: 0.3,
+                                      ),
                                       blurRadius: 4,
                                       offset: const Offset(0, 2),
                                     ),
                                   ],
                                 ),
                                 alignment: Alignment.center,
-                                child: const FaIcon(FontAwesomeIcons.steam, color: Colors.white, size: 32),
+                                child: const FaIcon(
+                                  FontAwesomeIcons.steam,
+                                  color: Colors.white,
+                                  size: 32,
+                                ),
                               ),
                             ),
                         ],
@@ -973,7 +1140,10 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                       filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
                       child: Container(
                         color: colorScheme.surface,
-                        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 16,
+                        ),
                         child: Row(
                           children: [
                             Expanded(
@@ -982,17 +1152,24 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                 switchInCurve: Curves.easeIn,
                                 switchOutCurve: Curves.easeOut,
                                 transitionBuilder: (child, animation) {
-                                  return FadeTransition(opacity: animation, child: child);
-                                },
-                                layoutBuilder: (currentChild, previousChildren) {
-                                  return SizedBox(
-                                    width: double.infinity,
-                                    child: Stack(
-                                      alignment: Alignment.center,
-                                      children: [...previousChildren, ?currentChild],
-                                    ),
+                                  return FadeTransition(
+                                    opacity: animation,
+                                    child: child,
                                   );
                                 },
+                                layoutBuilder:
+                                    (currentChild, previousChildren) {
+                                      return SizedBox(
+                                        width: double.infinity,
+                                        child: Stack(
+                                          alignment: Alignment.center,
+                                          children: [
+                                            ...previousChildren,
+                                            ?currentChild,
+                                          ],
+                                        ),
+                                      );
+                                    },
                                 child: Row(
                                   children: [
                                     if (_shouldShowPlaySplitButton)
@@ -1010,48 +1187,77 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                                   : 'install',
                                             ),
                                             onPressed: _isGameRunning
-                                                ? _handleStopGame
+                                                ? (_isStopping ? null : _handleStopGame)
                                                 : _shouldShowPlayButton()
-                                                ? (_isLaunching ? null : _handlePlay)
+                                                ? (_isLaunching
+                                                      ? null
+                                                      : _handlePlay)
                                                 : _isGameQueued
                                                 ? () => context.go('/downloads')
                                                 : _handleInstall,
-                                            icon: _isLaunching && _shouldShowPlayButton()
+                                            icon:
+                                                _isStopping || _isLaunching &&
+                                                     _shouldShowPlayButton()
                                                 ? const SizedBox(
                                                     width: 24,
                                                     height: 24,
-                                                    child: CircularProgressIndicator(
-                                                      strokeWidth: 2.5,
-                                                      color: Colors.white,
-                                                    ),
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                          strokeWidth: 2.5,
+                                                          color: Colors.white,
+                                                        ),
                                                   )
                                                 : Icon(
                                                     _isGameRunning
                                                         ? Icons.stop_rounded
                                                         : _shouldShowPlayButton()
-                                                        ? Icons.play_arrow_rounded
+                                                        ? Icons
+                                                              .play_arrow_rounded
                                                         : _isGameQueued
                                                         ? Icons.queue_rounded
-                                                        : Icons.download_rounded,
+                                                        : Icons
+                                                              .download_rounded,
                                                   ),
                                             label: Text(
                                               _isGameRunning
-                                                  ? 'Stop'
+                                                  ? (_isStopping ? 'Stopping…' : 'Stop')
                                                   : _shouldShowPlayButton()
-                                                  ? (_isLaunching ? 'Launching...' : 'Play')
+                                                  ? (_isLaunching
+                                                        ? 'Launching...'
+                                                        : 'Play')
                                                   : _isGameQueued
                                                   ? 'In Queue'
                                                   : 'Install',
                                             ),
                                             style: FilledButton.styleFrom(
-                                              minimumSize: const Size(double.infinity, 48),
-                                              maximumSize: const Size(double.infinity, 48),
-                                              padding: const EdgeInsets.symmetric(vertical: 12),
-                                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                              shape: const RoundedRectangleBorder(
-                                                borderRadius: BorderRadius.horizontal(left: Radius.circular(12)),
+                                              minimumSize: const Size(
+                                                double.infinity,
+                                                48,
                                               ),
-                                              textStyle: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                                              maximumSize: const Size(
+                                                double.infinity,
+                                                48,
+                                              ),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    vertical: 12,
+                                                  ),
+                                              tapTargetSize:
+                                                  MaterialTapTargetSize
+                                                      .shrinkWrap,
+                                              shape:
+                                                  const RoundedRectangleBorder(
+                                                    borderRadius:
+                                                        BorderRadius.horizontal(
+                                                          left: Radius.circular(
+                                                            12,
+                                                          ),
+                                                        ),
+                                                  ),
+                                              textStyle: textTheme.titleMedium
+                                                 ?.copyWith(
+                                                   fontWeight: FontWeight.bold,
+                                                 ),
                                               backgroundColor: _isGameRunning
                                                   ? colorScheme.error
                                                   : _shouldShowPlayButton()
@@ -1083,13 +1289,21 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                                 : 'install',
                                           ),
                                           onPressed: _isGameRunning
-                                              ? _handleStopGame
+                                              ? (_isStopping ? null : _handleStopGame)
                                               : _shouldShowPlayButton()
-                                              ? (_isLaunching ? null : _handlePlay)
+                                              ? (_isLaunching
+                                                    ? null
+                                                    : _handlePlay)
                                               : _isGameQueued
                                               ? () => context.go('/downloads')
                                               : _handleInstall,
-                                          icon: Icon(
+                                          icon: _isStopping
+                                              ? const SizedBox(
+                                                  width: 24,
+                                                  height: 24,
+                                                  child: CircularProgressIndicator(strokeWidth: 2.5),
+                                                )
+                                              : Icon(
                                             _isGameRunning
                                                 ? Icons.stop_rounded
                                                 : _shouldShowPlayButton()
@@ -1100,22 +1314,38 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                           ),
                                           label: Text(
                                             _isGameRunning
-                                                ? 'Stop'
+                                                ? (_isStopping ? 'Stopping…' : 'Stop')
                                                 : _shouldShowPlayButton()
-                                                ? (_isLaunching ? 'Launching...' : 'Play')
+                                                ? (_isLaunching
+                                                      ? 'Launching...'
+                                                      : 'Play')
                                                 : _isGameQueued
                                                 ? 'In Queue'
                                                 : 'Install',
                                           ),
                                           style: FilledButton.styleFrom(
-                                            minimumSize: const Size(double.infinity, 48),
-                                            maximumSize: const Size(double.infinity, 48),
-                                            padding: const EdgeInsets.symmetric(vertical: 12),
-                                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                            shape: const RoundedRectangleBorder(
-                                              borderRadius: BorderRadius.all(Radius.circular(12)),
+                                            minimumSize: const Size(
+                                              double.infinity,
+                                              48,
                                             ),
-                                            textStyle: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                                            maximumSize: const Size(
+                                              double.infinity,
+                                              48,
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 12,
+                                            ),
+                                            tapTargetSize: MaterialTapTargetSize
+                                                .shrinkWrap,
+                                            shape: const RoundedRectangleBorder(
+                                              borderRadius: BorderRadius.all(
+                                                Radius.circular(12),
+                                              ),
+                                            ),
+                                            textStyle: textTheme.titleMedium
+                                                 ?.copyWith(
+                                                   fontWeight: FontWeight.bold,
+                                                 ),
                                             backgroundColor: _isGameRunning
                                                 ? colorScheme.error
                                                 : _shouldShowPlayButton()
@@ -1154,7 +1384,9 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                               value: 'play',
                                               child: Row(
                                                 children: [
-                                                  Icon(Icons.play_arrow_rounded),
+                                                  Icon(
+                                                    Icons.play_arrow_rounded,
+                                                  ),
                                                   SizedBox(width: 8),
                                                   Text('Play'),
                                                 ],
@@ -1177,10 +1409,18 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                             child: DecoratedBox(
                                               decoration: BoxDecoration(
                                                 color: colorScheme.primary,
-                                                borderRadius: const BorderRadius.horizontal(right: Radius.circular(12)),
+                                                borderRadius:
+                                                    const BorderRadius.horizontal(
+                                                      right: Radius.circular(
+                                                        12,
+                                                      ),
+                                                    ),
                                                 border: Border(
                                                   left: BorderSide(
-                                                    color: colorScheme.onPrimary.withValues(alpha: 0.16),
+                                                    color: colorScheme.onPrimary
+                                                        .withValues(
+                                                          alpha: 0.16,
+                                                        ),
                                                     width: 1,
                                                   ),
                                                 ),
@@ -1216,7 +1456,9 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                                   onPressed: () => _showMoreMenu(context),
                                   icon: const Icon(Icons.more_horiz_rounded),
                                   style: IconButton.styleFrom(
-                                    backgroundColor: colorScheme.surfaceContainerHighest.withValues(alpha: 0.7),
+                                    backgroundColor: colorScheme
+                                        .surfaceContainerHighest
+                                        .withValues(alpha: 0.7),
                                     foregroundColor: colorScheme.onSurface,
                                   ),
                                 ),
@@ -1238,19 +1480,31 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('About', style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+                        Text(
+                          'About',
+                          style: textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                         Html(
-                          data: game.description ?? '<p>No description available.</p>',
+                          data:
+                              game.description ??
+                              '<p>No description available.</p>',
                           style: {
                             'body': Style(
                               margin: Margins.zero,
                               padding: HtmlPaddings.zero,
-                              fontSize: FontSize(textTheme.bodyLarge?.fontSize ?? 16),
+                              fontSize: FontSize(
+                                textTheme.bodyLarge?.fontSize ?? 16,
+                              ),
                               color: colorScheme.onSurfaceVariant,
                               lineHeight: const LineHeight(1.6),
                             ),
                             'p': Style(margin: Margins.only(bottom: 12)),
-                            'a': Style(color: colorScheme.primary, textDecoration: TextDecoration.underline),
+                            'a': Style(
+                              color: colorScheme.primary,
+                              textDecoration: TextDecoration.underline,
+                            ),
                           },
                         ),
                       ],
@@ -1266,7 +1520,12 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Details', style: textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+                      Text(
+                        'Details',
+                        style: textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                       const SizedBox(height: 16),
                       // Players online card
                       if (game.playersOnline.isNotEmpty) ...[
@@ -1281,43 +1540,70 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                             children: [
                               Row(
                                 children: [
-                                  Icon(Icons.people_rounded, color: colorScheme.primary, size: 24),
+                                  Icon(
+                                    Icons.people_rounded,
+                                    color: colorScheme.primary,
+                                    size: 24,
+                                  ),
                                   const SizedBox(width: 16),
                                   Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Text(
                                         'Players Online',
-                                        style: textTheme.labelMedium?.copyWith(color: colorScheme.onSurfaceVariant),
+                                        style: textTheme.labelMedium?.copyWith(
+                                          color: colorScheme.onSurfaceVariant,
+                                        ),
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
                                         '${game.playersOnline.length} ${game.playersOnline.length == 1 ? 'player' : 'players'}',
-                                        style: textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
+                                        style: textTheme.bodyLarge?.copyWith(
+                                          fontWeight: FontWeight.w500,
+                                        ),
                                       ),
                                     ],
                                   ),
                                 ],
                               ),
                               const SizedBox(height: 12),
-                              Divider(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
+                              Divider(
+                                color: colorScheme.outlineVariant.withValues(
+                                  alpha: 0.5,
+                                ),
+                              ),
                               const SizedBox(height: 12),
                               Wrap(
                                 spacing: 8,
                                 runSpacing: 8,
                                 children: game.playersOnline.map((player) {
                                   return Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 6,
+                                    ),
                                     decoration: BoxDecoration(
-                                      color: colorScheme.primaryContainer.withValues(alpha: 0.5),
+                                      color: colorScheme.primaryContainer
+                                          .withValues(alpha: 0.5),
                                       borderRadius: BorderRadius.circular(16),
-                                      border: Border.all(color: colorScheme.primary.withValues(alpha: 0.3), width: 1),
+                                      border: Border.all(
+                                        color: colorScheme.primary.withValues(
+                                          alpha: 0.3,
+                                        ),
+                                        width: 1,
+                                      ),
                                     ),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         const SizedBox(width: 8),
-                                        Text(player, style: textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w500)),
+                                        Text(
+                                          player,
+                                          style: textTheme.bodySmall?.copyWith(
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
                                       ],
                                     ),
                                   );
@@ -1333,13 +1619,16 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
                           icon: Icons.folder_open_rounded,
                           label: 'Installation Status',
                           value: _isInstalled ? 'Installed' : 'Not Installed',
-                          valueColor: _isInstalled ? Colors.green : colorScheme.error,
+                          valueColor: _isInstalled
+                              ? Colors.green
+                              : colorScheme.error,
                           colorScheme: colorScheme,
                           textTheme: textTheme,
                         ),
                         const SizedBox(height: 12),
                       ],
-                      if (_currentInstallPath != null || game.installPath != null) ...[
+                      if (_currentInstallPath != null ||
+                          game.installPath != null) ...[
                         _DetailRow(
                           icon: Icons.folder_rounded,
                           label: 'Install Path',
@@ -1401,11 +1690,15 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
   Future<void> _showMoreMenu(BuildContext context) async {
     final colorScheme = Theme.of(context).colorScheme;
     final RenderBox button = context.findRenderObject() as RenderBox;
-    final RenderBox overlay = Navigator.of(context).overlay!.context.findRenderObject() as RenderBox;
+    final RenderBox overlay =
+        Navigator.of(context).overlay!.context.findRenderObject() as RenderBox;
     final RelativeRect position = RelativeRect.fromRect(
       Rect.fromPoints(
         button.localToGlobal(Offset.zero, ancestor: overlay),
-        button.localToGlobal(button.size.bottomRight(Offset.zero), ancestor: overlay),
+        button.localToGlobal(
+          button.size.bottomRight(Offset.zero),
+          ancestor: overlay,
+        ),
       ),
       Offset.zero & overlay.size,
     );
@@ -1438,7 +1731,10 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
         ] else ...[
           PopupMenuItem<String>(
             enabled: false,
-            child: Text('Game not installed', style: TextStyle(color: colorScheme.onSurfaceVariant)),
+            child: Text(
+              'Game not installed',
+              style: TextStyle(color: colorScheme.onSurfaceVariant),
+            ),
           ),
         ],
       ],
@@ -1468,10 +1764,16 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
       await Sentry.captureException(
         e,
         stackTrace: stackTrace,
-        hint: Hint.withMap({'context': 'Opening install folder', 'game': widget.game.name}),
+        hint: Hint.withMap({
+          'context': 'Opening install folder',
+          'game': widget.game.name,
+        }),
       );
       if (mounted) {
-        context.showBanner('Failed to open folder: $e', type: AppNotificationType.error);
+        context.showBanner(
+          'Failed to open folder: $e',
+          type: AppNotificationType.error,
+        );
       }
     }
   }
@@ -1483,12 +1785,19 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
       useRootNavigator: false,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Uninstall Game'),
-        content: Text('Are you sure you want to uninstall ${widget.game.name}?'),
+        content: Text(
+          'Are you sure you want to uninstall ${widget.game.name}?',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(dialogContext).colorScheme.error),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+            ),
             child: const Text('Uninstall'),
           ),
         ],
@@ -1502,9 +1811,14 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
       final installPath = _currentInstallPath ?? widget.game.installPath;
 
       if (installPath != null) {
-        final hasUninstallScript = widget.game.uninstallScript != null && widget.game.uninstallScript!.isNotEmpty;
+        final hasUninstallScript =
+            widget.game.uninstallScript != null &&
+            widget.game.uninstallScript!.isNotEmpty;
         if (hasUninstallScript) {
-          final uninstallResult = await _opsProvider.uninstallGame(widget.game, installPath);
+          final uninstallResult = await _opsProvider.uninstallGame(
+            widget.game,
+            installPath,
+          );
           if (!uninstallResult.success) {
             throw Exception(uninstallResult.message);
           }
@@ -1541,19 +1855,27 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
 
         if (mounted) {
           if (deleted) {
-            context.showBanner('${widget.game.name} uninstalled successfully', type: AppNotificationType.success);
+            context.showBanner(
+              '${widget.game.name} uninstalled successfully',
+              type: AppNotificationType.success,
+            );
           } else {
             // Failed - open Finder and show instructions
             if (directoryToDelete != null) {
               try {
                 // Try -R flag first to reveal and select
-                var result = await Process.run('open', ['-R', directoryToDelete]);
+                var result = await Process.run('open', [
+                  '-R',
+                  directoryToDelete,
+                ]);
                 if (result.exitCode != 0) {
                   // If that fails, try standard open
                   result = await Process.run('open', [directoryToDelete]);
                   if (result.exitCode != 0) {
                     // Last resort: open parent directory
-                    await Process.run('open', [Directory(directoryToDelete).parent.path]);
+                    await Process.run('open', [
+                      Directory(directoryToDelete).parent.path,
+                    ]);
                   }
                 }
               } catch (e) {
@@ -1574,10 +1896,16 @@ class _GameDetailPageState extends State<GameDetailPage> with WidgetsBindingObse
       await Sentry.captureException(
         e,
         stackTrace: stackTrace,
-        hint: Hint.withMap({'context': 'Uninstalling game', 'game': widget.game.name}),
+        hint: Hint.withMap({
+          'context': 'Uninstalling game',
+          'game': widget.game.name,
+        }),
       );
       if (mounted) {
-        context.showBanner('Failed to uninstall: $e', type: AppNotificationType.error);
+        context.showBanner(
+          'Failed to uninstall: $e',
+          type: AppNotificationType.error,
+        );
       }
     }
   }
@@ -1604,7 +1932,10 @@ class _DetailRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
+      ),
       child: Row(
         children: [
           Icon(icon, color: colorScheme.primary, size: 24),
@@ -1613,11 +1944,19 @@ class _DetailRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: textTheme.labelMedium?.copyWith(color: colorScheme.onSurfaceVariant)),
+                Text(
+                  label,
+                  style: textTheme.labelMedium?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
                 const SizedBox(height: 2),
                 Text(
                   value,
-                  style: textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500, color: valueColor),
+                  style: textTheme.bodyLarge?.copyWith(
+                    fontWeight: FontWeight.w500,
+                    color: valueColor,
+                  ),
                   overflow: TextOverflow.ellipsis,
                   maxLines: 2,
                 ),

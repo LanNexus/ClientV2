@@ -129,9 +129,27 @@ class Game {
       packages: packages ?? this.packages,
       cachedIconPath: cachedIconPath ?? this.cachedIconPath,
       cachedLogoPath: cachedLogoPath ?? this.cachedLogoPath,
-      cachedHeaderImagePath: cachedHeaderImagePath ?? this.cachedHeaderImagePath,
+      cachedHeaderImagePath:
+          cachedHeaderImagePath ?? this.cachedHeaderImagePath,
       cachedImageCardPath: cachedImageCardPath ?? this.cachedImageCardPath,
       cachedHeroImagePath: cachedHeroImagePath ?? this.cachedHeroImagePath,
     );
   }
+
+  // A declared external platform needs a launch ID. Without one, treat the
+  // catalogue entry as downloadable regardless of a stale/missing type.
+  String get platformType {
+    final normalizedType = type?.trim().toLowerCase() ?? '';
+    const externalPlatforms = {'steam', 'epic', 'gog'};
+    if (externalPlatforms.contains(normalizedType) &&
+        (gameID?.trim().isEmpty ?? true)) {
+      return 'custom';
+    }
+    return normalizedType.isEmpty ? 'custom' : normalizedType;
+  }
+
+  bool get isDownloadable =>
+      platformType != 'steam' &&
+      platformType != 'epic' &&
+      platformType != 'gog';
 }

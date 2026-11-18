@@ -348,9 +348,12 @@ class GameBloc extends Bloc<GameEvent, GameState> {
 
   Future<void> _onStopGame(StopGame event, Emitter<GameState> emit) async {
     try {
+      final previousGames = state is GameLoaded
+          ? (state as GameLoaded).games
+          : null;
       Game? game;
-      if (state is GameLoaded) {
-        final currentGames = (state as GameLoaded).games;
+      if (previousGames != null) {
+        final currentGames = previousGames;
         for (final g in currentGames) {
           if (g.id == event.gameId || g.gameID == event.gameId) {
             game = g;
@@ -379,6 +382,7 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       if (launcherService?.sessionTracker != null) {
         await launcherService!.sessionTracker!.stopTrackingGame(event.gameId, killProcess: true);
         AppLogger.debug('Successfully stopped game: ${event.gameId}');
+        if (previousGames != null) emit(GameLoaded(List<Game>.of(previousGames)));
       } else {
         AppLogger.debug('Warning: No session tracker available, cannot stop game');
       }

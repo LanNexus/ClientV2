@@ -10,6 +10,7 @@ class GameCard extends StatefulWidget {
   final VoidCallback? onStop;
   final bool isRunning;
   final bool isLaunching;
+  final bool isStopping;
 
   const GameCard({
     super.key,
@@ -19,6 +20,7 @@ class GameCard extends StatefulWidget {
     this.onStop,
     this.isRunning = false,
     this.isLaunching = false,
+    this.isStopping = false,
   });
 
   @override
@@ -307,7 +309,29 @@ class _GameCardState extends State<GameCard> {
                           ),
                         ),
                       ),
-                    ], // Stack children
+                      if (widget.isStopping)
+                        Positioned.fill(
+                          child: ColoredBox(
+                            color: Colors.black.withValues(alpha: 0.55),
+                            child: const Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  CircularProgressIndicator(),
+                                  SizedBox(height: 12),
+                                  Text(
+                                    'Stopping…',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                     ], // Stack children
                   ), // Stack
                 ), // ClipRRect
               ), // Container

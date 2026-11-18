@@ -1,15 +1,26 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
+
 import '../../domain/entities/game.dart';
 import '../../domain/repositories/game_repository.dart';
 import 'js_script_executor_service.dart';
 import 'game_session_tracking_service.dart';
 import '../repositories/game_repository_impl.dart';
+import 'umu_launcher_service.dart';
 import 'reverb_websocket_service.dart';
+
+/// Whether a configured executable must be routed through umu-launcher.
+///
+/// Detection is intentionally based only on the file suffix, as game entries
+/// may contain either absolute paths or executable names such as `Game.exe`.
+bool shouldLaunchWithUmu(String executablePath, {required bool isLinux}) {
+  return isLinux && executablePath.trim().toLowerCase().endsWith('.exe');
+}
 
 /// Service for launching games with JS play script support
 class GameLauncherService {
@@ -35,10 +46,18 @@ class GameLauncherService {
   /// Optional UI callback set by the presentation layer to show a booting
   /// dialog when getOrStartServer() is called from a JS play script.
   /// Receives the server future and game name; returns null if cancelled.
-  Future<GameServerInfo?> Function(Future<GameServerInfo> future, String gameName)? _bootingDialogCallback;
+  Future<GameServerInfo?> Function(
+    Future<GameServerInfo> future,
+    String gameName,
+  )?
+  _bootingDialogCallback;
+  final UmuLauncherService _umuLauncherService = UmuLauncherService();
 
-  GameLauncherService(this._jsExecutor, {this._sessionTracker, GameRepository? repository})
-    : _repository = repository ?? _createDummyRepository() {
+  GameLauncherService(
+    this._jsExecutor, {
+    this._sessionTracker,
+    GameRepository? repository,
+  }) : _repository = repository ?? _createDummyRepository() {
     _setupCallbacks();
   }
 
@@ -55,7 +74,9 @@ class GameLauncherService {
       (_repository as GameRepositoryImpl).apiDataSource?.dispose();
     }
     _repository = newRepository;
-    final api = newRepository is GameRepositoryImpl ? newRepository.apiDataSource : null;
+    final api = newRepository is GameRepositoryImpl
+        ? newRepository.apiDataSource
+        : null;
     _sessionTracker?.updateConnection(
       baseUrl: api?.baseUrl ?? 'http://offline',
       webSocketService: api?.webSocketService,
@@ -68,7 +89,11 @@ class GameLauncherService {
   /// Register (or clear) the UI callback that shows the server booting dialog.
   /// Call with null to deregister.
   void setBootingDialogCallback(
-    Future<GameServerInfo?> Function(Future<GameServerInfo> future, String gameName)? callback,
+    Future<GameServerInfo?> Function(
+      Future<GameServerInfo> future,
+      String gameName,
+    )?
+    callback,
   ) {
     _bootingDialogCallback = callback;
   }
@@ -243,7 +268,10 @@ class GameLauncherService {
       // Keys like "+set name" containing a space need tokenizing into separate
       // args, but values must be kept as-is so Process.start can quote them
       // correctly (e.g. a name with a space stays one argument).
-      final items = rawLaunchArgs.where((item) => item != null).map((item) => item.toString()).toList();
+      final items = rawLaunchArgs
+          .where((item) => item != null)
+          .map((item) => item.toString())
+          .toList();
       final result = <String>[];
       for (int i = 0; i < items.length; i++) {
         final s = items[i];
@@ -272,16 +300,21 @@ class GameLauncherService {
 
   List<String> _tokenizeLaunchCommand(String command) {
     final tokens = <String>[];
-    final matches = RegExp(r'''"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\S+''').allMatches(command);
+    final matches = RegExp(r'''"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\S+''')
+        .allMatches(command);
 
     for (final match in matches) {
       var token = match.group(0) ?? '';
       if (token.length >= 2 &&
-          ((token.startsWith('"') && token.endsWith('"')) || (token.startsWith("'") && token.endsWith("'")))) {
+          ((token.startsWith('"') && token.endsWith('"')) ||
+              (token.startsWith("'") && token.endsWith("'")))) {
         token = token.substring(1, token.length - 1);
       }
 
-      token = token.replaceAll(r'\"', '"').replaceAll(r"\'", "'").replaceAll(r'\\', r'\');
+      token = token
+          .replaceAll(r'\"', '"')
+          .replaceAll(r"\'", "'")
+          .replaceAll(r'\\', r'\');
 
       if (token.isNotEmpty) {
         tokens.add(token);
@@ -320,24 +353,37 @@ class GameLauncherService {
   /// If no play script exists, falls back to direct exe launch or platform URL
   /// [serverInfo] carries resolved game-server connection details when the
   /// caller has already called `getOrStartServer` before dispatching this.
-  Future<void> launchGame(Game game, {GameServerInfo? serverInfo, bool waitForServer = true}) async {
-    final gameType = game.type?.toLowerCase();
-
-    // For non-custom games (Steam, Epic, etc.), launch via platform URL
-    if (gameType != null && gameType != 'custom') {
+  Future<void> launchGame(
+    Game game, {
+    GameServerInfo? serverInfo,
+    bool waitForServer = true,
+  }) async {
+    // For games with a resolved external platform ID, launch via platform URL
+    if (!game.isDownloadable) {
       await _launchGameUrl(game);
       return;
     }
 
-    // For custom games: If game has a play script, execute it
+    // Downloadable games use scripts/direct executables. For custom games:
+    // If game has a play script, execute it
     if (game.playScript != null && game.playScript!.isNotEmpty) {
-      await _executePlayScript(game, serverInfo: serverInfo, waitForServer: waitForServer);
+      await _executePlayScript(
+        game,
+        serverInfo: serverInfo,
+        waitForServer: waitForServer,
+      );
     }
     // Fallback to direct exe launch if available
     else if (game.executable != null && game.installPath != null) {
-      await _runGameExecutable(exePath: game.executable!, workingDirectory: game.installPath, trackingGameId: game.id);
+      await _runGameExecutable(
+        exePath: game.executable!,
+        workingDirectory: game.installPath,
+        trackingGameId: game.id,
+      );
     } else {
-      throw Exception('Game ${game.name} has no play script or executable configured');
+      throw Exception(
+        'Game ${game.name} has no play script or executable configured',
+      );
     }
 
     // Session tracker will automatically detect the running process
@@ -374,7 +420,7 @@ class GameLauncherService {
 
   /// Launch a game via platform-specific URL (Steam, Epic, GOG, etc.)
   Future<void> _launchGameUrl(Game game) async {
-    final gameType = game.type?.toLowerCase() ?? '';
+    final gameType = game.platformType;
     String? gameUrl;
 
     // Build launch URL based on game type
@@ -398,12 +444,18 @@ class GameLauncherService {
     if (canLaunch) {
       await launchUrl(uri);
     } else {
-      throw Exception('${game.type} is not installed or cannot handle this link');
+      throw Exception(
+        '${game.type} is not installed or cannot handle this link',
+      );
     }
   }
 
   /// Execute the game's JS play script
-  Future<void> _executePlayScript(Game game, {GameServerInfo? serverInfo, bool waitForServer = true}) async {
+  Future<void> _executePlayScript(
+    Game game, {
+    GameServerInfo? serverInfo,
+    bool waitForServer = true,
+  }) async {
     try {
       print('=== Executing play script for ${game.name} ===');
 
@@ -415,7 +467,11 @@ class GameLauncherService {
       _pendingWaitForServer = waitForServer;
 
       // Build context map for the script
-      final context = await _buildGameContextMap(game, assignKeys: true, serverInfo: serverInfo);
+      final context = await _buildGameContextMap(
+        game,
+        assignKeys: true,
+        serverInfo: serverInfo,
+      );
       print('Game context: $context');
 
       // Execute using unified script execution
@@ -429,7 +485,11 @@ class GameLauncherService {
       await Sentry.captureException(
         e,
         stackTrace: stackTrace,
-        hint: Hint.withMap({'context': 'Executing play script', 'game': game.name, 'script': game.playScript ?? ''}),
+        hint: Hint.withMap({
+          'context': 'Executing play script',
+          'game': game.name,
+          'script': game.playScript ?? '',
+        }),
       );
       rethrow;
     } finally {
@@ -461,7 +521,11 @@ class GameLauncherService {
       await Sentry.captureException(
         e,
         stackTrace: stackTrace,
-        hint: Hint.withMap({'context': 'Executing stop script', 'game': game.name, 'script': game.stopScript ?? ''}),
+        hint: Hint.withMap({
+          'context': 'Executing stop script',
+          'game': game.name,
+          'script': game.stopScript ?? '',
+        }),
       );
       rethrow;
     }
@@ -488,10 +552,14 @@ class GameLauncherService {
     // They are populated here when Dart has already resolved them (path-1 dialog
     // flow), or left empty for the script to fill via await getOrStartServer().
     context['gameServerIp'] = serverInfo?.ipAddress ?? '';
-    context['gameServerPort'] = serverInfo != null ? serverInfo.serverPort.toString() : '';
+    context['gameServerPort'] = serverInfo != null
+        ? serverInfo.serverPort.toString()
+        : '';
     context['gameServerMaxPlayers'] = serverInfo?.maxPlayers?.toString() ?? '';
     if (serverInfo != null) {
-      print('=== Injecting server info: ${serverInfo.ipAddress}:${serverInfo.serverPort} ===');
+      print(
+        '=== Injecting server info: ${serverInfo.ipAddress}:${serverInfo.serverPort} ===',
+      );
     }
 
     // Always declare gameKey so the JS context variable is never undefined.
@@ -501,14 +569,18 @@ class GameLauncherService {
     // If game requires keys and we're in a launch context, fetch auto-assign key
     final apiDataSource = (_repository as GameRepositoryImpl?)?.apiDataSource;
     if (game.needKeys == true && assignKeys && apiDataSource != null) {
-      print('=== Game ${game.name} requires key (needKeys: ${game.needKeys}), fetching auto-assign key ===');
+      print(
+        '=== Game ${game.name} requires key (needKeys: ${game.needKeys}), fetching auto-assign key ===',
+      );
       try {
         final assignedGameKey = await apiDataSource.fetchAutoAssignKey(game.id);
         if (assignedGameKey != null) {
           context['gameKey'] = assignedGameKey.key;
           // Store the assigned key id for later cleanup
           _assignedGameKeys[game.id] = assignedGameKey.id;
-          print('=== Auto-assigned key for ${game.name}: ${assignedGameKey.key} (id: ${assignedGameKey.id}) ===');
+          print(
+            '=== Auto-assigned key for ${game.name}: ${assignedGameKey.key} (id: ${assignedGameKey.id}) ===',
+          );
         } else {
           throw Exception('Failed to fetch auto-assign key for ${game.name}');
         }
@@ -587,11 +659,11 @@ class GameLauncherService {
         trackingExecutablePath = fullExePath;
       }
 
-      // On Linux, wrap .exe files with umu-run to launch via Proton.
-      if (Platform.isLinux && command.toLowerCase().endsWith('.exe')) {
-        await _ensureUmuLauncher();
+      // On Linux, wrap Windows executables with umu-run to launch via Proton.
+      if (shouldLaunchWithUmu(command, isLinux: Platform.isLinux)) {
+        final umuRun = await _umuLauncherService.ensureAvailable();
         args = [command, ...args];
-        command = 'umu-run';
+        command = umuRun;
       }
 
       if (trackingGameId != null &&
@@ -599,17 +671,24 @@ class GameLauncherService {
           _sessionTracker != null &&
           trackingExecutablePath != null &&
           !trackingExecutablePath.toLowerCase().endsWith('.lnk')) {
-        _sessionTracker.registerRuntimeExecutablePath(trackingGameId, trackingExecutablePath);
+        _sessionTracker.registerRuntimeExecutablePath(
+          trackingGameId,
+          trackingExecutablePath,
+        );
       }
 
       await Process.start(
         command,
         args,
         workingDirectory: workingDirForLaunch,
-        mode: command.toLowerCase() == 'explorer.exe' ? ProcessStartMode.normal : ProcessStartMode.detached,
+        mode: command.toLowerCase() == 'explorer.exe'
+            ? ProcessStartMode.normal
+            : ProcessStartMode.detached,
       ).catchError((e) {
         throw Exception('Failed to start process: $e');
       });
+
+      _sessionTracker?.refreshProcessTracking();
 
       print('Game launched successfully');
     } catch (e, stackTrace) {
@@ -628,7 +707,9 @@ class GameLauncherService {
   }
 
   /// Resolve a Windows .lnk file to target executable metadata.
-  Future<_WindowsShortcutInfo?> _resolveWindowsShortcut(String shortcutPath) async {
+  Future<_WindowsShortcutInfo?> _resolveWindowsShortcut(
+    String shortcutPath,
+  ) async {
     try {
       final normalizedShortcutPath = _normalizeShortcutPath(shortcutPath);
       if (normalizedShortcutPath.isEmpty) {
@@ -676,7 +757,9 @@ class GameLauncherService {
       return _WindowsShortcutInfo(
         targetPath: targetPath,
         arguments: arguments,
-        workingDirectory: (workingDirectory == null || workingDirectory.isEmpty) ? null : workingDirectory,
+        workingDirectory: (workingDirectory == null || workingDirectory.isEmpty)
+            ? null
+            : workingDirectory,
       );
     } catch (_) {
       return null;
@@ -704,66 +787,6 @@ class GameLauncherService {
     return false;
   }
 
-  /// Ensures umu-launcher is installed on Linux, attempting auto-install if missing.
-  Future<void> _ensureUmuLauncher() async {
-    final check = await Process.run('which', ['umu-run']);
-    if (check.exitCode == 0) return;
-
-    print('umu-run not found — attempting auto-install...');
-
-    final pm = await _detectLinuxPackageManager();
-    if (pm == null) {
-      throw Exception(
-        'umu-launcher is not installed and no supported package manager was found.\n'
-        'Install manually: https://github.com/Open-Wine-Components/umu-launcher',
-      );
-    }
-
-    final pkexecCheck = await Process.run('which', ['pkexec']);
-    if (pkexecCheck.exitCode != 0) {
-      throw Exception(
-        'umu-launcher is not installed and pkexec is unavailable for auto-install.\n'
-        'Run manually: sudo ${pm.$1} install umu-launcher\n'
-        'See: https://github.com/Open-Wine-Components/umu-launcher',
-      );
-    }
-
-    print('Installing umu-launcher via ${pm.$1}...');
-    final result = await Process.run('pkexec', pm.$2);
-    if (result.exitCode != 0) {
-      throw Exception(
-        'Failed to install umu-launcher (exit code ${result.exitCode}).\n'
-        'Install manually: https://github.com/Open-Wine-Components/umu-launcher',
-      );
-    }
-
-    // Verify the install is now on PATH
-    final verify = await Process.run('which', ['umu-run']);
-    if (verify.exitCode != 0) {
-      throw Exception(
-        'umu-launcher was installed but umu-run is not found on PATH.\n'
-        'Try restarting the application or add the install location to your PATH.',
-      );
-    }
-
-    print('umu-launcher installed successfully.');
-  }
-
-  /// Returns the name and install command for the first supported package manager found.
-  Future<(String, List<String>)?> _detectLinuxPackageManager() async {
-    final managers = [
-      ('pacman', ['pacman', '-S', '--noconfirm', 'umu-launcher']),
-      ('dnf', ['dnf', 'install', '-y', 'umu-launcher']),
-      ('zypper', ['zypper', '--non-interactive', 'install', 'umu-launcher']),
-    ];
-
-    for (final (pm, cmd) in managers) {
-      final check = await Process.run('which', [pm]);
-      if (check.exitCode == 0) return (pm, cmd);
-    }
-    return null;
-  }
-
   void dispose() {
     _jsExecutor.unregisterCallback('run');
     _jsExecutor.unregisterCallback('notifyError');
@@ -775,11 +798,15 @@ class GameLauncherService {
 /// Dummy repository implementation for cases where no repository is provided
 class _DummyGameRepository implements GameRepository {
   @override
-  Future<List<Game>> getGames({bool fetchFromApi = true, bool offlineMode = false, bool installedOnly = false}) async =>
-      [];
+  Future<List<Game>> getGames({
+    bool fetchFromApi = true,
+    bool offlineMode = false,
+    bool installedOnly = false,
+  }) async => [];
 
   @override
-  Future<Game?> getGameById(String id, {bool fetchFromApi = true}) async => null;
+  Future<Game?> getGameById(String id, {bool fetchFromApi = true}) async =>
+      null;
 
   @override
   Future<void> addGame(Game game) async {}
@@ -796,5 +823,9 @@ class _WindowsShortcutInfo {
   final String arguments;
   final String? workingDirectory;
 
-  const _WindowsShortcutInfo({required this.targetPath, required this.arguments, this.workingDirectory});
+  const _WindowsShortcutInfo({
+    required this.targetPath,
+    required this.arguments,
+    this.workingDirectory,
+  });
 }

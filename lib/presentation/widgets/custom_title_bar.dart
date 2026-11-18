@@ -1,9 +1,8 @@
-import 'dart:io' show File, Platform;
+import 'dart:io' show Platform;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:snap_layouts/snap_layouts.dart';
 import 'package:window_manager/window_manager.dart';
-import 'package:yaru/yaru.dart';
 
 import '../providers/download_queue_provider.dart';
 import '../../domain/entities/download_queue_item.dart';
@@ -27,34 +26,6 @@ class CustomTitleBar extends StatefulWidget {
 }
 
 class _CustomTitleBarState extends State<CustomTitleBar> {
-  late final Future<bool> _isUbuntuFuture = _detectUbuntu();
-
-  Future<bool> _detectUbuntu() async {
-    if (!Platform.isLinux) return false;
-    try {
-      final content = await File('/etc/os-release').readAsString();
-      final values = <String, String>{};
-      for (final line in content.split('\n')) {
-        final trimmed = line.trim();
-        if (trimmed.isEmpty || trimmed.startsWith('#')) continue;
-        final parts = trimmed.split('=');
-        if (parts.length < 2) continue;
-        final key = parts.first.toLowerCase();
-        final value = parts
-            .sublist(1)
-            .join('=')
-            .replaceAll('"', '')
-            .toLowerCase();
-        values[key] = value;
-      }
-      final id = values['id'] ?? '';
-      final idLike = values['id_like'] ?? '';
-      return id == 'ubuntu' || idLike.split(' ').contains('ubuntu');
-    } catch (_) {
-      return false;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -76,7 +47,6 @@ class _CustomTitleBarState extends State<CustomTitleBar> {
         backgroundColor: backgroundColor,
         foregroundColor: foregroundColor,
         leading: widget.leading,
-        isUbuntuFuture: _isUbuntuFuture,
       );
     } else {
       return WindowsTitleBar(
@@ -524,7 +494,6 @@ class LinuxTitleBar extends StatelessWidget {
   final Color backgroundColor;
   final Color foregroundColor;
   final Widget? leading;
-  final Future<bool> isUbuntuFuture;
 
   const LinuxTitleBar({
     super.key,
@@ -532,7 +501,6 @@ class LinuxTitleBar extends StatelessWidget {
     required this.backgroundColor,
     required this.foregroundColor,
     this.leading,
-    required this.isUbuntuFuture,
   });
 
   @override
@@ -628,49 +596,7 @@ class LinuxTitleBar extends StatelessWidget {
               ),
             ),
           ),
-          FutureBuilder<bool>(
-            future: isUbuntuFuture,
-            builder: (context, snapshot) {
-              final isUbuntu = snapshot.data ?? false;
-              if (isUbuntu) {
-                return Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    YaruWindowControl(
-                      type: YaruWindowControlType.minimize,
-                      onTap: windowManager.minimize,
-                    ),
-                    SizedBox.fromSize(size: Size(4, 4)),
-                    FutureBuilder(
-                      future: windowManager.isMaximized(),
-                      builder: (context, maximizeSnapshot) {
-                        final isMaximized = maximizeSnapshot.data ?? false;
-                        return YaruWindowControl(
-                          type: isMaximized
-                              ? YaruWindowControlType.restore
-                              : YaruWindowControlType.maximize,
-                          onTap: () async {
-                            if (await windowManager.isMaximized()) {
-                              windowManager.unmaximize();
-                            } else {
-                              windowManager.maximize();
-                            }
-                          },
-                        );
-                      },
-                    ),
-                    SizedBox.fromSize(size: Size(4, 4)),
-                    YaruWindowControl(
-                      type: YaruWindowControlType.close,
-                      onTap: windowManager.close,
-                    ),
-                    SizedBox.fromSize(size: Size(4, 4)),
-                  ],
-                );
-              }
-              return _LinuxWindowControls(foregroundColor: foregroundColor);
-            },
-          ),
+          _LinuxWindowControls(foregroundColor: foregroundColor),
         ],
       ),
     );

@@ -1,12 +1,39 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'game_run_tracking_service.dart';
 
-/// Windows creation ticks distinguish reused PIDs without rounding timestamps.
+/// Returns a stable process creation token that distinguishes reused PIDs.
 Future<String?> readGameProcessStart(int pid) async {
   if (pid <= 0) throw ArgumentError.value(pid, 'pid');
+
+  if (Platform.isLinux) {
+    try {
+      final stat = await File('/proc/$pid/stat').readAsString();
+      final commandEnd = stat.lastIndexOf(')');
+      if (commandEnd < 0)
+        throw const FormatException('Invalid Linux process stat data');
+      // Fields 3 onward start after the closing parenthesis around the command.
+      // starttime is field 22, hence index 19 in this slice.
+      final fields = stat
+          .substring(commandEnd + 1)
+          .trim()
+          .split(RegExp(r'\s+'));
+      if (fields.length <= 19)
+        throw const FormatException('Incomplete Linux process stat data');
+      final startTime = fields[19];
+      if (!RegExp(r'^\d+$').hasMatch(startTime)) {
+        throw const FormatException('Invalid Linux process creation time');
+      }
+      return startTime;
+    } on FileSystemException {
+      return null; // The process exited or disappeared between observations.
+    }
+  }
+
   final result = await Process.run('powershell', [
     '-NoProfile',
     '-NonInteractive',
@@ -29,7 +56,8 @@ Future<String?> readGameProcessStart(int pid) async {
 class GameProcessIdentity {
   static Future<String>? _installation;
 
-  static Future<String> _installationId() => _installation ??= _loadInstallationId();
+  static Future<String> _installationId() =>
+      _installation ??= _loadInstallationId();
 
   static Future<String> _loadInstallationId() async {
     try {
@@ -76,13 +104,20 @@ class GameProcessIdentity {
   }) {
     final namespace = List<int>.generate(
       16,
-      (index) => int.parse(installationId.replaceAll('-', '').substring(index * 2, index * 2 + 2), radix: 16),
+      (index) => int.parse(
+        installationId.replaceAll('-', '').substring(index * 2, index * 2 + 2),
+        radix: 16,
+      ),
     );
-    final name = utf8.encode(jsonEncode([serverOrigin, ownerId, gameId, pid, processStart]));
+    final name = utf8.encode(
+      jsonEncode([serverOrigin, ownerId, gameId, pid, processStart]),
+    );
     final bytes = sha1.convert([...namespace, ...name]).bytes.sublist(0, 16);
     bytes[6] = (bytes[6] & 0x0f) | 0x50;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    final hex = bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+    final hex = bytes
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join();
     return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-'
         '${hex.substring(16, 20)}-${hex.substring(20)}';
   }

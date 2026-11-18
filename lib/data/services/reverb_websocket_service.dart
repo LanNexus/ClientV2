@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+
 import 'package:pusher_reverb_flutter/pusher_reverb_flutter.dart';
 import 'package:dio/dio.dart';
+
 import '../../domain/entities/game.dart';
 import '../../domain/entities/game_package.dart';
+import '../../domain/entities/game_platform.dart';
 import '../../core/utils/dio_client.dart';
 import '../../presentation/providers/server_provider.dart';
 
@@ -61,7 +64,8 @@ class ReverbWebSocketService {
   DateTime? _lastDisconnectedAt;
   String? _lastDisconnectReason;
 
-  ReverbWebSocketService({required this.baseUrl, Dio? dio}) : _dioClient = DioClient(baseUrl: baseUrl, dio: dio) {
+  ReverbWebSocketService({required this.baseUrl, Dio? dio})
+    : _dioClient = DioClient(baseUrl: baseUrl, dio: dio) {
     _gameUpdateController = StreamController<Game>.broadcast();
     _gameDeletionController = StreamController<String>.broadcast();
   }
@@ -93,11 +97,16 @@ class ReverbWebSocketService {
       final uri = '/api/server/reverb';
       print('Fetching Reverb config from: $baseUrl$uri');
 
-      final response = await _dioClient.get(uri, options: Options(headers: {'Accept': 'application/json'}));
+      final response = await _dioClient.get(
+        uri,
+        options: Options(headers: {'Accept': 'application/json'}),
+      );
 
       if (response.statusCode == 200) {
         final data = response.data as Map<String, dynamic>;
-        print('Reverb config received: ${data['app_key']} at ${data['host']}:${data['port']}');
+        print(
+          'Reverb config received: ${data['app_key']} at ${data['host']}:${data['port']}',
+        );
         return ReverbConfig.fromJson(data);
       } else {
         print('Failed to fetch Reverb config: ${response.statusCode}');
@@ -146,7 +155,9 @@ class ReverbWebSocketService {
           _reconnectTimer?.cancel();
           _connectedAt = DateTime.now();
           _lastDisconnectedAt = null;
-          print('Reverb connected (socketId: $socketId), subscribing to channels');
+          print(
+            'Reverb connected (socketId: $socketId), subscribing to channels',
+          );
           // Re-subscribe on every connect — covers both initial connection and
           // automatic reconnect after a server reboot.
           subscribe('games');
@@ -306,7 +317,12 @@ class ReverbWebSocketService {
         return;
       }
 
-      final gameId = _readString(deletionData, const ['id', 'gameID', 'game_id', 'gameId']);
+      final gameId = _readString(deletionData, const [
+        'id',
+        'gameID',
+        'game_id',
+        'gameId',
+      ]);
 
       if (gameId.isNotEmpty && !_gameDeletionController.isClosed) {
         _gameDeletionController.add(gameId);
@@ -353,7 +369,10 @@ class ReverbWebSocketService {
     return payload;
   }
 
-  Map<String, dynamic>? _normalizeLifecyclePayload(Map<String, dynamic> envelope, Map<String, dynamic> payload) {
+  Map<String, dynamic>? _normalizeLifecyclePayload(
+    Map<String, dynamic> envelope,
+    Map<String, dynamic> payload,
+  ) {
     final game = payload['game'];
     if (game is! Map<String, dynamic>) {
       return null;
@@ -371,10 +390,12 @@ class ReverbWebSocketService {
     final presentation = envelope['presentation'] is Map<String, dynamic>
         ? envelope['presentation'] as Map<String, dynamic>
         : const <String, dynamic>{};
-    final visualIdentity = presentation['visual_identity'] is Map<String, dynamic>
+    final visualIdentity =
+        presentation['visual_identity'] is Map<String, dynamic>
         ? presentation['visual_identity'] as Map<String, dynamic>
         : const <String, dynamic>{};
-    final primaryAssets = visualIdentity['primary_assets'] is Map<String, dynamic>
+    final primaryAssets =
+        visualIdentity['primary_assets'] is Map<String, dynamic>
         ? visualIdentity['primary_assets'] as Map<String, dynamic>
         : const <String, dynamic>{};
     final gallery = visualIdentity['gallery'] is Map<String, dynamic>
@@ -392,6 +413,11 @@ class ReverbWebSocketService {
       'gameID': core['game_id'] ?? core['gameId'] ?? core['id'],
       'game_id': core['game_id'] ?? core['gameId'],
       'gameId': core['gameId'] ?? core['game_id'],
+      'steamAppId':
+          core['steamAppId'] ??
+          core['steam_app_id'] ??
+          game['steamAppId'] ??
+          game['steam_app_id'],
       'name': profile['title'] ?? profile['name'] ?? core['slug'],
       'title': profile['title'],
       'description': profile['subtitle'],
@@ -407,8 +433,14 @@ class ReverbWebSocketService {
       'image_card': gallery['card_preview'],
       'heroImage': gallery['hero_banner'] ?? gallery['header_artwork'],
       'hero_image': gallery['hero_banner'] ?? gallery['header_artwork'],
-      'imagePath': gallery['header_artwork'] ?? gallery['card_preview'] ?? gallery['hero_banner'],
-      'image_path': gallery['header_artwork'] ?? gallery['card_preview'] ?? gallery['hero_banner'],
+      'imagePath':
+          gallery['header_artwork'] ??
+          gallery['card_preview'] ??
+          gallery['hero_banner'],
+      'image_path':
+          gallery['header_artwork'] ??
+          gallery['card_preview'] ??
+          gallery['hero_banner'],
       'changes': changes,
       'metadata': envelope['metadata'],
       'event': envelope['event'],
@@ -447,20 +479,36 @@ class ReverbWebSocketService {
 
   /// Convert JSON to Game entity
   Game _gameFromJson(Map<String, dynamic> json) {
+    final platform = resolveGamePlatform(json);
+    final rawType = _readString(json, const ['type']).toLowerCase();
+    const externalTypes = {'steam', 'epic', 'gog'};
+    final resolvedType =
+        platform?.type ??
+        (externalTypes.contains(rawType)
+            ? 'custom'
+            : (rawType.isEmpty ? 'custom' : rawType));
+    final fallbackGameId = _readString(json, const [
+      'gameID',
+      'game_id',
+      'gameId',
+    ]);
     return Game(
       id: _readString(json, const ['id', 'gameID', 'game_id', 'gameId']),
-      gameID: _readString(json, const ['gameID', 'game_id', 'gameId']).isNotEmpty
-          ? _readString(json, const ['gameID', 'game_id', 'gameId'])
-          : null,
+      gameID: platform?.id ?? (fallbackGameId.isEmpty ? null : fallbackGameId),
       name: _readString(json, const ['name', 'title']).isNotEmpty
           ? _readString(json, const ['name', 'title'])
           : 'Unnamed Game',
       description: _readString(json, const ['description', 'desc']).isNotEmpty
           ? _readString(json, const ['description', 'desc'])
           : null,
-      icon: _readString(json, const ['icon']).isNotEmpty ? _readString(json, const ['icon']) : null,
-      logo: _readString(json, const ['logo']).isNotEmpty ? _readString(json, const ['logo']) : null,
-      headerImage: _readString(json, const ['headerImage', 'header_image']).isNotEmpty
+      icon: _readString(json, const ['icon']).isNotEmpty
+          ? _readString(json, const ['icon'])
+          : null,
+      logo: _readString(json, const ['logo']).isNotEmpty
+          ? _readString(json, const ['logo'])
+          : null,
+      headerImage:
+          _readString(json, const ['headerImage', 'header_image']).isNotEmpty
           ? _readString(json, const ['headerImage', 'header_image'])
           : null,
       imageCard: _readString(json, const ['imageCard', 'image_card']).isNotEmpty
@@ -491,21 +539,52 @@ class ReverbWebSocketService {
               'hero_image',
             ])
           : null,
-      archives: _readString(json, const ['archives']).isNotEmpty ? _readString(json, const ['archives']) : null,
-      type: _readString(json, const ['type']).isNotEmpty ? _readString(json, const ['type']) : null,
-      installScript: _readString(json, const ['install', 'installScript', 'install_script']).isNotEmpty
-          ? _readString(json, const ['install', 'installScript', 'install_script'])
+      archives: _readString(json, const ['archives']).isNotEmpty
+          ? _readString(json, const ['archives'])
           : null,
-      uninstallScript: _readString(json, const ['uninstall', 'uninstallScript', 'uninstall_script']).isNotEmpty
-          ? _readString(json, const ['uninstall', 'uninstallScript', 'uninstall_script'])
+      type: resolvedType,
+      installScript:
+          _readString(json, const [
+            'install',
+            'installScript',
+            'install_script',
+          ]).isNotEmpty
+          ? _readString(json, const [
+              'install',
+              'installScript',
+              'install_script',
+            ])
           : null,
-      playScript: _readString(json, const ['play', 'playScript', 'play_script']).isNotEmpty
+      uninstallScript:
+          _readString(json, const [
+            'uninstall',
+            'uninstallScript',
+            'uninstall_script',
+          ]).isNotEmpty
+          ? _readString(json, const [
+              'uninstall',
+              'uninstallScript',
+              'uninstall_script',
+            ])
+          : null,
+      playScript:
+          _readString(json, const [
+            'play',
+            'playScript',
+            'play_script',
+          ]).isNotEmpty
           ? _readString(json, const ['play', 'playScript', 'play_script'])
           : null,
       needKeys: _readBool(json, const ['needs_key', 'needKeys', 'need_keys']),
-      executable: _readString(json, const ['executable']).isNotEmpty ? _readString(json, const ['executable']) : null,
-      executables: (json['executables'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
-      status: _readString(json, const ['status']).isNotEmpty ? _readString(json, const ['status']) : null,
+      executable: _readString(json, const ['executable']).isNotEmpty
+          ? _readString(json, const ['executable'])
+          : null,
+      executables: (json['executables'] as List<dynamic>?)
+          ?.map((e) => e.toString())
+          .toList(),
+      status: _readString(json, const ['status']).isNotEmpty
+          ? _readString(json, const ['status'])
+          : null,
       packages: (json['packages'] as List<dynamic>?)
           ?.map((p) => GamePackage.fromJson(p as Map<String, dynamic>))
           .toList(),
@@ -523,10 +602,13 @@ class ReverbWebSocketService {
     String? unavailableEventName,
   }) async {
     if (!_isInitialized || _client == null) {
-      throw StateError('Reverb not connected — cannot wait for server-ready event.');
+      throw StateError(
+        'Reverb not connected — cannot wait for server-ready event.',
+      );
     }
 
-    final unavailableEvent = unavailableEventName ?? eventName.replaceAll('ready', 'unavailable');
+    final unavailableEvent =
+        unavailableEventName ?? eventName.replaceAll('ready', 'unavailable');
 
     final completer = Completer<GameServerInfo>();
     _serverReadyCompleter = completer;
@@ -560,9 +642,13 @@ class ReverbWebSocketService {
           GameServerInfo(
             ipAddress: payload['ip_address'].toString(),
             serverPort: num.parse(
-              (payload['server_port'] ?? (throw FormatException('server_port is null'))).toString(),
+              (payload['server_port'] ??
+                      (throw FormatException('server_port is null')))
+                  .toString(),
             ).toInt(),
-            maxPlayers: payload['max_players'] != null ? num.parse(payload['max_players'].toString()).toInt() : null,
+            maxPlayers: payload['max_players'] != null
+                ? num.parse(payload['max_players'].toString()).toInt()
+                : null,
             gameId: payload['game_id'].toString(),
             status: payload['status'].toString(),
           ),
@@ -584,8 +670,10 @@ class ReverbWebSocketService {
         } else {
           payload = (event.data as Map<String, dynamic>?) ?? {};
         }
-        final serverMessage = (payload['message'] ?? payload['error'])?.toString();
-        if (serverMessage != null && serverMessage.isNotEmpty) message = serverMessage;
+        final serverMessage = (payload['message'] ?? payload['error'])
+            ?.toString();
+        if (serverMessage != null && serverMessage.isNotEmpty)
+          message = serverMessage;
       } catch (_) {
         // Use default message
       }
@@ -607,8 +695,13 @@ class ReverbWebSocketService {
       _reconnectTimer = null;
       _reconnectAttempts = 0;
       // Abort any in-flight waitForServerReady call.
-      if (_serverReadyCompleter != null && !_serverReadyCompleter!.isCompleted) {
-        _serverReadyCompleter!.completeError(StateError('Reverb disconnected while waiting for server-ready event.'));
+      if (_serverReadyCompleter != null &&
+          !_serverReadyCompleter!.isCompleted) {
+        _serverReadyCompleter!.completeError(
+          StateError(
+            'Reverb disconnected while waiting for server-ready event.',
+          ),
+        );
       }
       _serverReadySub?.cancel();
       _serverUnavailableSub?.cancel();
