@@ -1,15 +1,15 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_html/flutter_html.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 import '../../domain/entities/game.dart';
+import '../../domain/services/game_install_location_service.dart';
+import '../../data/services/game_install_location_service.dart';
 import '../widgets/cached_network_image.dart';
 import '../../data/services/game_storage_service.dart';
 import '../../data/services/game_session_tracking_service.dart';
@@ -23,6 +23,9 @@ import '../bloc/game/game_event.dart';
 import '../bloc/game/game_state.dart';
 import '../../core/utils/app_notification_service.dart';
 import '../widgets/server_booting_dialog.dart';
+import '../widgets/game_detail_details_section.dart';
+import '../widgets/game_detail_about_section.dart';
+import '../widgets/game_detail_action_button.dart';
 
 class GameDetailPage extends StatefulWidget {
   final Game game;
@@ -45,6 +48,7 @@ class _GameDetailPageState extends State<GameDetailPage>
   late InstallDirectoriesProvider _provider;
   late GameOperationsProvider _opsProvider;
   late GameStorageService _storageService;
+  late final GameInstallLocationService _installLocationService;
   final _downloadQueue = DownloadQueueProvider();
   GameSessionTrackingService? _sessionTracker;
   bool _isInstalled = false;
@@ -71,6 +75,7 @@ class _GameDetailPageState extends State<GameDetailPage>
     _provider = InstallDirectoriesProvider();
     _opsProvider = GameOperationsProvider.create();
     _storageService = GameStorageService();
+    _installLocationService = createGameInstallLocationService();
     // Synchronous initial check using the path already on the game object —
     // same approach as GameCard, avoids any loading state on open.
     _isInstalled = _provider.isGameInstalled(widget.game.installPath);
@@ -348,10 +353,6 @@ class _GameDetailPageState extends State<GameDetailPage>
       return true; // Steam, Epic, GOG, etc.
     }
     return _isInstalled;
-  }
-
-  bool get _shouldShowPlaySplitButton {
-    return !_isGameRunning && _shouldShowPlayButton() && !_isGameQueued;
   }
 
   Future<void> _handleStopGame() async {
@@ -748,205 +749,21 @@ class _GameDetailPageState extends State<GameDetailPage>
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 250),
-                          switchInCurve: Curves.easeIn,
-                          switchOutCurve: Curves.easeOut,
-                          transitionBuilder: (child, animation) {
-                            return FadeTransition(
-                              opacity: animation,
-                              child: child,
-                            );
-                          },
-                          layoutBuilder: (currentChild, previousChildren) {
-                            return Stack(
-                              alignment: Alignment.center,
-                              children: [...previousChildren, ?currentChild],
-                            );
-                          },
-                          child: _isGameRunning
-                              ? FilledButton.icon(
-                                  key: const ValueKey('stop-appbar'),
-                                  onPressed: _isStopping ? null : _handleStopGame,
-                                  icon: _isStopping
-                                      ? const SizedBox(
-                                          width: 20,
-                                          height: 20,
-                                          child: CircularProgressIndicator(strokeWidth: 2),
-                                        )
-                                      : const Icon(Icons.stop_rounded, size: 20),
-                                  label: Text(_isStopping ? 'Stopping…' : 'Stop'),
-                                  style: FilledButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 60,
-                                      vertical: 12,
-                                    ),
-                                    textStyle: textTheme.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                    backgroundColor: colorScheme.error,
-                                    foregroundColor: colorScheme.onError,
-                                  ),
-                                )
-                              : _shouldShowPlayButton()
-                              ? SizedBox(
-                                  height: 48,
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: SizedBox.expand(
-                                          child: FilledButton.icon(
-                                            key: const ValueKey('play-appbar'),
-                                            onPressed: _isLaunching
-                                                ? null
-                                                : _handlePlay,
-                                            icon: _isLaunching
-                                                ? const SizedBox(
-                                                    width: 20,
-                                                    height: 20,
-                                                    child:
-                                                        CircularProgressIndicator(
-                                                          strokeWidth: 2,
-                                                          color: Colors.white,
-                                                        ),
-                                                  )
-                                                : const Icon(
-                                                    Icons.play_arrow_rounded,
-                                                    size: 20,
-                                                  ),
-                                            label: Text(
-                                              _isLaunching
-                                                  ? 'Launching...'
-                                                  : 'Play',
-                                            ),
-                                            style: FilledButton.styleFrom(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 24,
-                                                    vertical: 12,
-                                                  ),
-                                              minimumSize: const Size(0, 48),
-                                              maximumSize: const Size(
-                                                double.infinity,
-                                                48,
-                                              ),
-                                              tapTargetSize:
-                                                  MaterialTapTargetSize
-                                                      .shrinkWrap,
-                                              shape:
-                                                  const RoundedRectangleBorder(
-                                                    borderRadius:
-                                                        BorderRadius.horizontal(
-                                                          left: Radius.circular(
-                                                            12,
-                                                          ),
-                                                        ),
-                                                  ),
-                                              textStyle: textTheme.titleSmall
-                                                  ?.copyWith(
-                                                    fontWeight: FontWeight.bold,
-                                                  ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 0),
-                                      PopupMenuButton<String>(
-                                        tooltip: 'Launch options',
-                                        enabled: !_isLaunching,
-                                        position: PopupMenuPosition.under,
-                                        offset: const Offset(0, 6),
-                                        padding: EdgeInsets.zero,
-                                        onSelected: (value) {
-                                          if (value == 'play') {
-                                            _handlePlay();
-                                          } else if (value == 'quickStart') {
-                                            _handleQuickStart();
-                                          }
-                                        },
-                                        itemBuilder: (context) => [
-                                          const PopupMenuItem(
-                                            value: 'play',
-                                            child: Row(
-                                              children: [
-                                                Icon(Icons.play_arrow_rounded),
-                                                SizedBox(width: 8),
-                                                Text('Play'),
-                                              ],
-                                            ),
-                                          ),
-                                          const PopupMenuItem(
-                                            value: 'quickStart',
-                                            child: Row(
-                                              children: [
-                                                Icon(Icons.flash_on_rounded),
-                                                SizedBox(width: 8),
-                                                Text('Offline mode'),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                        child: SizedBox(
-                                          width: 50,
-                                          height: double.infinity,
-                                          child: DecoratedBox(
-                                            decoration: BoxDecoration(
-                                              color: colorScheme.primary,
-                                              borderRadius:
-                                                  const BorderRadius.horizontal(
-                                                    right: Radius.circular(12),
-                                                  ),
-                                              border: Border(
-                                                left: BorderSide(
-                                                  color: colorScheme.onPrimary
-                                                      .withValues(alpha: 0.16),
-                                                  width: 1,
-                                                ),
-                                              ),
-                                            ),
-                                            child: const Center(
-                                              child: Icon(
-                                                Icons.arrow_drop_down_rounded,
-                                                size: 24,
-                                                color: Colors.white,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                )
-                              : FilledButton.icon(
-                                  key: ValueKey(
-                                    _isGameQueued
-                                        ? 'queued-appbar'
-                                        : 'install-appbar',
-                                  ),
-                                  onPressed: _isGameQueued
-                                      ? () => context.go('/downloads')
-                                      : _handleInstall,
-                                  icon: Icon(
-                                    _isGameQueued
-                                        ? Icons.queue_rounded
-                                        : Icons.download_rounded,
-                                    size: 20,
-                                  ),
-                                  label: Text(
-                                    _isGameQueued ? 'In Queue' : 'Install',
-                                  ),
-                                  style: FilledButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 60,
-                                      vertical: 12,
-                                    ),
-                                    textStyle: textTheme.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                    backgroundColor: colorScheme.secondary,
-                                    foregroundColor: colorScheme.onSecondary,
-                                  ),
-                                ),
+                        SizedBox(
+                          width: 240,
+                          child: GameDetailActionButton(
+                            isRunning: _isGameRunning,
+                            isStopping: _isStopping,
+                            isLaunching: _isLaunching,
+                            showPlay: _shouldShowPlayButton(),
+                            isQueued: _isGameQueued,
+                            onStop: _handleStopGame,
+                            onPlay: _handlePlay,
+                            onQuickStart: _handleQuickStart,
+                            onQueue: () => context.go('/downloads'),
+                            onInstall: _handleInstall,
+                            compact: true,
+                          ),
                         ),
                         if (game.type?.toLowerCase() == 'custom')
                           Builder(
@@ -1087,6 +904,8 @@ class _GameDetailPageState extends State<GameDetailPage>
                                                     color:
                                                         colorScheme.onSurface,
                                                   ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
                                             ),
                                       const SizedBox(height: 32),
                                     ],
@@ -1170,273 +989,17 @@ class _GameDetailPageState extends State<GameDetailPage>
                                         ),
                                       );
                                     },
-                                child: Row(
-                                  children: [
-                                    if (_shouldShowPlaySplitButton)
-                                      Expanded(
-                                        child: SizedBox(
-                                          height: 48,
-                                          child: FilledButton.icon(
-                                            key: ValueKey(
-                                              _isGameRunning
-                                                  ? 'stop'
-                                                  : _shouldShowPlayButton()
-                                                  ? 'play'
-                                                  : _isGameQueued
-                                                  ? 'queued'
-                                                  : 'install',
-                                            ),
-                                            onPressed: _isGameRunning
-                                                ? (_isStopping ? null : _handleStopGame)
-                                                : _shouldShowPlayButton()
-                                                ? (_isLaunching
-                                                      ? null
-                                                      : _handlePlay)
-                                                : _isGameQueued
-                                                ? () => context.go('/downloads')
-                                                : _handleInstall,
-                                            icon:
-                                                _isStopping || _isLaunching &&
-                                                     _shouldShowPlayButton()
-                                                ? const SizedBox(
-                                                    width: 24,
-                                                    height: 24,
-                                                    child:
-                                                        CircularProgressIndicator(
-                                                          strokeWidth: 2.5,
-                                                          color: Colors.white,
-                                                        ),
-                                                  )
-                                                : Icon(
-                                                    _isGameRunning
-                                                        ? Icons.stop_rounded
-                                                        : _shouldShowPlayButton()
-                                                        ? Icons
-                                                              .play_arrow_rounded
-                                                        : _isGameQueued
-                                                        ? Icons.queue_rounded
-                                                        : Icons
-                                                              .download_rounded,
-                                                  ),
-                                            label: Text(
-                                              _isGameRunning
-                                                  ? (_isStopping ? 'Stopping…' : 'Stop')
-                                                  : _shouldShowPlayButton()
-                                                  ? (_isLaunching
-                                                        ? 'Launching...'
-                                                        : 'Play')
-                                                  : _isGameQueued
-                                                  ? 'In Queue'
-                                                  : 'Install',
-                                            ),
-                                            style: FilledButton.styleFrom(
-                                              minimumSize: const Size(
-                                                double.infinity,
-                                                48,
-                                              ),
-                                              maximumSize: const Size(
-                                                double.infinity,
-                                                48,
-                                              ),
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    vertical: 12,
-                                                  ),
-                                              tapTargetSize:
-                                                  MaterialTapTargetSize
-                                                      .shrinkWrap,
-                                              shape:
-                                                  const RoundedRectangleBorder(
-                                                    borderRadius:
-                                                        BorderRadius.horizontal(
-                                                          left: Radius.circular(
-                                                            12,
-                                                          ),
-                                                        ),
-                                                  ),
-                                              textStyle: textTheme.titleMedium
-                                                 ?.copyWith(
-                                                   fontWeight: FontWeight.bold,
-                                                 ),
-                                              backgroundColor: _isGameRunning
-                                                  ? colorScheme.error
-                                                  : _shouldShowPlayButton()
-                                                  ? null
-                                                  : _isGameQueued
-                                                  ? colorScheme.secondary
-                                                  : colorScheme.primary,
-                                              foregroundColor: _isGameRunning
-                                                  ? colorScheme.onError
-                                                  : _shouldShowPlayButton()
-                                                  ? null
-                                                  : _isGameQueued
-                                                  ? colorScheme.onSecondary
-                                                  : colorScheme.onPrimary,
-                                            ),
-                                          ),
-                                        ),
-                                      )
-                                    else
-                                      Expanded(
-                                        child: FilledButton.icon(
-                                          key: ValueKey(
-                                            _isGameRunning
-                                                ? 'stop'
-                                                : _shouldShowPlayButton()
-                                                ? 'play'
-                                                : _isGameQueued
-                                                ? 'queued'
-                                                : 'install',
-                                          ),
-                                          onPressed: _isGameRunning
-                                              ? (_isStopping ? null : _handleStopGame)
-                                              : _shouldShowPlayButton()
-                                              ? (_isLaunching
-                                                    ? null
-                                                    : _handlePlay)
-                                              : _isGameQueued
-                                              ? () => context.go('/downloads')
-                                              : _handleInstall,
-                                          icon: _isStopping
-                                              ? const SizedBox(
-                                                  width: 24,
-                                                  height: 24,
-                                                  child: CircularProgressIndicator(strokeWidth: 2.5),
-                                                )
-                                              : Icon(
-                                            _isGameRunning
-                                                ? Icons.stop_rounded
-                                                : _shouldShowPlayButton()
-                                                ? Icons.play_arrow_rounded
-                                                : _isGameQueued
-                                                ? Icons.queue_rounded
-                                                : Icons.download_rounded,
-                                          ),
-                                          label: Text(
-                                            _isGameRunning
-                                                ? (_isStopping ? 'Stopping…' : 'Stop')
-                                                : _shouldShowPlayButton()
-                                                ? (_isLaunching
-                                                      ? 'Launching...'
-                                                      : 'Play')
-                                                : _isGameQueued
-                                                ? 'In Queue'
-                                                : 'Install',
-                                          ),
-                                          style: FilledButton.styleFrom(
-                                            minimumSize: const Size(
-                                              double.infinity,
-                                              48,
-                                            ),
-                                            maximumSize: const Size(
-                                              double.infinity,
-                                              48,
-                                            ),
-                                            padding: const EdgeInsets.symmetric(
-                                              vertical: 12,
-                                            ),
-                                            tapTargetSize: MaterialTapTargetSize
-                                                .shrinkWrap,
-                                            shape: const RoundedRectangleBorder(
-                                              borderRadius: BorderRadius.all(
-                                                Radius.circular(12),
-                                              ),
-                                            ),
-                                            textStyle: textTheme.titleMedium
-                                                 ?.copyWith(
-                                                   fontWeight: FontWeight.bold,
-                                                 ),
-                                            backgroundColor: _isGameRunning
-                                                ? colorScheme.error
-                                                : _shouldShowPlayButton()
-                                                ? null
-                                                : _isGameQueued
-                                                ? colorScheme.secondary
-                                                : colorScheme.primary,
-                                            foregroundColor: _isGameRunning
-                                                ? colorScheme.onError
-                                                : _shouldShowPlayButton()
-                                                ? null
-                                                : _isGameQueued
-                                                ? colorScheme.onSecondary
-                                                : colorScheme.onPrimary,
-                                          ),
-                                        ),
-                                      ),
-                                    if (_shouldShowPlaySplitButton)
-                                      Padding(
-                                        padding: const EdgeInsets.only(left: 0),
-                                        child: PopupMenuButton<String>(
-                                          tooltip: 'Launch options',
-                                          enabled: !_isLaunching,
-                                          position: PopupMenuPosition.under,
-                                          offset: const Offset(0, 6),
-                                          padding: EdgeInsets.zero,
-                                          onSelected: (value) {
-                                            if (value == 'play') {
-                                              _handlePlay();
-                                            } else if (value == 'quickStart') {
-                                              _handleQuickStart();
-                                            }
-                                          },
-                                          itemBuilder: (context) => [
-                                            const PopupMenuItem(
-                                              value: 'play',
-                                              child: Row(
-                                                children: [
-                                                  Icon(
-                                                    Icons.play_arrow_rounded,
-                                                  ),
-                                                  SizedBox(width: 8),
-                                                  Text('Play'),
-                                                ],
-                                              ),
-                                            ),
-                                            const PopupMenuItem(
-                                              value: 'quickStart',
-                                              child: Row(
-                                                children: [
-                                                  Icon(Icons.flash_on_rounded),
-                                                  SizedBox(width: 8),
-                                                  Text('Offline mode'),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
-                                          child: SizedBox(
-                                            width: 50,
-                                            height: 48,
-                                            child: DecoratedBox(
-                                              decoration: BoxDecoration(
-                                                color: colorScheme.primary,
-                                                borderRadius:
-                                                    const BorderRadius.horizontal(
-                                                      right: Radius.circular(
-                                                        12,
-                                                      ),
-                                                    ),
-                                                border: Border(
-                                                  left: BorderSide(
-                                                    color: colorScheme.onPrimary
-                                                        .withValues(
-                                                          alpha: 0.16,
-                                                        ),
-                                                    width: 1,
-                                                  ),
-                                                ),
-                                              ),
-                                              child: const Center(
-                                                child: Icon(
-                                                  Icons.arrow_drop_down_rounded,
-                                                  size: 24,
-                                                  color: Colors.white,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                  ],
+                                child: GameDetailActionButton(
+                                  isRunning: _isGameRunning,
+                                  isStopping: _isStopping,
+                                  isLaunching: _isLaunching,
+                                  showPlay: _shouldShowPlayButton(),
+                                  isQueued: _isGameQueued,
+                                  onStop: _handleStopGame,
+                                  onPlay: _handlePlay,
+                                  onQuickStart: _handleQuickStart,
+                                  onQueue: () => context.go('/downloads'),
+                                  onInstall: _handleInstall,
                                 ),
                               ),
                             ),
@@ -1472,189 +1035,14 @@ class _GameDetailPageState extends State<GameDetailPage>
               ),
 
               // Description section
-              SliverToBoxAdapter(
-                child: Transform.translate(
-                  offset: const Offset(0, -20),
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'About',
-                          style: textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Html(
-                          data:
-                              game.description ??
-                              '<p>No description available.</p>',
-                          style: {
-                            'body': Style(
-                              margin: Margins.zero,
-                              padding: HtmlPaddings.zero,
-                              fontSize: FontSize(
-                                textTheme.bodyLarge?.fontSize ?? 16,
-                              ),
-                              color: colorScheme.onSurfaceVariant,
-                              lineHeight: const LineHeight(1.6),
-                            ),
-                            'p': Style(margin: Margins.only(bottom: 12)),
-                            'a': Style(
-                              color: colorScheme.primary,
-                              textDecoration: TextDecoration.underline,
-                            ),
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+              SliverToBoxAdapter(child: GameDetailAboutSection(game: game)),
 
               // Additional info cards
               SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Details',
-                        style: textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      // Players online card
-                      if (game.playersOnline.isNotEmpty) ...[
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: colorScheme.surfaceContainerLow,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(
-                                    Icons.people_rounded,
-                                    color: colorScheme.primary,
-                                    size: 24,
-                                  ),
-                                  const SizedBox(width: 16),
-                                  Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'Players Online',
-                                        style: textTheme.labelMedium?.copyWith(
-                                          color: colorScheme.onSurfaceVariant,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        '${game.playersOnline.length} ${game.playersOnline.length == 1 ? 'player' : 'players'}',
-                                        style: textTheme.bodyLarge?.copyWith(
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-                              Divider(
-                                color: colorScheme.outlineVariant.withValues(
-                                  alpha: 0.5,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: game.playersOnline.map((player) {
-                                  return Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: colorScheme.primaryContainer
-                                          .withValues(alpha: 0.5),
-                                      borderRadius: BorderRadius.circular(16),
-                                      border: Border.all(
-                                        color: colorScheme.primary.withValues(
-                                          alpha: 0.3,
-                                        ),
-                                        width: 1,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          player,
-                                          style: textTheme.bodySmall?.copyWith(
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                }).toList(),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      if (game.type?.toLowerCase() == 'custom') ...[
-                        _DetailRow(
-                          icon: Icons.folder_open_rounded,
-                          label: 'Installation Status',
-                          value: _isInstalled ? 'Installed' : 'Not Installed',
-                          valueColor: _isInstalled
-                              ? Colors.green
-                              : colorScheme.error,
-                          colorScheme: colorScheme,
-                          textTheme: textTheme,
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      if (_currentInstallPath != null ||
-                          game.installPath != null) ...[
-                        _DetailRow(
-                          icon: Icons.folder_rounded,
-                          label: 'Install Path',
-                          value: _currentInstallPath ?? game.installPath!,
-                          colorScheme: colorScheme,
-                          textTheme: textTheme,
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      _DetailRow(
-                        icon: Icons.schedule_rounded,
-                        label: 'Last Played',
-                        value: _formatLastPlayed(game.lastPlayed),
-                        colorScheme: colorScheme,
-                        textTheme: textTheme,
-                      ),
-                      const SizedBox(height: 12),
-                      _DetailRow(
-                        icon: Icons.tag_rounded,
-                        label: 'Game ID',
-                        value: game.id,
-                        colorScheme: colorScheme,
-                        textTheme: textTheme,
-                      ),
-                    ],
-                  ),
+                child: GameDetailDetailsSection(
+                  game: game,
+                  isInstalled: _isInstalled,
+                  currentInstallPath: _currentInstallPath,
                 ),
               ),
 
@@ -1665,26 +1053,6 @@ class _GameDetailPageState extends State<GameDetailPage>
         ),
       ],
     );
-  }
-
-  String _formatLastPlayed(DateTime? lastPlayed) {
-    if (lastPlayed == null) return 'Never played';
-    final diff = DateTime.now().difference(lastPlayed);
-    if (diff.inSeconds < 60) return 'Just now';
-    if (diff.inMinutes < 60) {
-      final minutes = diff.inMinutes;
-      return '$minutes ${minutes == 1 ? "minute" : "minutes"} ago';
-    }
-    if (diff.inHours < 24) {
-      final hours = diff.inHours;
-      return '$hours ${hours == 1 ? "hour" : "hours"} ago';
-    }
-    if (diff.inDays < 7) {
-      final days = diff.inDays;
-      return '$days ${days == 1 ? "day" : "days"} ago';
-    }
-    final weeks = (diff.inDays / 7).floor();
-    return '$weeks ${weeks == 1 ? "week" : "weeks"} ago';
   }
 
   Future<void> _showMoreMenu(BuildContext context) async {
@@ -1759,7 +1127,7 @@ class _GameDetailPageState extends State<GameDetailPage>
       }
 
       // Open folder in Windows Explorer
-      await Process.run('explorer', [installPath]);
+      await _installLocationService.reveal(installPath);
     } catch (e, stackTrace) {
       await Sentry.captureException(
         e,
@@ -1824,66 +1192,30 @@ class _GameDetailPageState extends State<GameDetailPage>
           }
         }
 
-        String? directoryToDelete;
-
-        // Check if it's a file or directory
-        final fileEntity = FileSystemEntity.typeSync(installPath);
-
-        if (fileEntity == FileSystemEntityType.directory) {
-          directoryToDelete = installPath;
-        } else if (fileEntity == FileSystemEntityType.file) {
-          directoryToDelete = File(installPath).parent.path;
-        }
-
-        // Try to delete the directory
-        bool deleted = false;
-        if (directoryToDelete != null) {
-          try {
-            await Directory(directoryToDelete).delete(recursive: true);
-            deleted = true;
-          } catch (e) {
-            // Deletion failed, will open Finder instead
-            print('Delete failed: $e');
-          }
-        }
+        final removal = await _installLocationService.remove(installPath);
 
         // Remove from app tracking regardless
         await _storageService.removeGameInstallPath(widget.game.id);
+        if (!mounted) return;
         setState(() {
           _currentInstallPath = null;
         });
 
         if (mounted) {
-          if (deleted) {
+          if (removal.removed) {
             context.showBanner(
               '${widget.game.name} uninstalled successfully',
               type: AppNotificationType.success,
             );
           } else {
-            // Failed - open Finder and show instructions
-            if (directoryToDelete != null) {
-              try {
-                // Try -R flag first to reveal and select
-                var result = await Process.run('open', [
-                  '-R',
-                  directoryToDelete,
-                ]);
-                if (result.exitCode != 0) {
-                  // If that fails, try standard open
-                  result = await Process.run('open', [directoryToDelete]);
-                  if (result.exitCode != 0) {
-                    // Last resort: open parent directory
-                    await Process.run('open', [
-                      Directory(directoryToDelete).parent.path,
-                    ]);
-                  }
-                }
-              } catch (e) {
-                print('Failed to open Finder: $e');
-              }
+            try {
+              await _installLocationService.reveal(removal.directoryPath);
+            } catch (e) {
+              debugPrint('Failed to reveal installation directory: $e');
             }
+            if (!mounted) return;
             context.showBanner(
-              'Please delete the folder manually in Finder. The game is marked as uninstalled in the app.',
+              'Please delete the game files manually. The game is marked as uninstalled in the app.',
               autoDismiss: const Duration(seconds: 8),
             );
           }
@@ -1908,63 +1240,5 @@ class _GameDetailPageState extends State<GameDetailPage>
         );
       }
     }
-  }
-}
-
-class _DetailRow extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String value;
-  final ColorScheme colorScheme;
-  final TextTheme textTheme;
-  final Color? valueColor;
-
-  const _DetailRow({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.colorScheme,
-    required this.textTheme,
-    this.valueColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, color: colorScheme.primary, size: 24),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: textTheme.labelMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  value,
-                  style: textTheme.bodyLarge?.copyWith(
-                    fontWeight: FontWeight.w500,
-                    color: valueColor,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                  maxLines: 2,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }
