@@ -110,8 +110,9 @@ class WindowsCredentialVault implements CredentialVault {
   Future<void> write(String scope, String value) async {
     _requireWindows();
     final bytes = utf8.encode(value);
-    if (bytes.length > 2560)
+    if (bytes.length > 2560) {
       throw StateError('Credential exceeds the vault size limit.');
+    }
     final target = _target(scope).toNativeUtf16();
     final userName = 'LAN Nexus'.toNativeUtf16();
     final blob = calloc<Uint8>(bytes.length);

@@ -14,16 +14,18 @@ Future<String?> readGameProcessStart(int pid) async {
     try {
       final stat = await File('/proc/$pid/stat').readAsString();
       final commandEnd = stat.lastIndexOf(')');
-      if (commandEnd < 0)
+      if (commandEnd < 0) {
         throw const FormatException('Invalid Linux process stat data');
+      }
       // Fields 3 onward start after the closing parenthesis around the command.
       // starttime is field 22, hence index 19 in this slice.
       final fields = stat
           .substring(commandEnd + 1)
           .trim()
           .split(RegExp(r'\s+'));
-      if (fields.length <= 19)
+      if (fields.length <= 19) {
         throw const FormatException('Incomplete Linux process stat data');
+      }
       final startTime = fields[19];
       if (!RegExp(r'^\d+$').hasMatch(startTime)) {
         throw const FormatException('Invalid Linux process creation time');

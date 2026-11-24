@@ -672,8 +672,9 @@ class ReverbWebSocketService {
         }
         final serverMessage = (payload['message'] ?? payload['error'])
             ?.toString();
-        if (serverMessage != null && serverMessage.isNotEmpty)
+        if (serverMessage != null && serverMessage.isNotEmpty) {
           message = serverMessage;
+        }
       } catch (_) {
         // Use default message
       }

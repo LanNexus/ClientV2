@@ -149,8 +149,9 @@ class AuthService {
   /// Only attach server credentials to resources hosted by that same origin.
   Future<String?> tokenForUrl(String url) async {
     final uri = Uri.tryParse(url);
-    if (uri == null || uri.userInfo.isNotEmpty || !uri.hasAuthority)
+    if (uri == null || uri.userInfo.isNotEmpty || !uri.hasAuthority) {
       return null;
+    }
     return getToken(baseUrl: uri.origin);
   }
 
@@ -275,8 +276,9 @@ class AuthService {
     void Function(String message)? onStatus,
     bool allowBrowser = true,
   }) async {
-    if (_connecting)
+    if (_connecting) {
       throw const DesktopAuthException('A sign-in is already in progress.');
+    }
     _connecting = true;
     final generation = ++_generation;
     _authToken = null;
@@ -320,8 +322,9 @@ class AuthService {
       await prefs.setString(_bindingKey(origin), config.serverId);
       // Only public bookmarks and identity bindings belong in normal preferences.
       final bookmarks = prefs.getStringList('desktop.bookmarks') ?? [];
-      if (!bookmarks.contains(origin))
+      if (!bookmarks.contains(origin)) {
         await prefs.setStringList('desktop.bookmarks', [...bookmarks, origin]);
+      }
       final saved = await _saved(origin, config.serverId);
       _checkGeneration(generation);
       final token = saved['token'] as String?;
@@ -334,8 +337,9 @@ class AuthService {
           return token;
         } on DesktopAuthException catch (error) {
           if (error.statusCode != 401 &&
-              !(error.statusCode == 403 && config.mode == 'discord'))
+              !(error.statusCode == 403 && config.mode == 'discord')) {
             rethrow;
+          }
           saved.remove('token');
           await _vault.write(
             _scope(origin, config.serverId),
@@ -368,10 +372,11 @@ class AuthService {
         );
         return await _accept(origin, config, saved, response, generation);
       }
-      if (!allowBrowser)
+      if (!allowBrowser) {
         throw const DesktopAuthException(
           'Browser sign-in required. Reconnect from Discover.',
         );
+      }
       await _verifyIdentity(origin, config.serverId);
       _checkGeneration(generation);
       final start = await _request(
@@ -476,8 +481,9 @@ class AuthService {
     int generation,
   ) async {
     final token = response['token'] as String;
-    if (token.isEmpty)
+    if (token.isEmpty) {
       throw const DesktopAuthException('Invalid server session.');
+    }
     if (config.mode == 'discord') saved.remove('reconnectToken');
     await _activate(
       origin,
@@ -514,18 +520,20 @@ class AuthService {
 
   Future<String> reconnect(String baseUrl) async {
     final origin = canonicalOrigin(baseUrl);
-    if (origin != _origin)
+    if (origin != _origin) {
       throw const DesktopAuthException(
         'Server changed. Connect from Discover first.',
       );
+    }
     return connect(origin, allowBrowser: false);
   }
 
   Future<void> cancelPendingLogin() async {
     ++_generation;
     final pending = _pending;
-    if (pending != null && !pending.cancelled.isCompleted)
+    if (pending != null && !pending.cancelled.isCompleted) {
       pending.cancelled.complete();
+    }
     await disconnect();
   }
 
@@ -567,8 +575,9 @@ class AuthService {
   /// A revocation failure is surfaced, not silently reported as server sign-out.
   Future<void> forget({String? baseUrl}) async {
     final origin = baseUrl == null ? _origin : canonicalOrigin(baseUrl);
-    if (origin == null)
+    if (origin == null) {
       throw const DesktopAuthException('Choose a server to forget.');
+    }
     final prefs = await SharedPreferences.getInstance();
     final id = prefs.getString(_bindingKey(origin));
     if (id == null) return;
@@ -577,10 +586,11 @@ class AuthService {
       await _verifyIdentity(origin, id);
       final token =
           (origin == _origin ? _authToken : null) ?? saved['token'] as String?;
-      if (token == null)
+      if (token == null) {
         throw const DesktopAuthException(
           'No valid session is available for server-side revocation.',
         );
+      }
       await _request(
         origin,
         '/auth/desktop/forget',
@@ -611,8 +621,9 @@ class AuthService {
 
   Future<void> dispose(SipBackendService sipBackend) async {
     try {
-      if (_currentUser?.hasSipCredentials == true)
+      if (_currentUser?.hasSipCredentials == true) {
         await sipBackend.unregister();
+      }
     } finally {
       await disconnect();
     }

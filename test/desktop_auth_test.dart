@@ -194,11 +194,12 @@ void main() {
       if (request.path.endsWith('/config')) return reply(policy());
       if (request.path.endsWith('/basic')) {
         secrets.add(request.data['reconnectToken'] as String);
-        if (fail)
+        if (fail) {
           throw DioException(
             requestOptions: request,
             type: DioExceptionType.connectionError,
           );
+        }
         return reply(session());
       }
       throw StateError('Unexpected endpoint');
@@ -249,8 +250,9 @@ void main() {
       'reconnectToken': 'b' * 64,
     });
     configure((request) {
-      if (request.path.endsWith('/config'))
+      if (request.path.endsWith('/config')) {
         return reply(policy(mode: 'discord'));
+      }
       if (request.path.endsWith('/me')) return reply({}, 401);
       if (request.path.endsWith('/start')) {
         expect(request.data['reconnectToken'], 'b' * 64);
@@ -407,8 +409,9 @@ void main() {
     var polls = 0;
     configure(
       (request) {
-        if (request.path.endsWith('/config'))
+        if (request.path.endsWith('/config')) {
           return reply(policy(mode: 'discord'));
+        }
         if (request.path.endsWith('/start')) {
           expect(request.data['reconnectToken'], 'a' * 64);
           return reply({
@@ -455,8 +458,9 @@ void main() {
     final opened = Completer<void>();
     configure(
       (request) {
-        if (request.path.endsWith('/config'))
+        if (request.path.endsWith('/config')) {
           return reply(policy(mode: 'discord'));
+        }
         if (request.path.endsWith('/start')) {
           return reply({
             'requestId': 'request',
@@ -496,8 +500,9 @@ void main() {
   for (final status in ['denied', 'expired']) {
     test('Discord $status is terminal and can be retried explicitly', () async {
       configure((request) {
-        if (request.path.endsWith('/config'))
+        if (request.path.endsWith('/config')) {
           return reply(policy(mode: 'discord'));
+        }
         if (request.path.endsWith('/start')) {
           return reply({
             'requestId': 'request',
@@ -528,8 +533,9 @@ void main() {
     var opened = false;
     configure(
       (request) {
-        if (request.path.endsWith('/config'))
+        if (request.path.endsWith('/config')) {
           return reply(policy(mode: 'discord'));
+        }
         if (request.path.endsWith('/cancel')) return reply({}, 204);
         return reply({
           'requestId': 'request',

@@ -179,8 +179,9 @@ class _LanServer {
 Future<void> _until(bool Function() predicate) async {
   final deadline = DateTime.now().add(const Duration(seconds: 5));
   while (!predicate()) {
-    if (DateTime.now().isAfter(deadline))
+    if (DateTime.now().isAfter(deadline)) {
       fail('Timed out waiting for live game updates');
+    }
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }
 }
@@ -871,8 +872,9 @@ void main() {
     addTearDown(bloc.close);
     final names = <String>[];
     final sub = bloc.stream.listen((state) {
-      if (state is GameLoaded)
+      if (state is GameLoaded) {
         names.addAll(state.games.map((game) => game.name));
+      }
     });
     addTearDown(sub.cancel);
     await _until(

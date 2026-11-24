@@ -85,8 +85,9 @@ class GameSessionTrackingService {
   }) {
     if (_disposed) throw StateError('Game session tracking has been disposed');
     if (this.baseUrl == baseUrl &&
-        identical(_webSocketService, webSocketService))
+        identical(_webSocketService, webSocketService)) {
       return;
+    }
     ++_monitorGeneration;
     final oldReporter = _reporter;
     if (oldReporter != null) unawaited(oldReporter.dispose());
@@ -381,8 +382,9 @@ class GameSessionTrackingService {
         Platform.isWindows ? '/' : '\\',
         Platform.isWindows ? '\\' : '/',
       );
-      if (!dir.endsWith(Platform.pathSeparator))
+      if (!dir.endsWith(Platform.pathSeparator)) {
         dir = '$dir${Platform.pathSeparator}';
+      }
       if (proc.startsWith(dir) && dir.length > best) {
         best = dir.length;
       }
@@ -429,8 +431,9 @@ class GameSessionTrackingService {
   Future<void> _checkForRunningGames() async {
     if (_disposed ||
         _checkingProcesses ||
-        !Platform.isWindows && !Platform.isLinux)
+        !Platform.isWindows && !Platform.isLinux) {
       return;
+    }
     _checkingProcesses = true;
     final generation = _monitorGeneration;
 
@@ -826,8 +829,9 @@ class GameSessionTrackingService {
               ? ''
               : processPath.replaceAll('\\', '/').split('/').last.toLowerCase();
           if (!executableCandidates.any(targets.contains) &&
-              !targets.contains(processName))
+              !targets.contains(processName)) {
             continue;
+          }
 
           final launchPath = arguments.firstWhere(
             (argument) => targets.contains(
@@ -899,6 +903,11 @@ class GameSessionTrackingService {
       ], runInShell: false);
       final path = result.stdout.toString().trim();
       return path.isEmpty ? null : path;
+    } on FileSystemException catch (error) {
+      if (!Platform.isLinux) {
+        print('Could not get process path for PID $pid: $error');
+      }
+      return null;
     } catch (e) {
       print('Could not get process path for PID $pid: $e');
       return null;
@@ -1073,8 +1082,9 @@ class GameSessionTrackingService {
               final parentPid = fields.length > 1
                   ? int.tryParse(fields[1])
                   : null;
-              if (parentPid != null && parents.contains(parentPid))
+              if (parentPid != null && parents.contains(parentPid)) {
                 next.add(childPid);
+              }
             } on FileSystemException {
               // The process exited while its process table entry was read.
             }
@@ -1099,7 +1109,8 @@ class GameSessionTrackingService {
         }
         for (final processPid in orderedPids.reversed) {
           if (_linuxProcessExists(processPid)) {
-            if (Process.killPid(processPid, ProcessSignal.sigkill)) killed = true;
+            if (Process.killPid(processPid, ProcessSignal.sigkill))
+              killed = true;
           }
         }
         return killed;

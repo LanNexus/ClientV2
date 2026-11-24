@@ -157,10 +157,11 @@ class ApiGameDataSource {
   Future<List<Game>> _fetchGamesWithAuth({bool isRetry = false}) async {
     try {
       final token = await _authService.getToken(baseUrl: baseUrl);
-      if (token == null)
+      if (token == null) {
         throw const DesktopAuthException(
           'Connect to this server before browsing games.',
         );
+      }
       final result = <Game>[];
       var page = 1;
       var totalPages = 1;
@@ -183,8 +184,9 @@ class ApiGameDataSource {
         totalPages =
             ((jsonData['meta'] as Map<String, dynamic>)['totalPages'] as num)
                 .toInt();
-        if (page < totalPages && items.isEmpty)
+        if (page < totalPages && items.isEmpty) {
           throw const FormatException('Invalid game pagination');
+        }
         page++;
       } while (page <= totalPages);
       return result;
