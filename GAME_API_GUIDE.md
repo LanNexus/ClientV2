@@ -63,6 +63,85 @@ The game API integration allows LAN Nexus to fetch games from a server and execu
 
 Scripts should be JavaScript code that **returns a string command** to be executed.
 
+### Arbitrary-Precision Integers
+
+The JavaScript runtime supports native `BigInt`, including literals, arithmetic,
+bitwise operators, and `BigInt.asUintN`. Convert BigInt values to strings before
+passing them to bridge functions that serialize arguments as JSON.
+
+Context-enabled scripts can also use synchronous Dart-backed helpers. Their values
+are returned as decimal strings, so use the helpers for arithmetic rather than
+JavaScript operators:
+
+```javascript
+const code = bigInt(text.charCodeAt(index));
+const product = bigIntOp('multiply', code, '1099511628211');
+const unsigned = bigIntAsUintN(64, product);
+```
+
+`bigInt(value)` accepts a decimal integer string or a safe integer number.
+`bigIntAsUintN(bits, value)` wraps a value to an unsigned integer of the given
+width, from 0 to 65536 bits. `bigIntOp(operation, left, right)` supports `add`,
+`subtract`, `multiply`, `divide`, `remainder`, `and`, `or`, and `xor`; division
+truncates toward zero. Decimal input strings are limited to 20000 characters.
+`bigIntToString(value, radix)` formats a value in a base from 2 to 36.
+Invalid values, out-of-range widths, and division by zero throw an error.
+These helpers are not a transparent replacement for native `BigInt`, literals,
+or operators; scripts must be adapted to use them explicitly.
+
+`DartBigInt(value)` provides a chainable object interface backed by the same
+helpers. It accepts decimal or unsigned `0x` hexadecimal strings, safe integer
+numbers, or another `DartBigInt`. Its methods `add`, `subtract`, `multiply`,
+`divide`, `remainder`, `and`, `or`, and `xor` return new values;
+`DartBigInt.asUintN(bits, value)` wraps a value and `toString(radix)` formats it.
+When native `BigInt` is absent, `BigInt` is also made available as an alias for
+`DartBigInt`; a native implementation is never replaced. Use `DartBigInt` for
+consistent method behavior across runtimes.
+
+```javascript
+let hash = DartBigInt('1469598103934665603');
+for (let index = 0; index < text.length; index++) {
+  hash = DartBigInt.asUintN(64, hash.xor(text.charCodeAt(index)).multiply('1099511628211'));
+}
+const folderName = hash.and('0xffffffffffff').toString(16).toUpperCase().padStart(12, '0');
+```
+
+This is an object, not a native BigInt primitive: `typeof`, equality, literals,
+and JavaScript operators do not have native BigInt semantics. Arithmetic and
+bitwise operator coercion throws to prevent incorrect results. The alias alone
+cannot run existing scripts that use operators on BigInts.
+
+### SHA-1 Digest
+
+`sha1Hex(hex)` synchronously returns the SHA-1 digest of an even-length hex
+string as lowercase hex. When the runtime has no native `crypto.subtle`, the
+context also provides `crypto.subtle.digest('SHA-1', data)` for an `ArrayBuffer`
+or view, returning a Promise of an `ArrayBuffer`. Other Web Crypto operations
+and digest algorithms are not implemented by this fallback.
+
+### Signing Bytes
+
+Context-enabled game scripts can call `await signBytes(bytes, { algorithm, keyHex })`.
+It accepts a `Uint8Array` or an array of byte values and returns a 20-byte
+`Uint8Array`. The supported algorithm is `HMAC-SHA1` (case-insensitive), and
+`keyHex` is the raw HMAC key as an even-length hexadecimal string without a
+`0x` prefix. Invalid inputs and unsupported algorithms throw an error.
+
+For example, sign the leading bytes of a file buffer and write the signature
+immediately after them:
+
+```javascript
+const signature = await signBytes(fullBuffer.subarray(0, leadingSize), {
+  algorithm: 'HMAC-SHA1',
+  keyHex: '00112233445566778899aabbccddeeff'
+});
+fullBuffer.set(signature, leadingSize);
+
+// createHexFile accepts hex patches, so convert the finished buffer to hex.
+const hex = Array.from(fullBuffer, byte => byte.toString(16).padStart(2, '0')).join('');
+await createHexFile(filePath, fullBuffer.length, [{ address: 0, data: hex }]);
+```
+
 ### Install Script Example
 ```javascript
 // For Windows PowerShell

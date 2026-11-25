@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter_js/flutter_js.dart';
+import 'package:quickjs_engine/quickjs_engine.dart';
 
 /// Callback function type for JS-to-Dart communication.
 typedef DartCallback = Future<dynamic> Function(Map<String, dynamic> args);

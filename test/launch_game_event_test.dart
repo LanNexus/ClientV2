@@ -1,9 +1,72 @@
 import 'package:lannexus/data/services/umu_launcher_service.dart';
 import 'package:lannexus/data/services/game_launcher_service.dart';
+import 'package:lannexus/data/services/game_storage_service.dart';
+import 'package:lannexus/data/services/js_script_executor_service.dart';
+import 'package:lannexus/data/services/image_cache_service.dart';
+import 'package:lannexus/data/datasources/game_datasource.dart';
+import 'package:lannexus/data/repositories/game_repository_impl.dart';
+import 'package:lannexus/domain/entities/game.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lannexus/presentation/bloc/game/game_event.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _RecordingScripts extends JsScriptExecutorService {
+  Map<String, dynamic>? context;
+  String? script;
+
+  @override
+  Future<void> executeScriptWithContext(
+    String script,
+    Map<String, dynamic> context,
+  ) async {
+    this.script = script;
+    this.context = context;
+  }
+}
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'launcher restores a missing install path without replacing the script',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = GameStorageService();
+      await storage.saveGameInstallPath('halo', '/games/halo');
+      final scripts = _RecordingScripts();
+      final launcher = GameLauncherService(
+        scripts,
+        repository: GameRepositoryImpl(
+          GameDataSource(),
+          storage,
+          ImageCacheService(),
+        ),
+      );
+      addTearDown(launcher.dispose);
+
+      await launcher.launchGame(
+        Game(
+          id: 'halo',
+          name: 'Halo',
+          installPath: '',
+          playScript: 'current script',
+        ),
+      );
+      expect(scripts.context?['installPath'], '/games/halo');
+      expect(scripts.script, 'current script');
+
+      await launcher.launchGame(
+        Game(
+          id: 'halo',
+          name: 'Halo',
+          installPath: '/other/halo',
+          playScript: 'current script',
+        ),
+      );
+      expect(scripts.context?['installPath'], '/other/halo');
+    },
+  );
+
   group('Linux umu launch detection', () {
     test('routes .exe paths through umu on Linux', () {
       expect(

@@ -2,6 +2,143 @@
 // Game Context Helper Functions
 // This file provides helper functions that can be called from game scripts
 
+function bigInt(value) {
+    if (typeof value === 'number') {
+        if (!Number.isSafeInteger(value)) throw new TypeError('BigInt numbers must be safe integers');
+        value = String(value);
+    }
+    if (typeof value !== 'string' || !/^[+-]?[0-9]+$/.test(value)) {
+        throw new TypeError('BigInt values must be decimal integer strings or safe integers');
+    }
+    return bigIntBridge({ operation: 'convert', left: value });
+}
+
+function bigIntBridge(payload) {
+    var result = sendMessage('bigInt', JSON.stringify(payload));
+    if (typeof result !== 'string' || result.startsWith('error:')) {
+        throw new Error(typeof result === 'string' ? result.slice(8) : 'Invalid BigInt response');
+    }
+    return result;
+}
+
+function bigIntAsUintN(bits, value) {
+    if (!Number.isInteger(bits) || bits < 0 || bits > 65536) {
+        throw new RangeError('bits must be an integer between 0 and 65536');
+    }
+    return bigIntBridge({ operation: 'asUintN', bits: bits, left: bigInt(value) });
+}
+
+function bigIntOp(operation, left, right) {
+    return bigIntBridge({ operation: operation, left: bigInt(left), right: bigInt(right) });
+}
+
+function bigIntToString(value, radix) {
+    if (!Number.isInteger(radix) || radix < 2 || radix > 36) {
+        throw new RangeError('radix must be an integer between 2 and 36');
+    }
+    return bigIntBridge({ operation: 'toString', left: bigInt(value), radix: radix });
+}
+
+function DartBigInt(value) {
+    if (new.target) throw new TypeError('DartBigInt is not a constructor');
+    if (value instanceof DartBigInt) return value;
+    var decimal;
+    if (typeof value === 'string' && /^0[xX][0-9a-fA-F]+$/.test(value)) {
+        decimal = bigIntBridge({ operation: 'convert', left: value });
+    } else {
+        decimal = bigInt(value);
+    }
+    var result = Object.create(DartBigInt.prototype);
+    Object.defineProperty(result, '_decimal', { value: decimal });
+    return result;
+}
+
+DartBigInt.asUintN = function(bits, value) {
+    return DartBigInt(bigIntAsUintN(bits, DartBigInt(value)._decimal));
+};
+
+DartBigInt.prototype.toString = function(radix) {
+    return bigIntToString(this._decimal, radix === undefined ? 10 : radix);
+};
+
+DartBigInt.prototype.valueOf = function() {
+    throw new TypeError('DartBigInt does not support JavaScript operators; use its methods');
+};
+
+if (typeof Symbol !== 'undefined' && Symbol.toPrimitive) {
+    DartBigInt.prototype[Symbol.toPrimitive] = function(hint) {
+        if (hint === 'string') return this.toString();
+        return this.valueOf();
+    };
+}
+
+['add', 'subtract', 'multiply', 'divide', 'remainder', 'and', 'or', 'xor'].forEach(function(operation) {
+    DartBigInt.prototype[operation] = function(other) {
+        return DartBigInt(bigIntOp(operation, this._decimal, DartBigInt(other)._decimal));
+    };
+});
+
+if (typeof globalThis.BigInt === 'undefined') globalThis.BigInt = DartBigInt;
+
+function sha1Hex(hex) {
+    if (typeof hex !== 'string' || !/^(?:[a-f\d]{2})*$/i.test(hex)) {
+        throw new TypeError('hex must be an even-length hexadecimal string');
+    }
+    var result = sendMessage('sha1Hex', JSON.stringify({ hex: hex }));
+    if (typeof result !== 'string' || result.startsWith('error:')) {
+        throw new Error(typeof result === 'string' ? result.slice(8) : 'Invalid SHA-1 response');
+    }
+    return result;
+}
+
+if (!globalThis.crypto) globalThis.crypto = {};
+if (!globalThis.crypto.subtle) {
+    globalThis.crypto.subtle = {
+        async digest(algorithm, data) {
+            var name = typeof algorithm === 'string' ? algorithm : algorithm && algorithm.name;
+            if (typeof name !== 'string' || name.toUpperCase() !== 'SHA-1') {
+                throw new Error('Unsupported digest algorithm: ' + name);
+            }
+            var bytes;
+            if (data instanceof ArrayBuffer) {
+                bytes = new Uint8Array(data);
+            } else if (ArrayBuffer.isView(data)) {
+                bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+            } else {
+                throw new TypeError('digest data must be an ArrayBuffer or an ArrayBuffer view');
+            }
+            var hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+            return Uint8Array.from(sha1Hex(hex).match(/.{2}/g), (pair) => parseInt(pair, 16)).buffer;
+        }
+    };
+}
+
+async function signBytes(bytes, options) {
+    if (!(bytes instanceof Uint8Array) && !Array.isArray(bytes)) {
+        throw new TypeError('bytes must be a Uint8Array or an array of bytes');
+    }
+    if (!Array.from(bytes).every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 255)) {
+        throw new TypeError('bytes must contain integers between 0 and 255');
+    }
+    if (!options || typeof options.algorithm !== 'string' || typeof options.keyHex !== 'string') {
+        throw new TypeError('algorithm and keyHex must be strings');
+    }
+
+    var hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    var result = await sendMessage('signBytes', JSON.stringify({
+        hex: hex,
+        algorithm: options.algorithm,
+        keyHex: options.keyHex
+    }));
+    if (typeof result !== 'string' || result.startsWith('error:')) {
+        throw new Error(typeof result === 'string' ? result.slice(8) : 'Invalid signing response');
+    }
+    if (!/^(?:[0-9a-fA-F]{2})+$/.test(result)) {
+        throw new Error('Invalid signing response');
+    }
+    return Uint8Array.from(result.match(/.{2}/g), (pair) => parseInt(pair, 16));
+}
+
 // Helper function: run() - launches the game executable
 // Optional second parameter supports launch arguments as either:
 // - String: "-fullscreen -novid"
@@ -165,7 +302,17 @@ async function createHexFile(pathOrFilePath, nameOrSize, sizeOrPatches, patchesO
 
         // Normalise data to a lowercase hex string without a "0x" prefix and
         // with an even number of digits (each pair = one byte)
-        var data = patch.data == null ? '' : String(patch.data);
+        var data;
+        if (Array.isArray(patch.data) || patch.data instanceof Uint8Array) {
+            data = Array.from(patch.data, function (byte) {
+                if (!Number.isInteger(byte) || byte < 0 || byte > 255) {
+                    throw new Error('Invalid patch byte: ' + byte);
+                }
+                return byte.toString(16).padStart(2, '0');
+            }).join('');
+        } else {
+            data = patch.data == null ? '' : String(patch.data);
+        }
         data = data.replace(/^0x/i, '');
         if (data.length % 2 !== 0) data = '0' + data;
 
@@ -200,10 +347,7 @@ async function createFile(pathOrFilePath, nameOrContent, contentOrLines) {
         filePath = pathOrFilePath;
         rawContent = nameOrContent;
     } else {
-        filePath = [pathOrFilePath, nameOrContent]
-            .map((segment) => (segment == null ? '' : String(segment)).replace(/^[\\/]+|[\\/]+$/g, ''))
-            .filter((segment) => segment.length > 0)
-            .join('/');
+        filePath = _joinPath(pathOrFilePath, nameOrContent);
         rawContent = contentOrLines;
     }
 
@@ -274,10 +418,7 @@ async function appendFile(pathOrFilePath, nameOrLines, linesOrUndefined) {
 }
 
 async function createFolder(path, name) {
-    var folderPath = [path, name]
-        .map((segment) => (segment == null ? '' : String(segment)).replace(/^[\\/]+|[\\/]+$/g, ''))
-        .filter((segment) => segment.length > 0)
-        .join('\\');
+    var folderPath = _joinPath(path, name);
 
     var message = JSON.stringify({
         folderPath: folderPath
@@ -297,10 +438,11 @@ async function createFolder(path, name) {
 }
 
 function _joinPath(path, name) {
-    return [path, name]
-        .map((segment) => (segment == null ? '' : String(segment)).replace(/^[\\/]+|[\\/]+$/g, ''))
-        .filter((segment) => segment.length > 0)
-        .join('/');
+    var directory = path == null ? '' : String(path);
+    var child = name == null ? '' : String(name).replace(/^[\\/]+|[\\/]+$/g, '');
+    if (!directory) return child;
+    if (!child) return directory;
+    return directory.replace(/[\\/]+$/, '') + '/' + child;
 }
 
 async function copyFolder(fromFolderPath, fromFolderName, toFolderPath, toFolderName) {

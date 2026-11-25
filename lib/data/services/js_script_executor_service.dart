@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:flutter_js/flutter_js.dart';
+import 'package:quickjs_engine/quickjs_engine.dart';
 
 import 'handlers/js_file_system_handlers.dart';
 import 'handlers/js_folder_operation_handlers.dart';

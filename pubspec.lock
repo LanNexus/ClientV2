@@ -438,14 +438,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.0"
-  flutter_js:
-    dependency: "direct main"
-    description:
-      name: flutter_js
-      sha256: "046428059ac7bef71e305dc35fc24be933b684684a43e83eab7ebd0dc407ad85"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.8.7"
   flutter_lints:
     dependency: "direct dev"
     description:
@@ -1077,6 +1069,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.0.10"
+  quickjs_engine:
+    dependency: "direct main"
+    description:
+      name: quickjs_engine
+      sha256: "76fd249a53e5505111596231d4667c464bb8f19d029dde53f5d13f37b6a6bffb"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.7"
   random_string:
     dependency: transitive
     description:

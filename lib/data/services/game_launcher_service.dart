@@ -10,6 +10,7 @@ import '../../domain/entities/game.dart';
 import '../../domain/repositories/game_repository.dart';
 import 'js_script_executor_service.dart';
 import 'game_session_tracking_service.dart';
+import 'game_storage_service.dart';
 import '../repositories/game_repository_impl.dart';
 import 'umu_launcher_service.dart';
 import 'reverb_websocket_service.dart';
@@ -362,6 +363,15 @@ class GameLauncherService {
     if (!game.isDownloadable) {
       await _launchGameUrl(game);
       return;
+    }
+
+    if (game.installPath == null || game.installPath!.isEmpty) {
+      final installPath = await GameStorageService().getGameInstallPath(
+        game.id,
+      );
+      if (installPath != null && installPath.isNotEmpty) {
+        game = game.copyWith(installPath: installPath);
+      }
     }
 
     // Downloadable games use scripts/direct executables. For custom games:
