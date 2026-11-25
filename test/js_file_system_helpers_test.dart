@@ -36,6 +36,8 @@ void main() {
         await createHexFile(directory, 'array.bin', 4, [{address: 0, data: [0, 128, 255]}]);
         await createHexFile(directory + '/hex.bin', 4, [{address: '0x1', data: '0x80ff'}]);
         await createFolder(directory, 'child');
+        await createFolder(directory, 'obsolete');
+        await removeFolder(directory, 'obsolete');
         await appendFile(directory, 'SaveMeta.xbx', ['second']);
         for (const bytes of [[256], [-1], [1.5]]) {
           let failed = false;
@@ -94,6 +96,7 @@ void main() {
       ]);
       expect(await File('$directory/hex.bin').readAsBytes(), [0, 128, 255, 0]);
       expect(await Directory('$directory/child').exists(), isTrue);
+      expect(await Directory('$directory/obsolete').exists(), isFalse);
       expect(await File('$directory/invalid.bin').exists(), isFalse);
     },
     skip: _quickJsAvailable()

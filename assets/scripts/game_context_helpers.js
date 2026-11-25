@@ -686,10 +686,7 @@ async function getOrStartServer(options) {
 }
 
 async function removeFolder(path, name) {
-    var folderPath = [path, name]
-        .map((segment) => (segment == null ? '' : String(segment)).replace(/^[\\/]+|[\\/]+$/g, ''))
-        .filter((segment) => segment.length > 0)
-        .join('/');
+    var folderPath = _joinPath(path, name);
 
     var message = JSON.stringify({
         folderPath: folderPath
