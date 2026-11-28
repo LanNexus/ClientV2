@@ -101,12 +101,16 @@ class PackageInstallService {
       final totalBytes = response.contentLength ?? 0;
       int receivedBytes = 0;
       final sink = file.openWrite();
-      await for (final chunk in response.stream) {
-        sink.add(chunk);
-        receivedBytes += chunk.length;
-        onPackageProgress?.call(receivedBytes, totalBytes, package.name, packageIndex, totalPackages);
+      try {
+        final download = response.stream.map((chunk) {
+          receivedBytes += chunk.length;
+          onPackageProgress?.call(receivedBytes, totalBytes, package.name, packageIndex, totalPackages);
+          return chunk;
+        });
+        await sink.addStream(download);
+      } finally {
+        await sink.close();
       }
-      await sink.close();
 
       final sizeKb = (await file.length()) / 1024;
       print('[PACKAGE] ✓ Download complete: ${sizeKb.toStringAsFixed(1)} KB → $downloadPath');

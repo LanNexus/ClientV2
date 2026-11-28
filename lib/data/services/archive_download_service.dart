@@ -4,15 +4,15 @@ import 'dart:isolate';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as path;
-import 'package:archive/archive.dart';
 import 'auth_service.dart';
+import 'zip_extraction.dart';
 
 // ─── Isolate entry points (must be top-level) ─────────────────────────────
 
 /// Runs inside a spawned isolate: extracts a zip already on disk.
 /// [args] is [zipPath, destinationPath, sendPort].
 /// Messages sent back: Map with 'type' == 'progress' | 'done' | 'error'.
-Future<void> _extractZipIsolateEntry(List<dynamic> args) async {
+void _extractZipIsolateEntry(List<dynamic> args) {
   final zipPath = args[0] as String;
   final destinationPath = args[1] as String;
   final sendPort = args[2] as SendPort;
@@ -24,43 +24,19 @@ Future<void> _extractZipIsolateEntry(List<dynamic> args) async {
       return;
     }
 
-    final bytes = await file.readAsBytes();
-
-    // Validate zip signature
-    if (bytes.length < 4 || !(bytes[0] == 0x50 && bytes[1] == 0x4B && bytes[2] == 0x03 && bytes[3] == 0x04)) {
+    if (_detectFormatFromFile(zipPath) != _ArchiveFormat.zip) {
       sendPort.send({'type': 'error', 'message': 'File does not have a valid ZIP signature'});
       return;
     }
 
-    Archive archive;
-    try {
-      archive = ZipDecoder().decodeBytes(bytes);
-    } catch (e) {
-      sendPort.send({'type': 'error', 'message': 'Failed to decode archive: $e'});
-      return;
-    }
-
-    if (archive.isEmpty) {
-      sendPort.send({'type': 'error', 'message': 'Archive is empty or corrupted'});
-      return;
-    }
-
-    final totalBytes = archive.where((e) => e.isFile).fold<int>(0, (sum, e) => sum + e.size.toInt());
-
-    int processedBytes = 0;
-
-    for (final entry in archive) {
-      final entryPath = path.join(destinationPath, entry.name);
-      if (entry.isFile) {
-        final outFile = File(entryPath);
-        await outFile.parent.create(recursive: true);
-        await outFile.writeAsBytes(entry.content as List<int>);
-        processedBytes += entry.size.toInt();
-        sendPort.send({'type': 'progress', 'processed': processedBytes, 'total': totalBytes});
-      } else {
-        await Directory(entryPath).create(recursive: true);
-      }
-    }
+    extractZipToDisk(
+      zipPath,
+      destinationPath,
+      requireEntries: true,
+      onProgress: (processed, total) {
+        sendPort.send({'type': 'progress', 'processed': processed, 'total': total});
+      },
+    );
 
     sendPort.send({'type': 'done'});
   } catch (e) {
@@ -116,31 +92,22 @@ Future<void> _downloadExtractWorkerEntry(List<dynamic> args) async {
     }
 
     final totalBytes = response.contentLength ?? 0;
+    var received = 0;
+    final download = response.stream.map((chunk) {
+      if (shouldCancel) throw const DownloadCancelledException();
+      received += chunk.length;
+      mainPort.send({
+        'type': 'download_progress',
+        'received': received,
+        'total': totalBytes > 0 ? totalBytes : received,
+      });
+      return chunk;
+    });
 
     if (urlFormat == _ArchiveFormat.tar) {
-      // ── TAR: concurrent download + extraction ─────────────────────────
-      // Pipe HTTP chunks directly into the streaming tar extractor so both
-      // download and extraction progress are reported simultaneously and no
-      // large temp file is needed on disk.
+      // Consume HTTP chunks at the extractor's pace without a temp file.
       mainPort.send({'type': 'status', 'message': 'Downloading & extracting...'});
-      final pipe = StreamController<List<int>>();
-      final extractDone = _streamExtractTar(pipe.stream, extractPath, totalBytes, mainPort);
-      try {
-        int received = 0;
-        await for (final chunk in response.stream) {
-          if (shouldCancel) throw const DownloadCancelledException();
-          received += chunk.length;
-          mainPort.send({
-            'type': 'download_progress',
-            'received': received,
-            'total': totalBytes > 0 ? totalBytes : received,
-          });
-          pipe.add(chunk);
-        }
-      } finally {
-        await pipe.close();
-      }
-      await extractDone;
+      await _streamExtractTar(download, extractPath, totalBytes, mainPort);
     } else {
       // ── ZIP / unknown: download to temp file, then extract ────────────
       final tempPath = '$extractPath.tmp';
@@ -149,19 +116,8 @@ Future<void> _downloadExtractWorkerEntry(List<dynamic> args) async {
 
       mainPort.send({'type': 'status', 'message': 'Downloading...'});
       final sink = tempFile.openWrite();
-      int received = 0;
       try {
-        await for (final chunk in response.stream) {
-          if (shouldCancel) throw const DownloadCancelledException();
-          received += chunk.length;
-          mainPort.send({
-            'type': 'download_progress',
-            'received': received,
-            'total': totalBytes > 0 ? totalBytes : received,
-          });
-          sink.add(chunk);
-        }
-        await sink.flush();
+        await sink.addStream(download);
       } finally {
         await sink.close();
       }
@@ -171,7 +127,16 @@ Future<void> _downloadExtractWorkerEntry(List<dynamic> args) async {
       final format = urlFormat != _ArchiveFormat.unknown ? urlFormat : _detectFormatFromFile(tempPath);
       if (format == _ArchiveFormat.zip) {
         mainPort.send({'type': 'status', 'message': 'Extracting (ZIP)...'});
-        _extractZipFileSync(tempPath, extractPath, mainPort);
+        var extracted = 0;
+        extractZipToDisk(
+          tempPath,
+          extractPath,
+          onProgress: (processed, total) {
+            extracted = processed;
+            mainPort.send({'type': 'extract_progress', 'processed': processed, 'total': total});
+          },
+        );
+        mainPort.send({'type': 'extract_progress', 'processed': extracted, 'total': extracted});
       } else if (format == _ArchiveFormat.tar) {
         // Tar detected from magic bytes (no extension in URL) — stream from temp file
         mainPort.send({'type': 'status', 'message': 'Extracting (tar)...'});
@@ -261,12 +226,12 @@ Future<void> _streamExtractTar(
     return out;
   }
 
-  // Write [n] bytes from the buffer front to [sink] without extra allocation.
-  void drainToSink(IOSink sink, int n) {
+  // Await each write before reading more input so pending file data stays small.
+  Future<void> drainToFile(RandomAccessFile file, int n) async {
     int rem = n;
     while (rem > 0) {
       final c = bufs.first, a = c.length - off, t = rem < a ? rem : a;
-      sink.add(off == 0 && t == c.length ? c : Uint8List.sublistView(c, off, off + t));
+      await file.writeFrom(c, off, off + t);
       rem -= t;
       len -= t;
       off += t;
@@ -280,7 +245,7 @@ Future<void> _streamExtractTar(
   // Tar parser state ───────────────────────────────────────────────────────
   bool inFile = false;
   int fileRem = 0, padRem = 0;
-  IOSink? fileSink;
+  RandomAccessFile? outputFile;
   String? longName;
   int extracted = 0;
 
@@ -290,7 +255,7 @@ Future<void> _streamExtractTar(
       if (inFile) {
         final w = len < fileRem ? len : fileRem;
         if (w > 0) {
-          drainToSink(fileSink!, w);
+          await drainToFile(outputFile!, w);
           fileRem -= w;
           extracted += w;
           mainPort.send({
@@ -300,9 +265,9 @@ Future<void> _streamExtractTar(
           });
         }
         if (fileRem > 0) return; // need more data
-        await fileSink!.flush();
-        await fileSink!.close();
-        fileSink = null;
+        final completedFile = outputFile!;
+        outputFile = null;
+        await completedFile.close();
         inFile = false;
         // fall through to drain alignment padding
       }
@@ -348,7 +313,7 @@ Future<void> _streamExtractTar(
         if (name.isNotEmpty && sz > 0) {
           final f = File(path.join(extractPath, name));
           f.parent.createSync(recursive: true);
-          fileSink = f.openWrite();
+          outputFile = await f.open(mode: FileMode.write);
           fileRem = sz;
           padRem = padded - sz;
           inFile = true;
@@ -363,43 +328,16 @@ Future<void> _streamExtractTar(
     }
   }
 
-  await for (final chunk in source) {
-    push(chunk);
-    await process();
-  }
-  await process(); // flush any bytes remaining after stream ends
-
-  if (fileSink != null) {
-    await fileSink!.flush();
-    await fileSink!.close();
+  try {
+    await for (final chunk in source) {
+      push(chunk);
+      await process();
+    }
+    await process(); // flush any bytes remaining after stream ends
+  } finally {
+    await outputFile?.close();
   }
   mainPort.send({'type': 'extract_progress', 'processed': extracted, 'total': extracted});
-}
-
-/// Synchronously extracts a zip file from disk.
-/// Called inside the download worker isolate — sync I/O is fine off the main thread.
-/// Uses [InputFileStream] so the zip is read lazily from disk rather than loaded
-/// entirely into RAM — avoids the N-byte spike that readAsBytesSync() would cause.
-void _extractZipFileSync(String zipPath, String extractPath, SendPort progress) {
-  final inputStream = InputFileStream(zipPath);
-  final archive = ZipDecoder().decodeStream(inputStream);
-  final totalBytes = archive.where((e) => e.isFile).fold<int>(0, (sum, e) => sum + e.size.toInt());
-  int extractedBytes = 0;
-
-  for (final entry in archive) {
-    final entryPath = path.join(extractPath, entry.name);
-    if (entry.isFile) {
-      final outFile = File(entryPath);
-      outFile.parent.createSync(recursive: true);
-      outFile.writeAsBytesSync(entry.content as List<int>);
-      extractedBytes += entry.size.toInt();
-      progress.send({'type': 'extract_progress', 'processed': extractedBytes, 'total': totalBytes});
-    } else {
-      Directory(entryPath).createSync(recursive: true);
-    }
-  }
-  progress.send({'type': 'extract_progress', 'processed': extractedBytes, 'total': extractedBytes});
-  inputStream.closeSync();
 }
 
 /// Download progress callback (bytesReceived, totalBytes)

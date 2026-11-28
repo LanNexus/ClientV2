@@ -515,6 +515,14 @@ async function movePath(fromFolderPath, fromFolderName, toFolderPath, toFolderNa
     return moveFolder(fromFolderPath, fromFolderName, toFolderPath, toFolderName);
 }
 
+async function copyFile(sourceDir, sourceName, destinationDir, destinationName) {
+    var result = await sendMessage('copyFile', JSON.stringify({
+        sourcePath: _joinPath(sourceDir, sourceName),
+        destinationPath: _joinPath(destinationDir, destinationName)
+    }));
+    if (result !== 'success') throw new Error('Copy file failed: ' + result);
+}
+
 async function removeFile(pathOrFilePath, name) {
     var filePath;
 
@@ -583,6 +591,40 @@ async function findReplaceInFile(pathOrFilePath, nameOrFind, findOrReplace, repl
     }
 
     return result;
+}
+
+// Update an existing INI key without rewriting other settings.
+async function setIniValue(dir, fileName, section, key, value) {
+    if (value === '') return;
+    var result = await sendMessage('setIniValue', JSON.stringify({
+        filePath: _joinPath(dir, fileName),
+        section: section,
+        key: key,
+        value: value
+    }));
+    if (result !== 'success') throw new Error('Set INI value failed: ' + result);
+}
+
+async function setGvasName(file, template, saveClass, property, structType, field, value) {
+    if (!value) return;
+    var result = await sendMessage('setGvasName', JSON.stringify({
+        file, template, saveClass, property, structType, field, value
+    }));
+    if (result !== 'success') throw new Error('Save name update failed: ' + result);
+}
+
+async function findSubfolder(installDir, parentDir, namePattern, requiredFiles) {
+    var result = await sendMessage('findSubfolder', JSON.stringify({
+        directory: _joinPath(installDir, parentDir),
+        namePattern: namePattern,
+        requiredFiles: requiredFiles
+    }));
+    if (typeof result !== 'string' || !result.startsWith('ok:')) {
+        throw new Error(typeof result === 'string' && result.startsWith('error:')
+            ? result.slice(6)
+            : 'Could not find a matching subfolder');
+    }
+    return result.slice(3);
 }
 
 // extractArchive - extracts a zip archive to a destination directory.
