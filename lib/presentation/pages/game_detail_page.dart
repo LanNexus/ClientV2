@@ -13,6 +13,8 @@ import '../../data/services/game_install_location_service.dart';
 import '../widgets/cached_network_image.dart';
 import '../../data/services/game_storage_service.dart';
 import '../../data/services/game_session_tracking_service.dart';
+import '../../data/services/reverb_websocket_service.dart';
+import '../../data/repositories/game_repository_impl.dart';
 import '../providers/install_directories_provider.dart';
 import '../providers/game_operations_provider.dart';
 import '../../domain/entities/download_queue_item.dart';
@@ -26,6 +28,7 @@ import '../widgets/server_booting_dialog.dart';
 import '../widgets/game_detail_details_section.dart';
 import '../widgets/game_detail_about_section.dart';
 import '../widgets/game_detail_action_button.dart';
+import '../widgets/game_servers_section.dart';
 
 class GameDetailPage extends StatefulWidget {
   final Game game;
@@ -68,6 +71,10 @@ class _GameDetailPageState extends State<GameDetailPage>
   bool _isLaunching = false;
   bool _isStopping = false;
   static const _buttonCooldown = Duration(seconds: 2);
+  List<GameServerInfo> _servers = const [];
+  bool _serversLoading = true;
+  String? _serversError;
+  bool _joiningServer = false;
 
   @override
   void initState() {
@@ -87,6 +94,7 @@ class _GameDetailPageState extends State<GameDetailPage>
     _initializeSessionTracker();
     _startRunningCheck();
     _startLastPlayedUpdateTimer();
+    unawaited(_loadServers());
   }
 
   void _initializeSessionTracker() {
@@ -634,6 +642,49 @@ class _GameDetailPageState extends State<GameDetailPage>
     return completer.future;
   }
 
+  Future<void> _loadServers() async {
+    if (mounted) {
+      setState(() {
+        _serversLoading = true;
+        _serversError = null;
+      });
+    }
+    try {
+      final repository = context.read<GameBloc>().repository;
+      final servers = repository is GameRepositoryImpl
+          ? await repository.getGameServers(widget.game.id)
+          : const <GameServerInfo>[];
+      if (mounted) setState(() => _servers = servers);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _serversError = 'Unable to load servers.');
+      }
+    } finally {
+      if (mounted) setState(() => _serversLoading = false);
+    }
+  }
+
+  Future<void> _joinServer(GameServerInfo server) async {
+    if (_joiningServer) return;
+    setState(() => _joiningServer = true);
+    try {
+      final launcher = context.read<GameBloc>().launcherService;
+      if (launcher == null) throw Exception('Game launcher is unavailable.');
+      await launcher.joinServer(widget.game, server);
+      if (!mounted) return;
+      context.showBanner('Joining ${server.name ?? 'game server'}…');
+    } catch (error) {
+      if (mounted) {
+        context.showBanner(
+          error.toString().replaceFirst('Exception: ', ''),
+          type: AppNotificationType.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _joiningServer = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -1034,17 +1085,8 @@ class _GameDetailPageState extends State<GameDetailPage>
                 ),
               ),
 
-              // Description section
-              SliverToBoxAdapter(child: GameDetailAboutSection(game: game)),
-
-              // Additional info cards
-              SliverToBoxAdapter(
-                child: GameDetailDetailsSection(
-                  game: game,
-                  isInstalled: _isInstalled,
-                  currentInstallPath: _currentInstallPath,
-                ),
-              ),
+              // Details and server section
+              SliverToBoxAdapter(child: _buildDetailsLayout(game)),
 
               // Bottom padding
               const SliverToBoxAdapter(child: SizedBox(height: 48)),
@@ -1052,6 +1094,59 @@ class _GameDetailPageState extends State<GameDetailPage>
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildDetailsLayout(Game game) {
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GameDetailAboutSection(game: game),
+        GameDetailDetailsSection(
+          game: game,
+          isInstalled: _isInstalled,
+          currentInstallPath: _currentInstallPath,
+        ),
+      ],
+    );
+    final servers = GameServersSection(
+      servers: _servers,
+      isLoading: _serversLoading || _joiningServer,
+      error: _serversError,
+      hasJoinScript: game.joinScript?.trim().isNotEmpty == true,
+      onRefresh: _loadServers,
+      onJoin: _joinServer,
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 900) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(0, 0, 0, 24),
+            child: Column(
+              children: [
+                details,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                  child: servers,
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 48),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 3, child: details),
+              const SizedBox(width: 24),
+              Expanded(flex: 2, child: servers),
+            ],
+          ),
+        );
+      },
     );
   }
 

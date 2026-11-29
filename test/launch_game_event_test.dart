@@ -9,6 +9,7 @@ import 'package:lannexus/domain/entities/game.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lannexus/presentation/bloc/game/game_event.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:lannexus/data/services/reverb_websocket_service.dart';
 
 class _RecordingScripts extends JsScriptExecutorService {
   Map<String, dynamic>? context;
@@ -26,6 +27,26 @@ class _RecordingScripts extends JsScriptExecutorService {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('builds Steam rungameid URI with encoded launch options', () {
+    expect(
+      buildSteamLaunchUri(
+        gameId: '620',
+        launchOptions: '-novid +connect "server name"',
+      ).toString(),
+      'steam://rungameid/620//-novid%20+connect%20%22server%20name%22',
+    );
+  });
+
+  test('builds Steam rungameid URI from play-script run arguments', () {
+    expect(
+      buildSteamLaunchUriFromArguments(
+        gameId: '730',
+        launchArguments: ['+connect', '10.10.10.146:27015'],
+      ).toString(),
+      'steam://rungameid/730//+connect%2010.10.10.146:27015',
+    );
+  });
 
   test(
     'launcher restores a missing install path without replacing the script',
@@ -113,4 +134,35 @@ void main() {
       expect(event.waitForServer, isFalse);
     });
   });
+
+  test(
+    'joining a server executes the join script with server context',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final scripts = _RecordingScripts();
+      final launcher = GameLauncherService(scripts);
+      addTearDown(launcher.dispose);
+
+      await launcher.joinServer(
+        Game(
+          id: 'halo',
+          name: 'Halo',
+          installPath: '/games/halo',
+          joinScript: 'join server script',
+        ),
+        const GameServerInfo(
+          id: 'server-1',
+          name: 'Alpha',
+          ipAddress: '10.0.0.20',
+          serverPort: 27015,
+          gameId: 'halo',
+          status: 'running',
+        ),
+      );
+
+      expect(scripts.script, 'join server script');
+      expect(scripts.context?['gameServerIp'], '10.0.0.20');
+      expect(scripts.context?['gameServerPort'], '27015');
+    },
+  );
 }

@@ -412,6 +412,10 @@ class ApiGameDataSource {
       installScript: json['install']?.toString(),
       uninstallScript: json['uninstall']?.toString(),
       playScript: json['play']?.toString(),
+      joinScript: (json['join'] ?? json['joinScript'] ?? json['join_script'])
+          ?.toString(),
+      launchOptions: (json['launchOptions'] ?? json['launch_options'])
+          ?.toString(),
       stopScript: json['stop']?.toString(),
       needKeys:
           json['needsKey'] == true ||
@@ -455,6 +459,77 @@ class ApiGameDataSource {
     unawaited(_webSocketService.dispose());
     _legacyWebSocketService.dispose();
     _dioClient.dispose();
+  }
+
+  /// Fetch the servers currently available for a game.
+  Future<List<GameServerInfo>> fetchGameServers(String gameId) async {
+    final token = await _authService.getToken(baseUrl: baseUrl);
+    if (token == null) {
+      throw const DesktopAuthException(
+        'Connect to this server before browsing game servers.',
+      );
+    }
+
+    final response = await _dioClient.get(
+      '/api/v1/games/${Uri.encodeComponent(gameId)}/servers',
+      options: Options(
+        headers: {
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      ),
+    );
+    final raw = response.data;
+    final List<dynamic> items;
+    if (raw is List) {
+      items = raw;
+    } else if (raw is Map<String, dynamic>) {
+      items =
+          raw['items'] as List<dynamic>? ??
+          raw['data'] as List<dynamic>? ??
+          const [];
+    } else {
+      throw const FormatException('Invalid game servers response');
+    }
+
+    return items
+        .whereType<Map>()
+        .map((item) => _gameServerFromJson(Map<String, dynamic>.from(item)))
+        .toList();
+  }
+
+  GameServerInfo _gameServerFromJson(Map<String, dynamic> json) {
+    final rawIp = json['ip_address'] ?? json['ipAddress'] ?? json['host'];
+    final rawPort = json['server_port'] ?? json['serverPort'] ?? json['port'];
+    if (rawIp == null || rawPort == null) {
+      throw const FormatException('Server response is missing address details');
+    }
+
+    return GameServerInfo(
+      id: (json['id'] ?? json['server_id'] ?? json['serverId'])?.toString(),
+      name: (json['name'] ?? json['server_name'] ?? json['serverName'])
+          ?.toString(),
+      ipAddress: rawIp.toString(),
+      serverPort: int.parse(rawPort.toString()),
+      maxPlayers: (json['max_players'] ?? json['maxPlayers']) == null
+          ? null
+          : int.parse((json['max_players'] ?? json['maxPlayers']).toString()),
+      currentPlayers:
+          (json['current_players'] ??
+                  json['player_count'] ??
+                  json['currentPlayers']) ==
+              null
+          ? null
+          : int.parse(
+              (json['current_players'] ??
+                      json['player_count'] ??
+                      json['currentPlayers'])
+                  .toString(),
+            ),
+      gameId: (json['game_id'] ?? json['gameId'])?.toString() ?? '',
+      status: (json['status'] ?? 'running').toString(),
+      address: json['address']?.toString(),
+    );
   }
 }
 

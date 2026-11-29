@@ -22,6 +22,8 @@ class Game {
   final String? installScript; // JS install script
   final String? uninstallScript; // JS uninstall script
   final String? playScript; // JS start script
+  final String? joinScript; // JS script used to join a running server
+  final String? launchOptions;
   final String? stopScript; // JS stop script
   final bool? needKeys;
   final String? executable; // Main binary
@@ -56,6 +58,8 @@ class Game {
     this.installScript,
     this.uninstallScript,
     this.playScript,
+    this.joinScript,
+    this.launchOptions,
     this.stopScript,
     this.needKeys,
     this.executable,
@@ -89,6 +93,8 @@ class Game {
     String? installScript,
     String? uninstallScript,
     String? playScript,
+    String? joinScript,
+    String? launchOptions,
     String? stopScript,
     bool? needKeys,
     String? executable,
@@ -121,6 +127,8 @@ class Game {
       installScript: installScript ?? this.installScript,
       uninstallScript: uninstallScript ?? this.uninstallScript,
       playScript: playScript ?? this.playScript,
+      joinScript: joinScript ?? this.joinScript,
+      launchOptions: launchOptions ?? this.launchOptions,
       stopScript: stopScript ?? this.stopScript,
       needKeys: needKeys ?? this.needKeys,
       executable: executable ?? this.executable,

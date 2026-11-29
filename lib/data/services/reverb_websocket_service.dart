@@ -575,6 +575,21 @@ class ReverbWebSocketService {
           ]).isNotEmpty
           ? _readString(json, const ['play', 'playScript', 'play_script'])
           : null,
+      joinScript:
+          _readString(json, const [
+            'join',
+            'joinScript',
+            'join_script',
+          ]).isNotEmpty
+          ? _readString(json, const ['join', 'joinScript', 'join_script'])
+          : null,
+      launchOptions:
+          _readString(json, const [
+            'launchOptions',
+            'launch_options',
+          ]).isNotEmpty
+          ? _readString(json, const ['launchOptions', 'launch_options'])
+          : null,
       needKeys: _readBool(json, const ['needs_key', 'needKeys', 'need_keys']),
       executable: _readString(json, const ['executable']).isNotEmpty
           ? _readString(json, const ['executable'])
@@ -734,18 +749,26 @@ class ReverbWebSocketService {
 
 /// Information about a running (or freshly started) game server.
 class GameServerInfo {
+  final String? id;
+  final String? name;
   final String ipAddress;
   final int serverPort;
   final int? maxPlayers;
+  final int? currentPlayers;
   final String gameId;
   final String status;
+  final String? address;
 
   const GameServerInfo({
+    this.id,
+    this.name,
     required this.ipAddress,
     required this.serverPort,
     this.maxPlayers,
+    this.currentPlayers,
     required this.gameId,
     required this.status,
+    this.address,
   });
 
   @override

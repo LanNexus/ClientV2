@@ -3,8 +3,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../domain/entities/game.dart';
 import '../../domain/repositories/game_repository.dart';
@@ -23,6 +23,52 @@ bool shouldLaunchWithUmu(String executablePath, {required bool isLinux}) {
   return isLinux && executablePath.trim().toLowerCase().endsWith('.exe');
 }
 
+Uri buildSteamLaunchUri({required String gameId, String? launchOptions}) {
+  final options = Uri.encodeComponent(launchOptions?.trim() ?? '')
+      .replaceAll('%2B', '+')
+      .replaceAll('%3A', ':');
+  print('steam://rungameid/$gameId//$options');
+  return Uri.parse('steam://rungameid/$gameId//$options');
+}
+
+Uri buildSteamLaunchUriFromArguments({
+  required String gameId,
+  required List<String> launchArguments,
+}) {
+  final launchCommand = launchArguments
+      .map((argument) {
+        if (!argument.contains(RegExp(r'[\s"]'))) return argument;
+        return '"${argument.replaceAll('"', r'\"')}"';
+      })
+      .join(' ');
+  return buildSteamLaunchUri(gameId: gameId, launchOptions: launchCommand);
+}
+
+List<String> _tokenizeLaunchCommand(String command) {
+  final tokens = <String>[];
+  final matches = RegExp(r'''"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\S+''')
+      .allMatches(command);
+
+  for (final match in matches) {
+    var token = match.group(0) ?? '';
+    if (token.length >= 2 &&
+        ((token.startsWith('"') && token.endsWith('"')) ||
+            (token.startsWith("'") && token.endsWith("'")))) {
+      token = token.substring(1, token.length - 1);
+    }
+
+    token = token
+        .replaceAll(r'\"', '"')
+        .replaceAll(r"\'", "'")
+        .replaceAll(r'\\', r'\');
+
+    if (token.isNotEmpty) {
+      tokens.add(token);
+    }
+  }
+  return tokens;
+}
+
 /// Service for launching games with JS play script support
 class GameLauncherService {
   final JsScriptExecutorService _jsExecutor;
@@ -37,6 +83,9 @@ class GameLauncherService {
 
   /// The game's API id for the currently-executing play script.
   String? _pendingGameId;
+
+  String? _pendingSteamAppId;
+  bool _pendingSteamLaunchInvoked = false;
 
   /// The game name for the currently-executing play script (used in dialog).
   String? _pendingGameName;
@@ -145,7 +194,9 @@ class GameLauncherService {
       throw Exception('No gameId available — cannot start server.');
     }
 
-    final apiDataSource = (_repository as GameRepositoryImpl?)?.apiDataSource;
+    final apiDataSource = _repository is GameRepositoryImpl
+        ? (_repository as GameRepositoryImpl).apiDataSource
+        : null;
     if (apiDataSource == null) {
       // No agent connected — return an offline indicator so the play script
       // can detect the absence of a dedicated server and handle it gracefully
@@ -239,6 +290,21 @@ class GameLauncherService {
     final workingDir = args['workingDir'] as String?;
     final launchArgs = _extractLaunchArgs(args);
 
+    final steamAppId = _pendingSteamAppId;
+    if (steamAppId != null) {
+      final uri = buildSteamLaunchUriFromArguments(
+        gameId: steamAppId,
+        launchArguments: launchArgs,
+      );
+      final launched = await launchUrl(uri);
+      if (!launched) {
+        throw Exception('Steam is not installed or cannot handle this link');
+      }
+      _pendingSteamLaunchInvoked = true;
+      _sessionTracker?.refreshProcessTracking();
+      return;
+    }
+
     if (executable == null || executable.isEmpty) {
       throw Exception('executable is required for run command');
     }
@@ -299,32 +365,6 @@ class GameLauncherService {
     return const [];
   }
 
-  List<String> _tokenizeLaunchCommand(String command) {
-    final tokens = <String>[];
-    final matches = RegExp(r'''"([^"\\]|\\.)*"|'([^'\\]|\\.)*'|\S+''')
-        .allMatches(command);
-
-    for (final match in matches) {
-      var token = match.group(0) ?? '';
-      if (token.length >= 2 &&
-          ((token.startsWith('"') && token.endsWith('"')) ||
-              (token.startsWith("'") && token.endsWith("'")))) {
-        token = token.substring(1, token.length - 1);
-      }
-
-      token = token
-          .replaceAll(r'\"', '"')
-          .replaceAll(r"\'", "'")
-          .replaceAll(r'\\', r'\');
-
-      if (token.isNotEmpty) {
-        tokens.add(token);
-      }
-    }
-
-    return tokens;
-  }
-
   List<String> _mapLaunchParamsToArgs(Map rawLaunchParams) {
     final launchArgs = <String>[];
 
@@ -359,9 +399,21 @@ class GameLauncherService {
     GameServerInfo? serverInfo,
     bool waitForServer = true,
   }) async {
-    // For games with a resolved external platform ID, launch via platform URL
+    // External platform games are launched by their platform client.
     if (!game.isDownloadable) {
-      await _launchGameUrl(game);
+      if (game.platformType == 'steam') {
+        if (game.playScript != null && game.playScript!.isNotEmpty) {
+          await _executePlayScript(
+            game,
+            serverInfo: serverInfo,
+            waitForServer: waitForServer,
+          );
+        } else {
+          await _launchSteamGame(game);
+        }
+      } else {
+        await _launchGameUrl(game);
+      }
       return;
     }
 
@@ -400,7 +452,21 @@ class GameLauncherService {
     // No need to manually start tracking - it happens in the background
   }
 
-  /// Execute a game's stop script (JS) after the game has stopped
+  /// Join an already-running server using the game's dedicated join script.
+  Future<void> joinServer(Game game, GameServerInfo serverInfo) async {
+    final script = game.joinScript?.trim();
+    if (script == null || script.isEmpty) {
+      throw Exception('No join script is configured for ${game.name}.');
+    }
+
+    await _executePlayScript(
+      game.copyWith(playScript: script),
+      serverInfo: serverInfo,
+      waitForServer: false,
+    );
+  }
+
+  /// Execute the game's stop script (JS) after the game has stopped
   Future<void> executeStopScript(Game game) async {
     if (game.stopScript == null || game.stopScript!.isEmpty) {
       return;
@@ -428,36 +494,27 @@ class GameLauncherService {
     }
   }
 
-  /// Launch a game via platform-specific URL (Steam, Epic, GOG, etc.)
-  Future<void> _launchGameUrl(Game game) async {
-    final gameType = game.platformType;
-    String? gameUrl;
-
-    // Build launch URL based on game type
-    switch (gameType) {
-      case 'steam':
-        if (game.gameID != null) {
-          gameUrl = 'steam://launch/${game.gameID}';
-        }
-        break;
-      default:
-        throw Exception('Unknown game type: ${game.type}');
-    }
-
-    if (gameUrl == null) {
+  /// Launch Steam with its AppID and optional game launch parameters.
+  Future<void> _launchSteamGame(Game game) async {
+    final gameId = game.gameID?.trim();
+    if (gameId == null || gameId.isEmpty) {
       throw Exception('Missing game ID for ${game.type} game');
     }
 
-    // Try to launch the URL
-    final uri = Uri.parse(gameUrl);
-    final canLaunch = await canLaunchUrl(uri);
-    if (canLaunch) {
-      await launchUrl(uri);
-    } else {
-      throw Exception(
-        '${game.type} is not installed or cannot handle this link',
-      );
+    final uri = buildSteamLaunchUri(
+      gameId: gameId,
+      launchOptions: game.launchOptions,
+    );
+    final launched = await launchUrl(uri);
+    if (!launched) {
+      throw Exception('Steam is not installed or cannot handle this link');
     }
+    _sessionTracker?.refreshProcessTracking();
+  }
+
+  /// Reject unsupported external platform types.
+  Future<void> _launchGameUrl(Game game) async {
+    throw Exception('Unknown game type: ${game.type}');
   }
 
   /// Execute the game's JS play script
@@ -475,6 +532,10 @@ class GameLauncherService {
       _pendingGameId = game.id;
       _pendingGameName = game.name;
       _pendingWaitForServer = waitForServer;
+      _pendingSteamAppId = game.platformType == 'steam'
+          ? game.gameID?.trim()
+          : null;
+      _pendingSteamLaunchInvoked = false;
 
       // Build context map for the script
       final context = await _buildGameContextMap(
@@ -487,6 +548,9 @@ class GameLauncherService {
       // Execute using unified script execution
       print('Play script: ${game.playScript}');
       await _jsExecutor.executeScriptWithContext(game.playScript!, context);
+      if (_pendingSteamAppId != null && !_pendingSteamLaunchInvoked) {
+        await _launchSteamGame(game);
+      }
       print('Play script executed successfully for ${game.name}');
     } catch (e, stackTrace) {
       print('Error executing play script for ${game.name}: $e');
@@ -507,6 +571,8 @@ class GameLauncherService {
       _pendingGameId = null;
       _pendingGameName = null;
       _pendingWaitForServer = null;
+      _pendingSteamAppId = null;
+      _pendingSteamLaunchInvoked = false;
       _bootingDialogCallback = null;
     }
   }
@@ -577,7 +643,9 @@ class GameLauncherService {
     context['gameKey'] = '';
 
     // If game requires keys and we're in a launch context, fetch auto-assign key
-    final apiDataSource = (_repository as GameRepositoryImpl?)?.apiDataSource;
+    final apiDataSource = _repository is GameRepositoryImpl
+        ? (_repository as GameRepositoryImpl).apiDataSource
+        : null;
     if (game.needKeys == true && assignKeys && apiDataSource != null) {
       print(
         '=== Game ${game.name} requires key (needKeys: ${game.needKeys}), fetching auto-assign key ===',

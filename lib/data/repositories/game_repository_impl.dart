@@ -1,11 +1,14 @@
 import 'dart:async';
+
 import '../../domain/entities/game.dart';
 import '../../domain/repositories/game_repository.dart';
 import '../datasources/game_datasource.dart';
 import '../datasources/api_game_datasource.dart';
 import '../services/game_storage_service.dart';
 import '../services/image_cache_service.dart';
+import '../services/reverb_websocket_service.dart';
 import '../datasources/local_storage_datasource.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 class GameRepositoryImpl implements GameRepository {
@@ -34,6 +37,11 @@ class GameRepositoryImpl implements GameRepository {
   /// Expose API datasource for WebSocket subscriptions (if available)
   ApiGameDataSource? get apiDataSource => _apiDataSource;
 
+  Future<List<GameServerInfo>> getGameServers(String gameId) async {
+    if (_apiDataSource == null) return const [];
+    return _apiDataSource.fetchGameServers(gameId);
+  }
+
   String? get _currentServerKey => _apiDataSource?.baseUrl;
 
   Future<bool> _isOfflineCacheValid() async {
@@ -54,13 +62,20 @@ class GameRepositoryImpl implements GameRepository {
   }
 
   @override
-  Future<List<Game>> getGames({bool fetchFromApi = true, bool offlineMode = false, bool installedOnly = false}) async {
+  Future<List<Game>> getGames({
+    bool fetchFromApi = true,
+    bool offlineMode = false,
+    bool installedOnly = false,
+  }) async {
     // Automatically use offline mode if no API datasource is configured
     final shouldUseOfflineMode = offlineMode || _apiDataSource == null;
 
     // In offline mode, load from local cache
     if (shouldUseOfflineMode) {
-      return await _getOfflineGames(installedOnly: installedOnly, allowDifferentServer: true);
+      return await _getOfflineGames(
+        installedOnly: installedOnly,
+        allowDifferentServer: true,
+      );
     }
 
     // Try to fetch from API first
@@ -71,7 +86,9 @@ class GameRepositoryImpl implements GameRepository {
         print('=== Successfully fetched ${games.length} games from API ===');
 
         // Load install paths and last played
-        final gamesWithPaths = await _storageService.loadGamesWithInstallPaths(games);
+        final gamesWithPaths = await _storageService.loadGamesWithInstallPaths(
+          games,
+        );
         if (_disposed) return gamesWithPaths;
 
         // Save to local storage for offline mode
@@ -88,7 +105,8 @@ class GameRepositoryImpl implements GameRepository {
           unawaited(
             _cacheGameImages(gamesWithPaths)
                 .then((gamesWithCachedImages) async {
-                  if (_disposed || !identical(_cachedGames, gamesWithPaths)) return;
+                  if (_disposed || !identical(_cachedGames, gamesWithPaths))
+                    return;
                   _cachedGames = gamesWithCachedImages;
                   await _saveCachedGames(gamesWithCachedImages);
                 })
@@ -104,7 +122,12 @@ class GameRepositoryImpl implements GameRepository {
 
         // Filter by installed if needed
         if (installedOnly) {
-          return gamesWithPaths.where((game) => game.installPath != null && game.installPath!.isNotEmpty).toList();
+          return gamesWithPaths
+              .where(
+                (game) =>
+                    game.installPath != null && game.installPath!.isNotEmpty,
+              )
+              .toList();
         }
 
         return gamesWithPaths;
@@ -120,9 +143,16 @@ class GameRepositoryImpl implements GameRepository {
 
       // If we have in-memory cached games, return those
       if (_cachedGames != null && _cachedGames!.isNotEmpty) {
-        print('=== Using in-memory cached games from previous successful API call ===');
+        print(
+          '=== Using in-memory cached games from previous successful API call ===',
+        );
         if (installedOnly) {
-          return _cachedGames!.where((game) => game.installPath != null && game.installPath!.isNotEmpty).toList();
+          return _cachedGames!
+              .where(
+                (game) =>
+                    game.installPath != null && game.installPath!.isNotEmpty,
+              )
+              .toList();
         }
         return _cachedGames!;
       }
@@ -136,13 +166,20 @@ class GameRepositoryImpl implements GameRepository {
 
       // No cached games available - throw error to show to user
       print('=== No cached games available ===');
-      throw Exception('Unable to reach server. Please check your internet connection.');
+      throw Exception(
+        'Unable to reach server. Please check your internet connection.',
+      );
     }
 
     // If fetchFromApi is false, return cached games or throw error
     if (_cachedGames != null && _cachedGames!.isNotEmpty) {
       if (installedOnly) {
-        return _cachedGames!.where((game) => game.installPath != null && game.installPath!.isNotEmpty).toList();
+        return _cachedGames!
+            .where(
+              (game) =>
+                  game.installPath != null && game.installPath!.isNotEmpty,
+            )
+            .toList();
       }
       return _cachedGames!;
     }
@@ -151,13 +188,18 @@ class GameRepositoryImpl implements GameRepository {
   }
 
   /// Get games from offline cache
-  Future<List<Game>> _getOfflineGames({bool installedOnly = false, bool allowDifferentServer = false}) async {
+  Future<List<Game>> _getOfflineGames({
+    bool installedOnly = false,
+    bool allowDifferentServer = false,
+  }) async {
     await _initializeLocalStorage();
 
     if (!allowDifferentServer && _apiDataSource != null) {
       final cacheValid = await _isOfflineCacheValid();
       if (!cacheValid) {
-        print('=== Skipping offline cache (server mismatch or missing key) ===');
+        print(
+          '=== Skipping offline cache (server mismatch or missing key) ===',
+        );
         return [];
       }
     }
@@ -171,7 +213,11 @@ class GameRepositoryImpl implements GameRepository {
 
     // Filter by installed if needed
     if (installedOnly) {
-      return games.where((game) => game.installPath != null && game.installPath!.isNotEmpty).toList();
+      return games
+          .where(
+            (game) => game.installPath != null && game.installPath!.isNotEmpty,
+          )
+          .toList();
     }
 
     return games;
@@ -210,9 +256,15 @@ class GameRepositoryImpl implements GameRepository {
         game.copyWith(
           cachedIconPath: game.icon != null ? cachedPaths[game.icon] : null,
           cachedLogoPath: game.logo != null ? cachedPaths[game.logo] : null,
-          cachedHeaderImagePath: game.headerImage != null ? cachedPaths[game.headerImage] : null,
-          cachedImageCardPath: game.imageCard != null ? cachedPaths[game.imageCard] : null,
-          cachedHeroImagePath: game.heroImage != null ? cachedPaths[game.heroImage] : null,
+          cachedHeaderImagePath: game.headerImage != null
+              ? cachedPaths[game.headerImage]
+              : null,
+          cachedImageCardPath: game.imageCard != null
+              ? cachedPaths[game.imageCard]
+              : null,
+          cachedHeroImagePath: game.heroImage != null
+              ? cachedPaths[game.heroImage]
+              : null,
         ),
       );
     }
@@ -254,6 +306,8 @@ class GameRepositoryImpl implements GameRepository {
       'installScript': game.installScript,
       'uninstallScript': game.uninstallScript,
       'playScript': game.playScript,
+      'joinScript': game.joinScript,
+      'launchOptions': game.launchOptions,
       'stopScript': game.stopScript,
       'needKeys': game.needKeys,
       'executable': game.executable,
@@ -275,8 +329,14 @@ class GameRepositoryImpl implements GameRepository {
       name: json['name']?.toString() ?? 'Unnamed Game',
       imagePath: json['imagePath']?.toString(),
       description: json['description']?.toString(),
-      lastPlayed: json['lastPlayed'] != null ? DateTime.tryParse(json['lastPlayed']) : null,
-      playersOnline: (json['playersOnline'] as List<dynamic>?)?.map((e) => e.toString()).toList() ?? [],
+      lastPlayed: json['lastPlayed'] != null
+          ? DateTime.tryParse(json['lastPlayed'])
+          : null,
+      playersOnline:
+          (json['playersOnline'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [],
       installPath: json['installPath']?.toString(),
       icon: json['icon']?.toString(),
       logo: json['logo']?.toString(),
@@ -288,10 +348,14 @@ class GameRepositoryImpl implements GameRepository {
       installScript: json['installScript']?.toString(),
       uninstallScript: json['uninstallScript']?.toString(),
       playScript: json['playScript']?.toString(),
+      joinScript: json['joinScript']?.toString(),
+      launchOptions: json['launchOptions']?.toString(),
       stopScript: json['stopScript']?.toString(),
       needKeys: json['needKeys'] as bool?,
       executable: json['executable']?.toString(),
-      executables: (json['executables'] as List<dynamic>?)?.map((e) => e.toString()).toList(),
+      executables: (json['executables'] as List<dynamic>?)
+          ?.map((e) => e.toString())
+          .toList(),
       status: json['status']?.toString(),
       cachedIconPath: json['cachedIconPath']?.toString(),
       cachedLogoPath: json['cachedLogoPath']?.toString(),
