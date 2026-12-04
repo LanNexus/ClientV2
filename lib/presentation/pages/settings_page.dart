@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../providers/install_directories_provider.dart';
 import '../providers/server_provider.dart';
+import '../layouts/sidebar_shell.dart';
 import '../../data/services/app_settings_service.dart';
 import '../../data/services/user_sync_service.dart';
 import '../../data/services/auth_service.dart';
@@ -659,56 +660,11 @@ class _SettingsPageState extends State<SettingsPage> {
           Card(
             child: ListTile(
               leading: const Icon(Icons.logout),
-              title: const Text('Forget server sign-in'),
+              title: const Text('Sign out'),
               subtitle: const Text(
-                'Revoke this session and saved reconnect credential. Disconnect alone keeps them.',
+                'Remove the saved sign-in for this server.',
               ),
-              onTap: () async {
-                final accepted = await showDialog<bool>(
-                  context: context,
-                  builder: (context) => AlertDialog(
-                    title: const Text('Forget server sign-in?'),
-                    content: const Text(
-                      'This removes saved credentials from your operating system keychain. Your local name and avatar are kept.',
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context, false),
-                        child: const Text('Cancel'),
-                      ),
-                      FilledButton(
-                        onPressed: () => Navigator.pop(context, true),
-                        child: const Text('Forget'),
-                      ),
-                    ],
-                  ),
-                );
-                if (accepted != true) return;
-                String? failure;
-                try {
-                  await AuthService().forget();
-                } catch (error) {
-                  failure = error.toString();
-                }
-                SelectedServer.server = null;
-                if (!mounted) return;
-                if (failure != null) {
-                  await showDialog<void>(
-                    context: context,
-                    builder: (context) => AlertDialog(
-                      title: const Text('Server revocation not confirmed'),
-                      content: Text(failure!),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: const Text('Close'),
-                        ),
-                      ],
-                    ),
-                  );
-                }
-                if (mounted) context.go('/');
-              },
+              onTap: () => context.sidebarShellState?.signOut(),
             ),
           ),
         Container(

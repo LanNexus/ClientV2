@@ -284,7 +284,7 @@ class GameLauncherService {
   /// Handle the 'run' command called from JS
   /// Expected args: { exePath: string, workingDir: string }
   Future<void> _handleRunCommand(Map<String, dynamic> args) async {
-    print('=== JS called run() with args: $args ===');
+    print('=== JS called run() ===');
 
     final executable = args['executable'] as String?;
     final workingDir = args['workingDir'] as String?;
@@ -316,7 +316,7 @@ class GameLauncherService {
     print('Launching executable: $executable');
     print('Working directory: $workingDir');
     if (launchArgs.isNotEmpty) {
-      print('Launch args: $launchArgs');
+      print('Launching with ${launchArgs.length} arguments');
     }
 
     await _runGameExecutable(
@@ -339,6 +339,7 @@ class GameLauncherService {
           .where((item) => item != null)
           .map((item) => item.toString())
           .toList();
+      if (args['literalLaunchArgs'] == true) return items;
       final result = <String>[];
       for (int i = 0; i < items.length; i++) {
         final s = items[i];
@@ -417,14 +418,7 @@ class GameLauncherService {
       return;
     }
 
-    if (game.installPath == null || game.installPath!.isEmpty) {
-      final installPath = await GameStorageService().getGameInstallPath(
-        game.id,
-      );
-      if (installPath != null && installPath.isNotEmpty) {
-        game = game.copyWith(installPath: installPath);
-      }
-    }
+    game = await _restoreInstallPath(game);
 
     // Downloadable games use scripts/direct executables. For custom games:
     // If game has a play script, execute it
@@ -452,11 +446,38 @@ class GameLauncherService {
     // No need to manually start tracking - it happens in the background
   }
 
+  Future<Game> _restoreInstallPath(Game game) async {
+    if (game.installPath?.isNotEmpty == true) return game;
+
+    final installPath = await GameStorageService().getGameInstallPath(game.id);
+    if (installPath == null || installPath.isEmpty) return game;
+    return game.copyWith(installPath: installPath);
+  }
+
   /// Join an already-running server using the game's dedicated join script.
   Future<void> joinServer(Game game, GameServerInfo serverInfo) async {
-    final script = game.joinScript?.trim();
+    final repository = _repository;
+    final api = repository is GameRepositoryImpl
+        ? repository.apiDataSource
+        : null;
+    final script = (api == null
+        ? game.joinScript
+        : await api.fetchGameJoinScript(game.id))?.trim();
     if (script == null || script.isEmpty) {
       throw Exception('No join script is configured for ${game.name}.');
+    }
+    if (game.isDownloadable) {
+      game = await _restoreInstallPath(game);
+      if (game.installPath?.isNotEmpty != true) {
+        throw Exception('Install ${game.name} before joining a server.');
+      }
+    }
+    if (serverInfo.requiresJoinLink) {
+      final serverId = serverInfo.id;
+      if (api == null || serverId == null) {
+        throw Exception('Could not resolve the selected server’s join link.');
+      }
+      serverInfo = await api.fetchGameServerConnection(game.id, serverId);
     }
 
     await _executePlayScript(
@@ -543,7 +564,7 @@ class GameLauncherService {
         assignKeys: true,
         serverInfo: serverInfo,
       );
-      print('Game context: $context');
+      print('Game context prepared for ${game.name}');
 
       // Execute using unified script execution
       print('Play script: ${game.playScript}');
@@ -632,6 +653,7 @@ class GameLauncherService {
         ? serverInfo.serverPort.toString()
         : '';
     context['gameServerMaxPlayers'] = serverInfo?.maxPlayers?.toString() ?? '';
+    context['gameServerJoinLink'] = serverInfo?.joinLink ?? '';
     if (serverInfo != null) {
       print(
         '=== Injecting server info: ${serverInfo.ipAddress}:${serverInfo.serverPort} ===',

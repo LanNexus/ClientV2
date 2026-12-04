@@ -454,6 +454,47 @@ void main() {
     expect(adapter.requests.where((r) => r.path.endsWith('/cancel')), isEmpty);
   });
 
+  test('LAN account sign-in replaces a legacy session and can reconnect', () async {
+    vault.values['$origin\n$serverId'] = jsonEncode({'token': 'legacy'});
+    Uri? opened;
+    var starts = 0;
+    configure(
+      (request) {
+        if (request.path.endsWith('/config')) {
+          return reply({...policy(mode: 'discord'), 'desktopBrowserSignIn': true});
+        }
+        if (request.path.endsWith('/browser')) {
+          starts++;
+          return reply({
+            'requestId': 'request',
+            'pollSecret': 'poll-proof',
+            'verificationUrl': '/api/v1/auth/desktop/browser/request',
+            'expiresAt': DateTime.now()
+                .add(const Duration(minutes: 1))
+                .toIso8601String(),
+            'pollIntervalMs': 500,
+          });
+        }
+        if (request.path.endsWith('/poll')) {
+          return reply({'status': 'approved', ...session('lan-session')});
+        }
+        if (request.path.endsWith('/me')) {
+          expect(request.headers['Authorization'], 'Bearer lan-session');
+          return reply(session('lan-session')['user']);
+        }
+        throw StateError('Unexpected endpoint: ${request.path}');
+      },
+      browser: (uri) async {
+        opened = uri;
+        return true;
+      },
+    );
+    expect(await auth.connect(origin), 'lan-session');
+    expect(opened.toString(), '$origin/api/v1/auth/desktop/browser/request');
+    expect(await auth.reconnect(origin), 'lan-session');
+    expect(starts, 1);
+  });
+
   test('cancel wakes polling and sends cancel proof only in body', () async {
     final opened = Completer<void>();
     configure(

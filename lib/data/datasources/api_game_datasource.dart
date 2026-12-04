@@ -472,6 +472,7 @@ class ApiGameDataSource {
 
     final response = await _dioClient.get(
       '/api/v1/games/${Uri.encodeComponent(gameId)}/servers',
+      queryParameters: {'status': 'running'},
       options: Options(
         headers: {
           'Accept': 'application/json',
@@ -494,8 +495,84 @@ class ApiGameDataSource {
 
     return items
         .whereType<Map>()
+        .where(
+          (item) =>
+              (item['ip_address'] ?? item['ipAddress'] ?? item['host']) !=
+                  null &&
+              (item['server_port'] ?? item['serverPort'] ?? item['port']) !=
+                  null,
+        )
         .map((item) => _gameServerFromJson(Map<String, dynamic>.from(item)))
         .toList();
+  }
+
+  Future<String?> fetchGameJoinScript(String gameId) async {
+    final token = await _authService.getToken(baseUrl: baseUrl);
+    if (token == null) {
+      throw const DesktopAuthException(
+        'Connect to this server before joining a game server.',
+      );
+    }
+
+    final response = await _dioClient.get<Map<String, dynamic>>(
+      '/api/v1/games/${Uri.encodeComponent(gameId)}',
+      options: Options(
+        headers: {
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $token',
+          'Cache-Control': 'no-cache',
+        },
+      ),
+    );
+    final data = response.data;
+    if (data == null) {
+      throw const FormatException('The game response was empty.');
+    }
+    final game = _gameFromJson(data);
+    if (game.id != gameId) {
+      throw const FormatException(
+        'The game response did not match the selection.',
+      );
+    }
+    return game.joinScript;
+  }
+
+  Future<GameServerInfo> fetchGameServerConnection(
+    String gameId,
+    String serverId,
+  ) async {
+    final token = await _authService.getToken(baseUrl: baseUrl);
+    if (token == null) {
+      throw const DesktopAuthException(
+        'Connect to this server before joining a game server.',
+      );
+    }
+    try {
+      final response = await _dioClient.get(
+        '/api/v1/games/${Uri.encodeComponent(gameId)}/servers/'
+        '${Uri.encodeComponent(serverId)}/connection',
+        options: Options(
+          receiveTimeout: const Duration(seconds: 15),
+          headers: {
+            'Accept': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+        ),
+      );
+      final server = _gameServerFromJson(
+        Map<String, dynamic>.from(response.data as Map),
+      );
+      if (server.joinLink?.isNotEmpty != true) {
+        throw const FormatException('The server did not provide a join link.');
+      }
+      return server;
+    } on DioException catch (error) {
+      final data = error.response?.data;
+      final message = data is Map ? data['message'] : null;
+      throw Exception(
+        message is String ? message : 'Could not get a server join link.',
+      );
+    }
   }
 
   GameServerInfo _gameServerFromJson(Map<String, dynamic> json) {
@@ -529,6 +606,8 @@ class ApiGameDataSource {
       gameId: (json['game_id'] ?? json['gameId'])?.toString() ?? '',
       status: (json['status'] ?? 'running').toString(),
       address: json['address']?.toString(),
+      requiresJoinLink: json['requiresJoinLink'] == true,
+      joinLink: json['joinLink'] as String?,
     );
   }
 }

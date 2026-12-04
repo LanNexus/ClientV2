@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -685,6 +686,38 @@ class _GameDetailPageState extends State<GameDetailPage>
     }
   }
 
+  Future<void> _copyServerInvite(GameServerInfo server) async {
+    if (_joiningServer) return;
+    setState(() => _joiningServer = true);
+    try {
+      final repository = context.read<GameBloc>().repository;
+      final api = repository is GameRepositoryImpl
+          ? repository.apiDataSource
+          : null;
+      final serverId = server.id;
+      if (api == null || serverId == null) {
+        throw Exception('Could not get the selected server’s invite.');
+      }
+      final connection = await api.fetchGameServerConnection(
+        widget.game.id,
+        serverId,
+      );
+      if (!mounted) return;
+      await Clipboard.setData(ClipboardData(text: connection.joinLink!));
+      if (!mounted) return;
+      context.showBanner('Server invite copied.');
+    } catch (error) {
+      if (mounted) {
+        context.showBanner(
+          error.toString().replaceFirst('Exception: ', ''),
+          type: AppNotificationType.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _joiningServer = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -1116,6 +1149,7 @@ class _GameDetailPageState extends State<GameDetailPage>
       hasJoinScript: game.joinScript?.trim().isNotEmpty == true,
       onRefresh: _loadServers,
       onJoin: _joinServer,
+      onCopyInvite: _copyServerInvite,
     );
 
     return LayoutBuilder(

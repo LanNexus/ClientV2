@@ -9,6 +9,7 @@ class GameServersSection extends StatelessWidget {
     required this.isLoading,
     required this.onRefresh,
     required this.onJoin,
+    this.onCopyInvite,
     this.error,
     this.hasJoinScript = false,
   });
@@ -17,6 +18,7 @@ class GameServersSection extends StatelessWidget {
   final bool isLoading;
   final VoidCallback onRefresh;
   final ValueChanged<GameServerInfo> onJoin;
+  final ValueChanged<GameServerInfo>? onCopyInvite;
   final String? error;
   final bool hasJoinScript;
 
@@ -77,7 +79,14 @@ class GameServersSection extends StatelessWidget {
                   padding: const EdgeInsets.only(bottom: 10),
                   child: _ServerCard(
                     server: server,
-                    onJoin: hasJoinScript ? () => onJoin(server) : null,
+                    isBusy: isLoading,
+                    onJoin: hasJoinScript && !isLoading
+                        ? () => onJoin(server)
+                        : null,
+                    onCopyInvite:
+                        server.requiresJoinLink && onCopyInvite != null
+                        ? () => onCopyInvite!(server)
+                        : null,
                   ),
                 ),
               ),
@@ -96,10 +105,17 @@ class GameServersSection extends StatelessWidget {
 }
 
 class _ServerCard extends StatelessWidget {
-  const _ServerCard({required this.server, this.onJoin});
+  const _ServerCard({
+    required this.server,
+    required this.isBusy,
+    this.onJoin,
+    this.onCopyInvite,
+  });
 
   final GameServerInfo server;
+  final bool isBusy;
   final VoidCallback? onJoin;
+  final VoidCallback? onCopyInvite;
 
   @override
   Widget build(BuildContext context) {
@@ -158,10 +174,23 @@ class _ServerCard extends StatelessWidget {
             const SizedBox(height: 14),
             Align(
               alignment: Alignment.centerRight,
-              child: FilledButton.icon(
-                onPressed: onJoin,
-                icon: const Icon(Icons.login_rounded),
-                label: const Text('Join'),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (onCopyInvite != null)
+                    OutlinedButton.icon(
+                      onPressed: isBusy ? null : onCopyInvite,
+                      icon: const Icon(Icons.copy_rounded),
+                      label: const Text('Copy Invite'),
+                    ),
+                  FilledButton.icon(
+                    onPressed: onJoin,
+                    icon: const Icon(Icons.login_rounded),
+                    label: const Text('Join'),
+                  ),
+                ],
               ),
             ),
           ],

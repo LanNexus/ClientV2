@@ -82,30 +82,6 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
   bool _isAvatarHovered = false;
   final GlobalKey _settingsButtonKey = GlobalKey();
 
-  Future<void> _returnToDiscovery() async {
-    final gameBloc = context.read<GameBloc>();
-    final router = GoRouter.of(context);
-    if (!widget.isPermanent) Navigator.pop(context);
-    if (widget.location == '/') return;
-
-    try {
-      await AuthService().dispose(_sipBackend);
-    } catch (error) {
-      debugPrint('Error during SIP/user cleanup: $error');
-    }
-    try {
-      await SipBridgesWebSocketService.instance.disconnect();
-    } catch (error) {
-      debugPrint('Error disconnecting server voice bridges: $error');
-    }
-    final imageCacheService = ImageCacheService();
-    imageCacheService.initialize();
-    gameBloc.updateRepository(GameRepositoryImpl(GameDataSource(), GameStorageService(), imageCacheService));
-    SelectedServer.server = null;
-    gameBloc.add(const ClearGames());
-    router.go('/');
-  }
-
   // Animation: 0.0 = fully expanded, 1.0 = fully collapsed
   late final AnimationController _sidebarController;
   late final Animation<double> _widthAnim;
@@ -469,11 +445,18 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
           ),
         ),
         const Divider(height: 1),
+        if (hasSelectedServer && AuthService().isDesktopSession)
+          _buildCollapsedItem(
+            icon: Icons.logout,
+            tooltip: 'Sign out',
+            isSelected: false,
+            onTap: () => context.sidebarShellState?.signOut(),
+          ),
         _buildCollapsedItem(
           icon: Icons.router,
           tooltip: 'Server Discovery',
           isSelected: isOnDiscovery,
-          onTap: _returnToDiscovery,
+          onTap: () => context.sidebarShellState?.returnToDiscovery(),
         ),
         const SizedBox(height: 4),
       ],
@@ -925,6 +908,12 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
           ),
         ),
         const Divider(height: 1),
+        if (hasSelectedServer && AuthService().isDesktopSession)
+          ListTile(
+            leading: const Icon(Icons.logout),
+            title: const Text('Sign out'),
+            onTap: () => context.sidebarShellState?.signOut(),
+          ),
         withTopHighlight(
           isSelected: isOnDiscovery,
           child: ListTile(
@@ -932,7 +921,7 @@ class _PersistentNavSidebarState extends State<_PersistentNavSidebar>
             title: const Text('Server Discovery'),
             selected: isOnDiscovery,
             shape: selectedTileShape,
-            onTap: _returnToDiscovery,
+            onTap: () => context.sidebarShellState?.returnToDiscovery(),
           ),
         ),
       ],
@@ -952,6 +941,87 @@ class SidebarShell extends StatefulWidget {
 }
 
 class SidebarShellState extends State<SidebarShell> with SingleTickerProviderStateMixin {
+  bool _leavingServer = false;
+
+  Future<void> signOut() async {
+    final auth = AuthService();
+    final origin = auth.activeOrigin;
+    if (origin == null || _leavingServer) return;
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Sign out of this server?'),
+        content: const Text(
+          'This removes the saved sign-in from this app. Your browser stays signed in separately.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Sign out'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || accepted != true || auth.activeOrigin != origin) return;
+    await returnToDiscovery(forgetOrigin: origin);
+  }
+
+  Future<void> returnToDiscovery({String? forgetOrigin}) async {
+    if (_leavingServer) return;
+    _scaffoldKey.currentState?.closeDrawer();
+    if (widget.state.uri.path == '/' && forgetOrigin == null) return;
+    _leavingServer = true;
+    final auth = AuthService();
+    final gameBloc = context.read<GameBloc>();
+    final router = GoRouter.of(context);
+    try {
+      try {
+        await auth.dispose(SipBackendService.instance);
+      } catch (error) {
+        debugPrint('Error during SIP/user cleanup: $error');
+      }
+      try {
+        await SipBridgesWebSocketService.instance.disconnect();
+      } catch (error) {
+        debugPrint('Error disconnecting server voice bridges: $error');
+      }
+      if (forgetOrigin != null) {
+        try {
+          await auth.forget(baseUrl: forgetOrigin);
+        } catch (error) {
+          if (mounted) {
+            await showDialog<void>(
+              context: context,
+              builder: (dialogContext) => AlertDialog(
+                title: const Text('Sign-out could not be confirmed'),
+                content: Text(error.toString()),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: const Text('Close'),
+                  ),
+                ],
+              ),
+            );
+          }
+        }
+      }
+      if (!mounted) return;
+      final imageCacheService = ImageCacheService();
+      imageCacheService.initialize();
+      gameBloc.updateRepository(GameRepositoryImpl(GameDataSource(), GameStorageService(), imageCacheService));
+      SelectedServer.server = null;
+      gameBloc.add(const ClearGames());
+      router.go('/');
+    } finally {
+      _leavingServer = false;
+    }
+  }
+
   bool drawerOpen = false;
   bool _sidebarCollapsed = false;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();

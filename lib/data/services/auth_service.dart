@@ -37,10 +37,12 @@ class ServerAuthConfig {
   final String serverId;
   final String serverName;
   final String mode;
+  final bool desktopBrowserSignIn;
   const ServerAuthConfig({
     required this.serverId,
     required this.serverName,
     required this.mode,
+    this.desktopBrowserSignIn = false,
   });
 
   factory ServerAuthConfig.fromJson(Map<String, dynamic> json) {
@@ -62,6 +64,7 @@ class ServerAuthConfig {
       serverId: id.toLowerCase(),
       serverName: name,
       mode: mode as String,
+      desktopBrowserSignIn: json['desktopBrowserSignIn'] == true,
     );
   }
 }
@@ -328,7 +331,8 @@ class AuthService {
       final saved = await _saved(origin, config.serverId);
       _checkGeneration(generation);
       final token = saved['token'] as String?;
-      if (token != null) {
+      if (token != null &&
+          (!config.desktopBrowserSignIn || saved['browserSignIn'] == true)) {
         await _verifyIdentity(origin, config.serverId);
         _checkGeneration(generation);
         try {
@@ -337,7 +341,8 @@ class AuthService {
           return token;
         } on DesktopAuthException catch (error) {
           if (error.statusCode != 401 &&
-              !(error.statusCode == 403 && config.mode == 'discord')) {
+              !(error.statusCode == 403 &&
+                  (config.desktopBrowserSignIn || config.mode == 'discord'))) {
             rethrow;
           }
           saved.remove('token');
@@ -348,7 +353,7 @@ class AuthService {
         }
       }
       final profile = await _localProfile();
-      if (config.mode == 'basic') {
+      if (!config.desktopBrowserSignIn && config.mode == 'basic') {
         if (saved['reconnectToken'] == null) {
           final random = Random.secure();
           saved['reconnectToken'] = List.generate(
@@ -381,7 +386,9 @@ class AuthService {
       _checkGeneration(generation);
       final start = await _request(
         origin,
-        '/auth/desktop/start',
+        config.desktopBrowserSignIn
+            ? '/auth/desktop/browser'
+            : '/auth/desktop/start',
         method: 'POST',
         data: {
           ...profile,
@@ -412,7 +419,7 @@ class AuthService {
           10000,
         ),
       );
-      onStatus?.call('Waiting for Discord approval in your system browser...');
+      onStatus?.call('Finish signing in and approve the app in your browser...');
       if (!await _openBrowser(url)) {
         throw const DesktopAuthException(
           'Could not open the system browser. Cancel and retry.',
@@ -484,7 +491,10 @@ class AuthService {
     if (token.isEmpty) {
       throw const DesktopAuthException('Invalid server session.');
     }
-    if (config.mode == 'discord') saved.remove('reconnectToken');
+    if (config.desktopBrowserSignIn) saved['browserSignIn'] = true;
+    if (config.desktopBrowserSignIn || config.mode == 'discord') {
+      saved.remove('reconnectToken');
+    }
     await _activate(
       origin,
       config,

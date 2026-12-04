@@ -144,7 +144,7 @@ async function signBytes(bytes, options) {
 // - String: "-fullscreen -novid"
 // - Array: ["-fullscreen", "-novid"]
 // - Object: {"+fullscreen": "0", "/language": "English"}
-async function run(executable, launchCommandOrArgs) {
+async function run(executable, launchCommandOrArgs, options) {
     const payload = {
         executable: executable,
         workingDir: installPath
@@ -154,6 +154,7 @@ async function run(executable, launchCommandOrArgs) {
         payload.launchCommand = launchCommandOrArgs;
     } else if (Array.isArray(launchCommandOrArgs)) {
         payload.launchArgs = launchCommandOrArgs;
+        if (options && options.literalArguments === true) payload.literalLaunchArgs = true;
     } else if (launchCommandOrArgs && typeof launchCommandOrArgs === 'object') {
         payload.launchArgs = Object.entries(launchCommandOrArgs).flatMap(([key, value]) => {
             const normalizedKey = key == null ? '' : String(key).trim();

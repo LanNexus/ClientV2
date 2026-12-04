@@ -758,6 +758,8 @@ class GameServerInfo {
   final String gameId;
   final String status;
   final String? address;
+  final bool requiresJoinLink;
+  final String? joinLink;
 
   const GameServerInfo({
     this.id,
@@ -769,6 +771,8 @@ class GameServerInfo {
     required this.gameId,
     required this.status,
     this.address,
+    this.requiresJoinLink = false,
+    this.joinLink,
   });
 
   @override

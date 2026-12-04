@@ -136,18 +136,18 @@ void main() {
   });
 
   test(
-    'joining a server executes the join script with server context',
+    'joining a server restores the saved install path and passes server context',
     () async {
       SharedPreferences.setMockInitialValues({});
+      await GameStorageService().saveGameInstallPath('quake', '/games/quake');
       final scripts = _RecordingScripts();
       final launcher = GameLauncherService(scripts);
       addTearDown(launcher.dispose);
 
       await launcher.joinServer(
         Game(
-          id: 'halo',
-          name: 'Halo',
-          installPath: '/games/halo',
+          id: 'quake',
+          name: 'Quake III Arena',
           joinScript: 'join server script',
         ),
         const GameServerInfo(
@@ -155,14 +155,44 @@ void main() {
           name: 'Alpha',
           ipAddress: '10.0.0.20',
           serverPort: 27015,
-          gameId: 'halo',
+          gameId: 'quake',
           status: 'running',
         ),
       );
 
       expect(scripts.script, 'join server script');
+      expect(scripts.context?['installPath'], '/games/quake');
       expect(scripts.context?['gameServerIp'], '10.0.0.20');
       expect(scripts.context?['gameServerPort'], '27015');
+    },
+  );
+
+  test(
+    'joining a server passes its invite to the join script',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final scripts = _RecordingScripts();
+      final launcher = GameLauncherService(scripts);
+      addTearDown(launcher.dispose);
+      const invite = 'example-game://join/test-invite';
+
+      await launcher.joinServer(
+        Game(
+          id: 'example-game',
+          name: 'Example Game',
+          installPath: '/games/example-game',
+          joinScript: 'join script',
+        ),
+        const GameServerInfo(
+          ipAddress: '10.0.0.20',
+          serverPort: 2302,
+          gameId: 'example-game',
+          status: 'running',
+          joinLink: invite,
+        ),
+      );
+
+      expect(scripts.context?['gameServerJoinLink'], invite);
     },
   );
 }
