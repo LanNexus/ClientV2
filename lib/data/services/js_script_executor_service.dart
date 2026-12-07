@@ -13,7 +13,8 @@ import 'js_bridge_handler_context.dart';
 export 'js_bridge_handler_context.dart' show DartCallback;
 
 /// JavaScript helper functions asset path
-const String _gameContextHelpersAssetPath = 'assets/scripts/game_context_helpers.js';
+const String _gameContextHelpersAssetPath =
+    'assets/scripts/game_context_helpers.js';
 
 /// Service for executing JavaScript scripts and translating them to Dart commands
 class JsScriptExecutorService {
@@ -40,7 +41,10 @@ class JsScriptExecutorService {
   /// Set up the bridge between JS and Dart using sendMessage/onMessage
   void _setupDartBridge() {
     if (!_initialized) return;
-    final ctx = JsBridgeHandlerContext(runtime: _runtime, callbacks: _registeredCallbacks);
+    final ctx = JsBridgeHandlerContext(
+      runtime: _runtime,
+      callbacks: _registeredCallbacks,
+    );
     registerGameHandlers(ctx);
     registerRegistryHandlers(ctx);
     registerFileSystemHandlers(ctx);
@@ -86,14 +90,19 @@ class JsScriptExecutorService {
       return _helperFunctionsCache!;
     }
 
-    _helperFunctionsCache = await rootBundle.loadString(_gameContextHelpersAssetPath);
+    _helperFunctionsCache = await rootBundle.loadString(
+      _gameContextHelpersAssetPath,
+    );
     return _helperFunctionsCache!;
   }
 
   /// Execute a JavaScript script with game context and helper functions
   /// This is the unified way to execute any script (play, install, uninstall)
   /// The script can call helper functions like run() which send messages back to Dart
-  Future<void> executeScriptWithContext(String script, Map<String, dynamic> context) async {
+  Future<void> executeScriptWithContext(
+    String script,
+    Map<String, dynamic> context,
+  ) async {
     // Re-initialize runtime for fresh execution
     if (!_initialized) {
       _initializeRuntime();
@@ -114,7 +123,10 @@ class JsScriptExecutorService {
       }
 
       // Execute the user script directly
-      final result = await _runtime.evaluateAsync("(async function() {$script;})()", sourceUrl: 'script.js');
+      final result = await _runtime.evaluateAsync(
+        "(async function() {$script;})()",
+        sourceUrl: 'script.js',
+      );
       _runtime.executePendingJob();
       JsEvalResult asyncResult = await _runtime.handlePromise(result);
       if (asyncResult.isError) {
@@ -144,9 +156,11 @@ class JsScriptExecutorService {
           .replaceAll('\t', '\\t'); // Escape tabs
     }
 
-    // Build gameContext object — use `let` so JS-side helpers (e.g. getOrStartServer)
-    // can update server variables after the context is first set up.
-    final contextEntries = context.entries.map((e) => 'let ${e.key} = "${jsEscape(e.value)}"').join(';\n');
+    // Build gameContext object — use `let` so JS scripts can update context
+    // variables after the context is first set up.
+    final contextEntries = context.entries
+        .map((e) => 'let ${e.key} = "${jsEscape(e.value)}"')
+        .join(';\n');
 
     final helperFunctions = await _loadHelperFunctions();
 
@@ -204,10 +218,16 @@ class JsScriptExecutorService {
   /// Much faster than Get-Process as it's a native command
   Future<bool> _isProcessRunningWindows(String executableName) async {
     // Normalize the executable name
-    final exeName = executableName.endsWith('.exe') ? executableName : '$executableName.exe';
+    final exeName = executableName.endsWith('.exe')
+        ? executableName
+        : '$executableName.exe';
 
     // Use tasklist which is faster than PowerShell Get-Process
-    final result = await Process.run('tasklist', ['/FI', 'IMAGENAME eq $exeName', '/NH'], runInShell: false);
+    final result = await Process.run('tasklist', [
+      '/FI',
+      'IMAGENAME eq $exeName',
+      '/NH',
+    ], runInShell: false);
 
     // If process exists, tasklist will include it in the output
     // If not found, output will contain "INFO: No tasks are running"

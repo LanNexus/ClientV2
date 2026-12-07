@@ -25,7 +25,6 @@ import '../bloc/game/game_bloc.dart';
 import '../bloc/game/game_event.dart';
 import '../bloc/game/game_state.dart';
 import '../../core/utils/app_notification_service.dart';
-import '../widgets/server_booting_dialog.dart';
 import '../widgets/game_detail_details_section.dart';
 import '../widgets/game_detail_about_section.dart';
 import '../widgets/game_detail_action_button.dart';
@@ -447,12 +446,7 @@ class _GameDetailPageState extends State<GameDetailPage>
     _launchGame();
   }
 
-  void _handleQuickStart() {
-    if (!_canPressButton()) return;
-    _launchGame(waitForServer: false);
-  }
-
-  Future<void> _launchGame({bool waitForServer = true}) async {
+  Future<void> _launchGame() async {
     // Prevent launching if already in progress
     if (_isLaunching) return;
 
@@ -460,33 +454,14 @@ class _GameDetailPageState extends State<GameDetailPage>
       _isLaunching = true;
     });
 
-    final launcher = context.read<GameBloc>().launcherService;
-    if (waitForServer &&
-        widget.game.playScript?.contains('getOrStartServer') == true) {
-      launcher?.setBootingDialogCallback((future, gameName) {
-        if (!mounted) return Future.value(null);
-        return ServerBootingDialog.show(
-          context,
-          serverFuture: future,
-          gameName: gameName,
-        );
-      });
-    } else {
-      launcher?.setBootingDialogCallback(null);
-    }
-
     // Show launching message
     context.showBanner(
-      waitForServer
-          ? 'Launching ${widget.game.name}…'
-          : 'Starting ${widget.game.name} without waiting…',
+      'Launching ${widget.game.name}…',
       autoDismiss: const Duration(seconds: 2),
     );
 
     // Use BLoC to launch game (handles all game types: Steam, custom, etc.)
-    context.read<GameBloc>().add(
-      LaunchGame(widget.game.id, waitForServer: waitForServer),
-    );
+    context.read<GameBloc>().add(LaunchGame(widget.game.id));
 
     // Reset launching flag after a delay
     Future.delayed(const Duration(seconds: 5), () {
@@ -667,6 +642,13 @@ class _GameDetailPageState extends State<GameDetailPage>
 
   Future<void> _joinServer(GameServerInfo server) async {
     if (_joiningServer) return;
+    if (widget.game.isDownloadable && !_isInstalled) {
+      context.showBanner(
+        'Install ${widget.game.name} before joining a server.',
+        type: AppNotificationType.error,
+      );
+      return;
+    }
     setState(() => _joiningServer = true);
     try {
       final launcher = context.read<GameBloc>().launcherService;
@@ -843,7 +825,6 @@ class _GameDetailPageState extends State<GameDetailPage>
                             isQueued: _isGameQueued,
                             onStop: _handleStopGame,
                             onPlay: _handlePlay,
-                            onQuickStart: _handleQuickStart,
                             onQueue: () => context.go('/downloads'),
                             onInstall: _handleInstall,
                             compact: true,
@@ -1081,7 +1062,6 @@ class _GameDetailPageState extends State<GameDetailPage>
                                   isQueued: _isGameQueued,
                                   onStop: _handleStopGame,
                                   onPlay: _handlePlay,
-                                  onQuickStart: _handleQuickStart,
                                   onQueue: () => context.go('/downloads'),
                                   onInstall: _handleInstall,
                                 ),
@@ -1147,6 +1127,7 @@ class _GameDetailPageState extends State<GameDetailPage>
       isLoading: _serversLoading || _joiningServer,
       error: _serversError,
       hasJoinScript: game.joinScript?.trim().isNotEmpty == true,
+      isInstalled: !game.isDownloadable || _isInstalled,
       onRefresh: _loadServers,
       onJoin: _joinServer,
       onCopyInvite: _copyServerInvite,

@@ -47,10 +47,6 @@ class ReverbWebSocketService {
   StreamSubscription<dynamic>? _gameCreatedSub;
   StreamSubscription<dynamic>? _gameDeletedSub;
   StreamSubscription<dynamic>? _channelStreamSub;
-  // Active waitForServerReady state — cancelled by disconnect().
-  Completer<GameServerInfo>? _serverReadyCompleter;
-  StreamSubscription<dynamic>? _serverReadySub;
-  StreamSubscription<dynamic>? _serverUnavailableSub;
   late final StreamController<Game> _gameUpdateController;
   late final StreamController<String> _gameDeletionController;
   final String baseUrl;
@@ -606,103 +602,6 @@ class ReverbWebSocketService {
     );
   }
 
-  /// Subscribes to [channelName] on the already-connected Reverb client and
-  /// completes when [eventName] fires, returning the parsed [GameServerInfo].
-  /// Also listens for [unavailableEventName] (defaults to the ready event with
-  /// "ready" replaced by "unavailable") and completes with a
-  /// [GameServerUnavailableException] if that fires first.
-  Future<GameServerInfo> waitForServerReady(
-    String channelName,
-    String eventName, {
-    String? unavailableEventName,
-  }) async {
-    if (!_isInitialized || _client == null) {
-      throw StateError(
-        'Reverb not connected — cannot wait for server-ready event.',
-      );
-    }
-
-    final unavailableEvent =
-        unavailableEventName ?? eventName.replaceAll('ready', 'unavailable');
-
-    final completer = Completer<GameServerInfo>();
-    _serverReadyCompleter = completer;
-
-    // Force a fresh subscription (clears any stale entry in the package map).
-    _client!.unsubscribeFromChannel(channelName);
-    final channel = _client!.subscribeToChannel(channelName);
-
-    StreamSubscription<dynamic>? readySub;
-    StreamSubscription<dynamic>? unavailableSub;
-
-    void cleanup() {
-      readySub?.cancel();
-      unavailableSub?.cancel();
-      _serverReadySub = null;
-      _serverUnavailableSub = null;
-      _serverReadyCompleter = null;
-      _client?.unsubscribeFromChannel(channelName);
-    }
-
-    readySub = channel.on(eventName).listen((event) {
-      if (completer.isCompleted) return;
-      try {
-        final Map<String, dynamic> payload;
-        if (event.data is String) {
-          payload = json.decode(event.data as String) as Map<String, dynamic>;
-        } else {
-          payload = event.data as Map<String, dynamic>;
-        }
-        completer.complete(
-          GameServerInfo(
-            ipAddress: payload['ip_address'].toString(),
-            serverPort: num.parse(
-              (payload['server_port'] ??
-                      (throw FormatException('server_port is null')))
-                  .toString(),
-            ).toInt(),
-            maxPlayers: payload['max_players'] != null
-                ? num.parse(payload['max_players'].toString()).toInt()
-                : null,
-            gameId: payload['game_id'].toString(),
-            status: payload['status'].toString(),
-          ),
-        );
-      } catch (e) {
-        completer.completeError(e);
-      } finally {
-        cleanup();
-      }
-    });
-
-    unavailableSub = channel.on(unavailableEvent).listen((event) {
-      if (completer.isCompleted) return;
-      String message = 'Unable to start the server.';
-      try {
-        final Map<String, dynamic> payload;
-        if (event.data is String) {
-          payload = json.decode(event.data as String) as Map<String, dynamic>;
-        } else {
-          payload = (event.data as Map<String, dynamic>?) ?? {};
-        }
-        final serverMessage = (payload['message'] ?? payload['error'])
-            ?.toString();
-        if (serverMessage != null && serverMessage.isNotEmpty) {
-          message = serverMessage;
-        }
-      } catch (_) {
-        // Use default message
-      }
-      completer.completeError(GameServerUnavailableException(message));
-      cleanup();
-    });
-
-    _serverReadySub = readySub;
-    _serverUnavailableSub = unavailableSub;
-
-    return completer.future;
-  }
-
   /// Disconnect from WebSocket
   Future<void> disconnect() async {
     try {
@@ -710,20 +609,6 @@ class ReverbWebSocketService {
       _reconnectTimer?.cancel();
       _reconnectTimer = null;
       _reconnectAttempts = 0;
-      // Abort any in-flight waitForServerReady call.
-      if (_serverReadyCompleter != null &&
-          !_serverReadyCompleter!.isCompleted) {
-        _serverReadyCompleter!.completeError(
-          StateError(
-            'Reverb disconnected while waiting for server-ready event.',
-          ),
-        );
-      }
-      _serverReadySub?.cancel();
-      _serverUnavailableSub?.cancel();
-      _serverReadyCompleter = null;
-      _serverReadySub = null;
-      _serverUnavailableSub = null;
       _cancelChannelSubscriptions();
       _gamesChannel = null;
       _client?.disconnect();
@@ -778,23 +663,4 @@ class GameServerInfo {
   @override
   String toString() =>
       'GameServerInfo(ip: $ipAddress, port: $serverPort, maxPlayers: $maxPlayers, gameId: $gameId, status: $status)';
-}
-
-/// Thrown when the remote agent is offline and cannot start the game server.
-class GameServerOfflineException implements Exception {
-  final String message;
-  const GameServerOfflineException(this.message);
-
-  @override
-  String toString() => 'GameServerOfflineException: $message';
-}
-
-/// Thrown when the server explicitly reports it is unable to start
-/// (i.e. a `game.server.unavailable` WebSocket event is received).
-class GameServerUnavailableException implements Exception {
-  final String message;
-  const GameServerUnavailableException(this.message);
-
-  @override
-  String toString() => 'GameServerUnavailableException: $message';
 }

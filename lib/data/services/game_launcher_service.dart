@@ -78,29 +78,12 @@ class GameLauncherService {
   /// Track assigned game keys for cleanup when games stop
   final Map<String, int> _assignedGameKeys = <String, int>{};
 
-  /// Server info resolved before the play script runs (fast-path cache).
-  GameServerInfo? _pendingServerInfo;
-
   /// The game's API id for the currently-executing play script.
   String? _pendingGameId;
 
   String? _pendingSteamAppId;
   bool _pendingSteamLaunchInvoked = false;
 
-  /// The game name for the currently-executing play script (used in dialog).
-  String? _pendingGameName;
-
-  /// Whether the current play script should wait for a server before continuing.
-  bool? _pendingWaitForServer;
-
-  /// Optional UI callback set by the presentation layer to show a booting
-  /// dialog when getOrStartServer() is called from a JS play script.
-  /// Receives the server future and game name; returns null if cancelled.
-  Future<GameServerInfo?> Function(
-    Future<GameServerInfo> future,
-    String gameName,
-  )?
-  _bootingDialogCallback;
   final UmuLauncherService _umuLauncherService = UmuLauncherService();
 
   GameLauncherService(
@@ -136,18 +119,6 @@ class GameLauncherService {
   /// Get the session tracker (null if not available)
   GameSessionTrackingService? get sessionTracker => _sessionTracker;
 
-  /// Register (or clear) the UI callback that shows the server booting dialog.
-  /// Call with null to deregister.
-  void setBootingDialogCallback(
-    Future<GameServerInfo?> Function(
-      Future<GameServerInfo> future,
-      String gameName,
-    )?
-    callback,
-  ) {
-    _bootingDialogCallback = callback;
-  }
-
   /// Set up JS-to-Dart callbacks
   void _setupCallbacks() {
     // Register the 'run' callback that JS scripts can call
@@ -155,105 +126,6 @@ class GameLauncherService {
 
     // Register error notification callback
     _jsExecutor.registerCallback('notifyError', _handleErrorNotification);
-
-    // Register getOrStartServer — JS play scripts can call this to start a
-    // dedicated game server before connecting.  Returns JSON with server info.
-    _jsExecutor.registerCallback('getOrStartServer', _handleGetOrStartServer);
-  }
-
-  /// Handle getOrStartServer calls from JS play scripts.
-  /// Returns a JSON string: { ipAddress, serverPort, maxPlayers, gameId, status }
-  Future<String> _handleGetOrStartServer(Map<String, dynamic> args) async {
-    final shouldWaitForServer = args['waitForServer'] == true;
-    if (!shouldWaitForServer) {
-      return json.encode({
-        'ipAddress': '',
-        'serverPort': 0,
-        'maxPlayers': 0,
-        'gameId': _pendingGameId ?? '',
-        'status': 'skip_wait',
-      });
-    }
-
-    // If the dialog-first path already resolved the server before the script
-    // ran, return the cached result immediately — no network call needed.
-    if (_pendingServerInfo != null) {
-      final info = _pendingServerInfo!;
-      return json.encode({
-        'ipAddress': info.ipAddress,
-        'serverPort': info.serverPort,
-        'maxPlayers': info.maxPlayers,
-        'gameId': info.gameId,
-        'status': info.status,
-      });
-    }
-
-    // No pre-resolved info — ask the API. Use the game ID stored by Dart
-    // when the play script started; never depend on JS passing it back.
-    if (_pendingGameId == null) {
-      throw Exception('No gameId available — cannot start server.');
-    }
-
-    final apiDataSource = _repository is GameRepositoryImpl
-        ? (_repository as GameRepositoryImpl).apiDataSource
-        : null;
-    if (apiDataSource == null) {
-      // No agent connected — return an offline indicator so the play script
-      // can detect the absence of a dedicated server and handle it gracefully
-      // (e.g. skip multiplayer setup and launch in single-player / LAN mode).
-      return json.encode({
-        'ipAddress': '',
-        'serverPort': 0,
-        'maxPlayers': 0,
-        'gameId': _pendingGameId ?? '',
-        'status': 'no_agent',
-      });
-    }
-
-    final apiFuture = apiDataSource.getOrStartServer(_pendingGameId!);
-
-    // If the UI registered a dialog callback, show the booting animation.
-    // Otherwise just await the future directly (e.g. headless / test contexts).
-    final GameServerInfo info;
-    final cb = _bootingDialogCallback;
-    try {
-      if (cb != null && _pendingGameName != null) {
-        // Track the real error from apiFuture so we can surface it instead of
-        // the generic "Server start cancelled." when the dialog closes with null.
-        Object? serverError;
-        final trackedFuture = apiFuture.catchError((Object e) {
-          serverError = e;
-          throw e;
-        });
-
-        final result = await cb(trackedFuture, _pendingGameName!);
-        if (result == null) {
-          if (serverError != null) throw serverError!;
-          throw Exception('Server start cancelled.');
-        }
-        info = result;
-      } else {
-        info = await apiFuture;
-      }
-    } on GameServerOfflineException {
-      // No agent is running for this game — return an offline indicator so the
-      // play script can skip server-dependent steps and launch locally.
-      return json.encode({
-        'ipAddress': '',
-        'serverPort': 0,
-        'maxPlayers': 0,
-        'gameId': _pendingGameId ?? '',
-        'status': 'no_agent',
-      });
-    }
-
-    return json.encode({
-      'ipAddress': info.ipAddress,
-      'serverPort': info.serverPort,
-      'maxPlayers': info.maxPlayers,
-      'gameId': info.gameId,
-      'status': info.status,
-    });
   }
 
   /// Handle error notifications from JavaScript
@@ -393,22 +265,12 @@ class GameLauncherService {
 
   /// Launch a game using its play script (JS)
   /// If no play script exists, falls back to direct exe launch or platform URL
-  /// [serverInfo] carries resolved game-server connection details when the
-  /// caller has already called `getOrStartServer` before dispatching this.
-  Future<void> launchGame(
-    Game game, {
-    GameServerInfo? serverInfo,
-    bool waitForServer = true,
-  }) async {
+  Future<void> launchGame(Game game) async {
     // External platform games are launched by their platform client.
     if (!game.isDownloadable) {
       if (game.platformType == 'steam') {
         if (game.playScript != null && game.playScript!.isNotEmpty) {
-          await _executePlayScript(
-            game,
-            serverInfo: serverInfo,
-            waitForServer: waitForServer,
-          );
+          await _executePlayScript(game);
         } else {
           await _launchSteamGame(game);
         }
@@ -423,11 +285,7 @@ class GameLauncherService {
     // Downloadable games use scripts/direct executables. For custom games:
     // If game has a play script, execute it
     if (game.playScript != null && game.playScript!.isNotEmpty) {
-      await _executePlayScript(
-        game,
-        serverInfo: serverInfo,
-        waitForServer: waitForServer,
-      );
+      await _executePlayScript(game);
     }
     // Fallback to direct exe launch if available
     else if (game.executable != null && game.installPath != null) {
@@ -460,9 +318,9 @@ class GameLauncherService {
     final api = repository is GameRepositoryImpl
         ? repository.apiDataSource
         : null;
-    final script = (api == null
-        ? game.joinScript
-        : await api.fetchGameJoinScript(game.id))?.trim();
+    final script =
+        (api == null ? game.joinScript : await api.fetchGameJoinScript(game.id))
+            ?.trim();
     if (script == null || script.isEmpty) {
       throw Exception('No join script is configured for ${game.name}.');
     }
@@ -483,7 +341,6 @@ class GameLauncherService {
     await _executePlayScript(
       game.copyWith(playScript: script),
       serverInfo: serverInfo,
-      waitForServer: false,
     );
   }
 
@@ -542,17 +399,12 @@ class GameLauncherService {
   Future<void> _executePlayScript(
     Game game, {
     GameServerInfo? serverInfo,
-    bool waitForServer = true,
   }) async {
     try {
       print('=== Executing play script for ${game.name} ===');
 
-      // Cache server info and game ID so the JS getOrStartServer()
-      // call is answered by Dart without any round-trip or JS-side validation.
-      _pendingServerInfo = serverInfo;
+      // Cache the game ID so run() can tag the launched process for tracking.
       _pendingGameId = game.id;
-      _pendingGameName = game.name;
-      _pendingWaitForServer = waitForServer;
       _pendingSteamAppId = game.platformType == 'steam'
           ? game.gameID?.trim()
           : null;
@@ -588,13 +440,9 @@ class GameLauncherService {
       );
       rethrow;
     } finally {
-      _pendingServerInfo = null;
       _pendingGameId = null;
-      _pendingGameName = null;
-      _pendingWaitForServer = null;
       _pendingSteamAppId = null;
       _pendingSteamLaunchInvoked = false;
-      _bootingDialogCallback = null;
     }
   }
 
@@ -646,8 +494,8 @@ class GameLauncherService {
     };
 
     // Always declare server variables so the JS script can reference them freely.
-    // They are populated here when Dart has already resolved them (path-1 dialog
-    // flow), or left empty for the script to fill via await getOrStartServer().
+    // They are populated here when joining a running server, or left empty for
+    // normal launches.
     context['gameServerIp'] = serverInfo?.ipAddress ?? '';
     context['gameServerPort'] = serverInfo != null
         ? serverInfo.serverPort.toString()
@@ -890,7 +738,6 @@ class GameLauncherService {
   void dispose() {
     _jsExecutor.unregisterCallback('run');
     _jsExecutor.unregisterCallback('notifyError');
-    _jsExecutor.unregisterCallback('getOrStartServer');
     _sessionTracker?.dispose();
   }
 }

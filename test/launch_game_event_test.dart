@@ -7,7 +7,6 @@ import 'package:lannexus/data/datasources/game_datasource.dart';
 import 'package:lannexus/data/repositories/game_repository_impl.dart';
 import 'package:lannexus/domain/entities/game.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lannexus/presentation/bloc/game/game_event.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:lannexus/data/services/reverb_websocket_service.dart';
 
@@ -123,76 +122,58 @@ void main() {
     });
   });
 
-  group('LaunchGame', () {
-    test('defaults to waiting for a server', () {
-      const event = LaunchGame('game-1');
-      expect(event.waitForServer, isTrue);
-    });
+  test('joining a server restores the saved install path and passes server context', () async {
+    SharedPreferences.setMockInitialValues({});
+    await GameStorageService().saveGameInstallPath('quake', '/games/quake');
+    final scripts = _RecordingScripts();
+    final launcher = GameLauncherService(scripts);
+    addTearDown(launcher.dispose);
 
-    test('allows skipping the wait path', () {
-      const event = LaunchGame('game-1', waitForServer: false);
-      expect(event.waitForServer, isFalse);
-    });
+    await launcher.joinServer(
+      Game(
+        id: 'quake',
+        name: 'Quake III Arena',
+        joinScript: 'join server script',
+      ),
+      const GameServerInfo(
+        id: 'server-1',
+        name: 'Alpha',
+        ipAddress: '10.0.0.20',
+        serverPort: 27015,
+        gameId: 'quake',
+        status: 'running',
+      ),
+    );
+
+    expect(scripts.script, 'join server script');
+    expect(scripts.context?['installPath'], '/games/quake');
+    expect(scripts.context?['gameServerIp'], '10.0.0.20');
+    expect(scripts.context?['gameServerPort'], '27015');
   });
 
-  test(
-    'joining a server restores the saved install path and passes server context',
-    () async {
-      SharedPreferences.setMockInitialValues({});
-      await GameStorageService().saveGameInstallPath('quake', '/games/quake');
-      final scripts = _RecordingScripts();
-      final launcher = GameLauncherService(scripts);
-      addTearDown(launcher.dispose);
+  test('joining a server passes its invite to the join script', () async {
+    SharedPreferences.setMockInitialValues({});
+    final scripts = _RecordingScripts();
+    final launcher = GameLauncherService(scripts);
+    addTearDown(launcher.dispose);
+    const invite = 'example-game://join/test-invite';
 
-      await launcher.joinServer(
-        Game(
-          id: 'quake',
-          name: 'Quake III Arena',
-          joinScript: 'join server script',
-        ),
-        const GameServerInfo(
-          id: 'server-1',
-          name: 'Alpha',
-          ipAddress: '10.0.0.20',
-          serverPort: 27015,
-          gameId: 'quake',
-          status: 'running',
-        ),
-      );
+    await launcher.joinServer(
+      Game(
+        id: 'example-game',
+        name: 'Example Game',
+        installPath: '/games/example-game',
+        joinScript: 'join script',
+      ),
+      const GameServerInfo(
+        ipAddress: '10.0.0.20',
+        serverPort: 2302,
+        gameId: 'example-game',
+        status: 'running',
+        joinLink: invite,
+      ),
+    );
 
-      expect(scripts.script, 'join server script');
-      expect(scripts.context?['installPath'], '/games/quake');
-      expect(scripts.context?['gameServerIp'], '10.0.0.20');
-      expect(scripts.context?['gameServerPort'], '27015');
-    },
-  );
-
-  test(
-    'joining a server passes its invite to the join script',
-    () async {
-      SharedPreferences.setMockInitialValues({});
-      final scripts = _RecordingScripts();
-      final launcher = GameLauncherService(scripts);
-      addTearDown(launcher.dispose);
-      const invite = 'example-game://join/test-invite';
-
-      await launcher.joinServer(
-        Game(
-          id: 'example-game',
-          name: 'Example Game',
-          installPath: '/games/example-game',
-          joinScript: 'join script',
-        ),
-        const GameServerInfo(
-          ipAddress: '10.0.0.20',
-          serverPort: 2302,
-          gameId: 'example-game',
-          status: 'running',
-          joinLink: invite,
-        ),
-      );
-
-      expect(scripts.context?['gameServerJoinLink'], invite);
-    },
-  );
+    expect(scripts.context?['gameServerJoinLink'], invite);
+  });
 }

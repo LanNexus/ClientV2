@@ -10,7 +10,6 @@ class GameDetailActionButton extends StatelessWidget {
     required this.isQueued,
     required this.onStop,
     required this.onPlay,
-    required this.onQuickStart,
     required this.onQueue,
     required this.onInstall,
     this.compact = false,
@@ -23,7 +22,6 @@ class GameDetailActionButton extends StatelessWidget {
   final bool isQueued;
   final VoidCallback onStop;
   final VoidCallback onPlay;
-  final VoidCallback onQuickStart;
   final VoidCallback onQueue;
   final VoidCallback onInstall;
   final bool compact;
@@ -32,7 +30,6 @@ class GameDetailActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final useSplitButton = !isRunning && showPlay && !isQueued;
 
     return Row(
       children: [
@@ -80,9 +77,7 @@ class GameDetailActionButton extends StatelessWidget {
                 ),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 shape: RoundedRectangleBorder(
-                  borderRadius: useSplitButton
-                      ? const BorderRadius.horizontal(left: Radius.circular(12))
-                      : BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 textStyle: textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.bold,
@@ -103,56 +98,6 @@ class GameDetailActionButton extends StatelessWidget {
             ),
           ),
         ),
-        if (useSplitButton)
-          PopupMenuButton<String>(
-            tooltip: 'Launch options',
-            enabled: !isLaunching,
-            position: PopupMenuPosition.under,
-            offset: const Offset(0, 6),
-            padding: EdgeInsets.zero,
-            onSelected: (value) =>
-                value == 'quickStart' ? onQuickStart() : onPlay(),
-            itemBuilder: (context) => const [
-              PopupMenuItem(
-                value: 'play',
-                child: Row(
-                  children: [
-                    Icon(Icons.play_arrow_rounded),
-                    SizedBox(width: 8),
-                    Text('Play'),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: 'quickStart',
-                child: Row(
-                  children: [
-                    Icon(Icons.flash_on_rounded),
-                    SizedBox(width: 8),
-                    Text('Offline mode'),
-                  ],
-                ),
-              ),
-            ],
-            child: SizedBox(
-              width: 50,
-              height: 48,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colorScheme.primary,
-                  borderRadius: const BorderRadius.horizontal(
-                    right: Radius.circular(12),
-                  ),
-                  border: Border(
-                    left: BorderSide(
-                      color: colorScheme.onPrimary.withValues(alpha: 0.16),
-                    ),
-                  ),
-                ),
-                child: const Icon(Icons.arrow_drop_down_rounded),
-              ),
-            ),
-          ),
       ],
     );
   }

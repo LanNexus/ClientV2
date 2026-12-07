@@ -12,6 +12,7 @@ class GameServersSection extends StatelessWidget {
     this.onCopyInvite,
     this.error,
     this.hasJoinScript = false,
+    this.isInstalled = true,
   });
 
   final List<GameServerInfo> servers;
@@ -21,6 +22,10 @@ class GameServersSection extends StatelessWidget {
   final ValueChanged<GameServerInfo>? onCopyInvite;
   final String? error;
   final bool hasJoinScript;
+
+  /// Whether the game is installed locally. External platform games (Steam,
+  /// Epic, GOG) don't require a local install and should pass `true`.
+  final bool isInstalled;
 
   @override
   Widget build(BuildContext context) {
@@ -80,7 +85,7 @@ class GameServersSection extends StatelessWidget {
                   child: _ServerCard(
                     server: server,
                     isBusy: isLoading,
-                    onJoin: hasJoinScript && !isLoading
+                    onJoin: hasJoinScript && isInstalled && !isLoading
                         ? () => onJoin(server)
                         : null,
                     onCopyInvite:
@@ -94,6 +99,12 @@ class GameServersSection extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 'This game does not have a join script configured.',
+                style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+            ] else if (!isInstalled && servers.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Install this game to join a server.',
                 style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
               ),
             ],

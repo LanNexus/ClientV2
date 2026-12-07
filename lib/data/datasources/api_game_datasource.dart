@@ -86,63 +86,6 @@ class ApiGameDataSource {
   Stream<String> get gameDeletions => _webSocketService.gameDeletions;
   Stream<void> get gameSyncRequests => _webSocketService.syncRequests;
 
-  /// Request a game server to start, or return its info if already running.
-  ///
-  /// Priority order (resolved server-side):
-  /// 1. Any agent has it running → 200 with details (lowest player count wins)
-  /// 2. Any agent has it starting → 202, client waits on WebSocket
-  /// 3. Any agent has it stopped & is online → trigger start, return 202
-  /// 4. No online agents → 503
-  Future<GameServerInfo> getOrStartServer(String gameId) async {
-    final uri = '/api/games/$gameId/get-or-start';
-    final token = await _authService.getToken(baseUrl: baseUrl);
-    final headers = <String, String>{
-      'Accept': 'application/json',
-      if (token != null) 'Authorization': 'Bearer $token',
-    };
-    try {
-      final response = await _dioClient.post(
-        uri,
-        options: Options(headers: headers),
-      );
-      final data = response.data as Map<String, dynamic>;
-
-      if (response.statusCode == 200) {
-        return GameServerInfo(
-          ipAddress: data['ip_address'].toString(),
-          serverPort: num.parse(
-            (data['server_port'] ??
-                    (throw FormatException('server_port is null')))
-                .toString(),
-          ).toInt(),
-          maxPlayers: data['max_players'] != null
-              ? num.parse(data['max_players'].toString()).toInt()
-              : null,
-          gameId: data['game_id'].toString(),
-          status: data['status'].toString(),
-        );
-      }
-
-      // 202 Accepted — server is booting; subscribe and wait.
-      final channelName = data['channel'] as String;
-      final rawEvent = data['event'] as String;
-      // Strip leading dot if present (Laravel broadcast naming convention).
-      final eventName = rawEvent.startsWith('.')
-          ? rawEvent.substring(1)
-          : rawEvent;
-      return _legacyWebSocketService.waitForServerReady(channelName, eventName);
-    } on DioException catch (e) {
-      if (e.response?.statusCode == 503) {
-        final body = e.response?.data;
-        final message = body is Map
-            ? (body['message'] as String? ?? 'Agent is offline')
-            : 'Agent is offline';
-        throw GameServerOfflineException(message);
-      }
-      rethrow;
-    }
-  }
-
   /// Fetch all games from the /api/games endpoint
   Future<List<Game>> fetchGames() async {
     try {

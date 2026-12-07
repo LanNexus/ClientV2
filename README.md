@@ -182,8 +182,8 @@ also refreshes the catalogue to recover missed changes. Reconnect uses bounded
 backoff and checks server identity before sending credentials; rejected sessions
 require reconnecting/signing in again. Disconnecting or switching servers stops
 the old socket. The developer settings show the native game socket status.
-Legacy agent, key assignment, SIP and Reverb server-ready endpoints remain
-unmigrated; the connection flow does not start legacy Reverb or profile-sync.
+Legacy agent, key assignment and SIP endpoints remain unmigrated; the
+connection flow does not start legacy Reverb or profile-sync.
 
 For Discord, connect using a reachable address whose hostname matches the
 server's configured `DISCORD_REDIRECT_URI` hostname. The OAuth state cookie is
