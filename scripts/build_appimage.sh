@@ -141,10 +141,11 @@ cat > "$APPDIR/LANexus.desktop" <<'EOF'
 Type=Application
 Name=LAN Nexus
 Comment=Discover and launch LAN games
-Exec=LanNexus
+Exec=LanNexus %u
 Icon=LANexus
 Terminal=false
 Categories=Game;
+MimeType=x-scheme-handler/lannexus;
 StartupWMClass=cloud.lanNexus
 EOF
 install -m 0644 "$APPDIR/LANexus.desktop" "$APPDIR/usr/share/applications/cloud.lanNexus.desktop"

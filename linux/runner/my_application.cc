@@ -1,6 +1,9 @@
 #include "my_application.h"
 
 #include <flutter_linux/flutter_linux.h>
+#ifdef GDK_WINDOWING_WAYLAND
+#include <gdk/gdkwayland.h>
+#endif
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -10,6 +13,56 @@ struct _MyApplication {
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
+
+static void queue_gl_render(GtkWidget* widget, gpointer user_data) {
+  if (GTK_IS_GL_AREA(widget)) {
+    gtk_gl_area_queue_render(GTK_GL_AREA(widget));
+  }
+  if (GTK_IS_CONTAINER(widget)) {
+    gtk_container_forall(GTK_CONTAINER(widget), queue_gl_render, nullptr);
+  }
+}
+
+static gboolean refresh_mapped_view(gpointer user_data) {
+  GtkWidget* view = GTK_WIDGET(user_data);
+  if (gtk_widget_get_mapped(view)) {
+    gtk_widget_queue_resize(view);
+    queue_gl_render(view, nullptr);
+  }
+  return G_SOURCE_REMOVE;
+}
+
+static void window_mapped(GtkWidget* view) {
+  g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, refresh_mapped_view,
+                  g_object_ref(view), g_object_unref);
+}
+
+static void activation_method_call(FlMethodChannel* channel, FlMethodCall* call,
+                                   gpointer user_data) {
+  if (g_strcmp0(fl_method_call_get_name(call), "activate") != 0) {
+    fl_method_call_respond_not_implemented(call, nullptr);
+    return;
+  }
+  FlValue* args = fl_method_call_get_args(call);
+  FlValue* token = args == nullptr ? nullptr : fl_value_lookup_string(args, "token");
+  GtkWidget* view = GTK_WIDGET(user_data);
+  GtkWindow* window = GTK_WINDOW(gtk_widget_get_toplevel(view));
+  if (token != nullptr && fl_value_get_type(token) == FL_VALUE_TYPE_STRING) {
+    GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
+#ifdef GDK_WINDOWING_WAYLAND
+    if (GDK_IS_WAYLAND_DISPLAY(display)) {
+      gdk_wayland_display_set_startup_notification_id(display, fl_value_get_string(token));
+    } else
+#endif
+    {
+      gtk_window_set_startup_id(window, fl_value_get_string(token));
+    }
+  }
+  gtk_window_present(window);
+  gtk_widget_queue_draw(view);
+  g_autoptr(FlMethodResponse) response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  fl_method_call_respond(call, response, nullptr);
+}
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
@@ -60,6 +113,15 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+
+  g_signal_connect_swapped(window, "map", G_CALLBACK(window_mapped), view);
+
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  g_autoptr(FlMethodChannel) activation_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)),
+      "com.lannexus.app/activation", FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(activation_channel, activation_method_call,
+                                           view, nullptr);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

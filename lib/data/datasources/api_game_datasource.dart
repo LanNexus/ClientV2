@@ -10,6 +10,7 @@ import '../services/auth_service.dart';
 import '../services/reverb_websocket_service.dart';
 import '../services/game_websocket_service.dart';
 import '../../core/utils/dio_client.dart';
+import '../../core/utils/verified_game_server.dart';
 
 class AutoAssignedGameKey {
   final int id;
@@ -482,8 +483,9 @@ class ApiGameDataSource {
 
   Future<GameServerInfo> fetchGameServerConnection(
     String gameId,
-    String serverId,
-  ) async {
+    String serverId, {
+    bool verifiedSelection = false,
+  }) async {
     final token = await _authService.getToken(baseUrl: baseUrl);
     if (token == null) {
       throw const DesktopAuthException(
@@ -502,10 +504,11 @@ class ApiGameDataSource {
           },
         ),
       );
-      final server = _gameServerFromJson(
-        Map<String, dynamic>.from(response.data as Map),
-      );
-      if (server.joinLink?.isNotEmpty != true) {
+      final data = Map<String, dynamic>.from(response.data as Map);
+      final server = verifiedSelection
+          ? parseVerifiedGameServer(data, gameId, serverId)
+          : _gameServerFromJson(data);
+      if (!verifiedSelection && server.joinLink?.isNotEmpty != true) {
         throw const FormatException('The server did not provide a join link.');
       }
       return server;

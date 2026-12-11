@@ -113,6 +113,7 @@ class AuthService {
   Stream<User?> get userStream => _userController.stream;
   User? get currentUser => _currentUser;
   String? get activeOrigin => _origin;
+  String? get activeServerId => isDesktopSession ? _config?.serverId : null;
   bool get isDesktopSession => _config != null && _authToken != null;
 
   Future<String?> webSocketToken(String baseUrl) async {

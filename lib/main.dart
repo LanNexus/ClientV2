@@ -15,6 +15,8 @@ import 'app.dart';
 import 'core/commands/command_handler.dart';
 import 'core/utils/app_logger.dart';
 import 'core/utils/exit_codes.dart';
+import 'core/utils/game_launch_link.dart';
+import 'core/utils/launch_signal.dart';
 import 'core/utils/sentry_bloc_observer.dart';
 import 'data/services/app_settings_service.dart';
 import 'data/services/sip_backend_service.dart';
@@ -52,6 +54,14 @@ void main(List<String> args) async {
     exit(ExitCode.noCommandSpecified);
   }
 
+  final launchLink = args.length == 1 && GameLaunchLink.parse(args.first) != null ? args.first : null;
+
+  final isSingleInstance = await _checkSingleInstance();
+  if (!isSingleInstance && (!kDebugMode || launchLink != null)) {
+    await _signalExistingInstance(launchLink);
+    exit(0);
+  }
+
   SentryWidgetsFlutterBinding.ensureInitialized();
 
   // Start leak tracking in debug/profile mode only
@@ -84,16 +94,6 @@ void main(List<String> args) async {
             AppLogger.debug('umu-launcher bootstrap deferred: $error');
           }),
     );
-  }
-
-  // Check for single instance - if another instance exists, focus it and exit
-  final isSingleInstance = await _checkSingleInstance();
-  if (!isSingleInstance) {
-    // Another instance is running, signal it to show and exit this one
-    if (!kDebugMode) {
-      await _signalExistingInstance();
-      exit(0);
-    }
   }
 
   // Configure window
@@ -265,10 +265,10 @@ void main(List<String> args) async {
         // You can filter or modify breadcrumbs here
         return breadcrumb;
       };
-    }, appRunner: () => runApp(SentryWidget(child: const MyApp())));
+    }, appRunner: () => runApp(SentryWidget(child: MyApp(initialLaunchLink: launchLink))));
   } else {
     // Run app without Sentry
-    runApp(const MyApp());
+    runApp(MyApp(initialLaunchLink: launchLink));
   }
 }
 
@@ -366,13 +366,18 @@ Future<bool> _isProcessRunning(int processId) async {
 }
 
 /// Signal the existing instance to show and focus itself
-Future<void> _signalExistingInstance() async {
+Future<void> _signalExistingInstance(String? launchLink) async {
   try {
     final signalFile = File(
       path.join(Platform.environment['TEMP'] ?? '/tmp', 'lan_nexus.show'),
     );
     await signalFile.writeAsString(
-      DateTime.now().millisecondsSinceEpoch.toString(),
+      LaunchSignal(
+        link: launchLink,
+        activationToken: Platform.isLinux
+            ? Platform.environment['LAN_NEXUS_ACTIVATION_TOKEN']
+            : null,
+      ).encode(),
     );
   } catch (e, stackTrace) {
     AppLogger.debug('Error signaling existing instance: $e');

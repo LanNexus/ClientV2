@@ -63,6 +63,11 @@ Name: "{commonprograms}\{{DISPLAY_NAME}}"; Filename: "{app}\{{EXECUTABLE_NAME}}"
 Name: "{autodesktop}\{{DISPLAY_NAME}}"; Filename: "{app}\{{EXECUTABLE_NAME}}"; WorkingDir: "{app}"; IconFilename: "{app}\{{EXECUTABLE_NAME}}"; IconIndex: 0; Tasks: desktopicon
 Name: "{userstartup}\{{DISPLAY_NAME}}"; Filename: "{app}\{{EXECUTABLE_NAME}}"; WorkingDir: "{app}"; IconFilename: "{app}\{{EXECUTABLE_NAME}}"; IconIndex: 0; Tasks: launchAtStartup
 
+[Registry]
+Root: HKA; Subkey: "Software\Classes\lannexus"; ValueType: string; ValueName: ""; ValueData: "URL:LAN Nexus Protocol"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\lannexus"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\lannexus\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{{EXECUTABLE_NAME}}"" ""%1"""
+
 [Run]
 Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Installing Visual C++ Redistributables..."; Flags: waituntilterminated
 Filename: "{app}\{{EXECUTABLE_NAME}}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{{DISPLAY_NAME}}}"; Flags: {% if PRIVILEGES_REQUIRED == 'admin' %}runascurrentuser{% endif %} nowait postinstall skipifsilent

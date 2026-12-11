@@ -314,10 +314,43 @@ class GameLauncherService {
 
   /// Join an already-running server using the game's dedicated join script.
   Future<void> joinServer(Game game, GameServerInfo serverInfo) async {
+    await _joinServer(game, serverInfo);
+  }
+
+  Future<void> joinSelectedServer(
+    Game game,
+    String serverId, {
+    required bool Function() isCurrent,
+  }) async {
+    await _joinServer(
+      game,
+      null,
+      verifiedServerId: serverId,
+      isCurrent: isCurrent,
+    );
+  }
+
+  Future<void> _joinServer(
+    Game game,
+    GameServerInfo? serverInfo, {
+    String? verifiedServerId,
+    bool Function()? isCurrent,
+  }) async {
     final repository = _repository;
     final api = repository is GameRepositoryImpl
         ? repository.apiDataSource
         : null;
+    void checkSelection() {
+      if (isCurrent != null &&
+          (!identical(_repository, repository) || !isCurrent())) {
+        throw Exception('The server connection changed. Try again.');
+      }
+    }
+
+    checkSelection();
+    if (verifiedServerId != null && api == null) {
+      throw Exception('Connect to the server before joining.');
+    }
     final script =
         (api == null ? game.joinScript : await api.fetchGameJoinScript(game.id))
             ?.trim();
@@ -330,8 +363,16 @@ class GameLauncherService {
         throw Exception('Install ${game.name} before joining a server.');
       }
     }
-    if (serverInfo.requiresJoinLink) {
-      final serverId = serverInfo.id;
+    checkSelection();
+    if (verifiedServerId != null) {
+      serverInfo = await api!.fetchGameServerConnection(
+        game.id,
+        verifiedServerId,
+        verifiedSelection: true,
+      );
+      checkSelection();
+    } else if (serverInfo?.requiresJoinLink == true) {
+      final serverId = serverInfo?.id;
       if (api == null || serverId == null) {
         throw Exception('Could not resolve the selected server’s join link.');
       }
@@ -341,6 +382,8 @@ class GameLauncherService {
     await _executePlayScript(
       game.copyWith(playScript: script),
       serverInfo: serverInfo,
+      allowSteamFallback: false,
+      beforeExecution: isCurrent == null ? null : checkSelection,
     );
   }
 
@@ -399,6 +442,8 @@ class GameLauncherService {
   Future<void> _executePlayScript(
     Game game, {
     GameServerInfo? serverInfo,
+    bool allowSteamFallback = true,
+    void Function()? beforeExecution,
   }) async {
     try {
       print('=== Executing play script for ${game.name} ===');
@@ -420,8 +465,11 @@ class GameLauncherService {
 
       // Execute using unified script execution
       print('Play script: ${game.playScript}');
+      beforeExecution?.call();
       await _jsExecutor.executeScriptWithContext(game.playScript!, context);
-      if (_pendingSteamAppId != null && !_pendingSteamLaunchInvoked) {
+      if (allowSteamFallback &&
+          _pendingSteamAppId != null &&
+          !_pendingSteamLaunchInvoked) {
         await _launchSteamGame(game);
       }
       print('Play script executed successfully for ${game.name}');
@@ -497,9 +545,7 @@ class GameLauncherService {
     // They are populated here when joining a running server, or left empty for
     // normal launches.
     context['gameServerIp'] = serverInfo?.ipAddress ?? '';
-    context['gameServerPort'] = serverInfo != null
-        ? serverInfo.serverPort.toString()
-        : '';
+    context['gameServerPort'] = serverInfo?.serverPort ?? '';
     context['gameServerMaxPlayers'] = serverInfo?.maxPlayers?.toString() ?? '';
     context['gameServerJoinLink'] = serverInfo?.joinLink ?? '';
     if (serverInfo != null) {

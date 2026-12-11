@@ -16,6 +16,26 @@ export 'js_bridge_handler_context.dart' show DartCallback;
 const String _gameContextHelpersAssetPath =
     'assets/scripts/game_context_helpers.js';
 
+String buildScriptContextDeclarations(Map<String, dynamic> context) {
+  String jsEscape(dynamic value) {
+    if (value == null) return '';
+    return value
+        .toString()
+        .replaceAll('\\', '\\\\')
+        .replaceAll('\n', '\\n')
+        .replaceAll('\r', '\\r')
+        .replaceAll('\t', '\\t');
+  }
+
+  return context.entries
+      .map(
+        (entry) => entry.key == 'gameServerPort' && entry.value is int
+            ? 'let ${entry.key} = ${entry.value}'
+            : 'let ${entry.key} = "${jsEscape(entry.value)}"',
+      )
+      .join(';\n');
+}
+
 /// Service for executing JavaScript scripts and translating them to Dart commands
 class JsScriptExecutorService {
   late JavascriptRuntime _runtime;
@@ -145,22 +165,7 @@ class JsScriptExecutorService {
 
   /// Build JS context with game information and helper functions
   Future<String> _buildContextScript(Map<String, dynamic> context) async {
-    // Safely escape strings for JavaScript
-    String jsEscape(dynamic value) {
-      if (value == null) return '';
-      final str = value.toString();
-      return str
-          .replaceAll('\\', '\\\\') // Escape backslashes first
-          .replaceAll('\n', '\\n') // Escape newlines
-          .replaceAll('\r', '\\r') // Escape carriage returns
-          .replaceAll('\t', '\\t'); // Escape tabs
-    }
-
-    // Build gameContext object — use `let` so JS scripts can update context
-    // variables after the context is first set up.
-    final contextEntries = context.entries
-        .map((e) => 'let ${e.key} = "${jsEscape(e.value)}"')
-        .join(';\n');
+    final contextEntries = buildScriptContextDeclarations(context);
 
     final helperFunctions = await _loadHelperFunctions();
 

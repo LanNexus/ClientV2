@@ -1,8 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=LAN Nexus
-Exec="@BUILD_BUNDLE_DIR@/@BINARY_NAME@"
+Exec="@BUILD_BUNDLE_DIR@/@BINARY_NAME@" %u
 Icon=@BUILD_BUNDLE_DIR@/data/flutter_assets/assets/icons/icon.png
 Terminal=false
 Categories=Game;
+MimeType=x-scheme-handler/lannexus;
 StartupWMClass=@APPLICATION_ID@

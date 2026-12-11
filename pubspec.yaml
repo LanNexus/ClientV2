@@ -165,6 +165,7 @@ dependencies:
   material_ui: any
   flutter_secure_storage: ^11.2.0
   quickjs_engine: 0.1.7
+  dbus: 0.8.0
 dev_dependencies:
   sentry_dart_plugin: 3.4.0
   flutter_test:

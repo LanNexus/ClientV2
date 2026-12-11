@@ -50,25 +50,35 @@ import 'presentation/layouts/sidebar_shell.dart';
 import 'presentation/providers/server_provider.dart';
 import 'core/utils/developer_tools_state.dart';
 import 'core/utils/app_logger.dart';
+import 'core/utils/game_launch_link.dart';
+import 'core/utils/game_launch_check.dart';
+import 'core/utils/launch_signal.dart';
+import 'core/utils/tray_window_behavior.dart';
+import 'core/utils/kde_window_activation.dart';
+import 'core/utils/refresh_restored_window.dart';
+import 'data/services/auth_service.dart';
 import 'presentation/providers/download_state_provider.dart';
+import 'presentation/providers/game_launch_popup.dart';
 import 'domain/entities/game.dart';
 
 /// Check if there's a signal to show the window
-Future<bool> checkShowSignal() async {
+Future<String?> checkShowSignal() async {
   try {
     final signalFile = File(path.join(Platform.environment['TEMP'] ?? '/tmp', 'lan_nexus.show'));
     if (await signalFile.exists()) {
+      final contents = await signalFile.readAsString();
       await signalFile.delete();
-      return true;
+      return contents;
     }
   } catch (e) {
     // Ignore errors
   }
-  return false;
+  return null;
 }
 
 class MyApp extends StatefulWidget {
-  const MyApp({super.key});
+  final String? initialLaunchLink;
+  const MyApp({super.key, this.initialLaunchLink});
 
   @override
   State<MyApp> createState() => _MyAppState();
@@ -76,8 +86,33 @@ class MyApp extends StatefulWidget {
 
 class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserver {
   final AppSettingsService _settingsService = AppSettingsService();
+  final TrayWindowController _trayWindow = TrayWindowController(
+    hide: windowManager.hide,
+    show: () => windowManager.show(),
+    refreshAfterShow: isLinuxWaylandSession(
+          isLinux: Platform.isLinux,
+          sessionType: Platform.environment['XDG_SESSION_TYPE'],
+          gdkBackend: Platform.environment['GDK_BACKEND'],
+        )
+        ? () => refreshRestoredWindow(
+            isMaximized: windowManager.isMaximized,
+            getSize: windowManager.getSize,
+            setSize: (size) => windowManager.setSize(size),
+          )
+        : null,
+    activateDesktop: isLinuxWaylandSession(
+          isLinux: Platform.isLinux,
+          sessionType: Platform.environment['XDG_SESSION_TYPE'],
+          gdkBackend: Platform.environment['GDK_BACKEND'],
+        ) &&
+        (Platform.environment['XDG_CURRENT_DESKTOP'] ?? '').split(':').any((desktop) => desktop.toUpperCase() == 'KDE')
+      ? () async { await activateKdeWindow(pid); }
+      : null,
+  );
   static const platform = MethodChannel('com.lannexus.app/titlebar');
   Timer? _signalCheckTimer;
+  bool _checkingSignal = false;
+  bool _handlingLaunch = false;
   StreamSubscription? _systemThemeSubscription;
   tray.TrayIcon? _trayIcon;
   tray.Image? _trayImage;
@@ -115,17 +150,118 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
     // Delay to ensure window is ready
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _updateTitleBarColor();
+      if (widget.initialLaunchLink != null) {
+        unawaited(_handleLaunchLink(widget.initialLaunchLink!));
+      }
     });
   }
 
   /// Start periodic checking for show signals from other instances
   void _startSignalChecking() {
     _signalCheckTimer = Timer.periodic(const Duration(milliseconds: 500), (_) async {
-      if (await checkShowSignal()) {
-        await windowManager.show();
-        await windowManager.focus();
+      if (_checkingSignal) return;
+      _checkingSignal = true;
+      try {
+        final signal = await checkShowSignal();
+        if (signal != null) {
+          final request = LaunchSignal.decode(signal);
+          final activationToken = request.activationToken;
+          await _trayWindow.showFromTray();
+          var activated = false;
+          if (Platform.isLinux) {
+            try {
+              await const MethodChannel('com.lannexus.app/activation').invokeMethod<void>('activate', {'token': activationToken});
+              activated = true;
+            } on MissingPluginException catch (_) {}
+          }
+          if (!activated) await windowManager.focus();
+          for (final renderView in WidgetsBinding.instance.renderViews) {
+            renderView.markNeedsPaint();
+          }
+          WidgetsBinding.instance.scheduleForcedFrame();
+          final link = request.link;
+          if (link != null && GameLaunchLink.parse(link) != null) await _handleLaunchLink(link);
+        }
+      } finally {
+        _checkingSignal = false;
       }
     });
+  }
+
+  Future<void> _handleLaunchLink(String value) async {
+    final link = GameLaunchLink.parse(value);
+    final context = navigatorKey.currentContext;
+    if (link == null || context == null || _handlingLaunch) return;
+    _handlingLaunch = true;
+    try {
+      final auth = AuthService();
+      final bloc = context.read<GameBloc>();
+      final repository = bloc.repository;
+      bool connected() => context.mounted && !bloc.isClosed && SelectedServer.server != null &&
+          auth.activeServerId == link.serverId &&
+          repository is GameRepositoryImpl &&
+          repository.apiDataSource != null &&
+          auth.activeOrigin == AuthService.canonicalOrigin(repository.apiDataSource!.baseUrl) &&
+          identical(bloc.repository, repository);
+
+      final check = await checkGameLaunch<Game>(
+        connected: connected,
+        lookup: () async {
+          final games = await (repository as GameRepositoryImpl).apiDataSource!.fetchGames();
+          for (final candidate in games) {
+            if (candidate.id == link.gameId) return GameStorageService().loadGameWithInstallPath(candidate);
+          }
+          return null;
+        },
+      );
+      final game = check.game;
+      final failure = switch (check.failure) {
+        GameLaunchFailure.disconnected => 'Connect to the server that sent this request and try again.',
+        GameLaunchFailure.changed => 'The server connection changed. Try again.',
+        GameLaunchFailure.notFound => 'This game is not available on the connected server.',
+        GameLaunchFailure.unavailable => 'Could not verify the game on the connected server.',
+        null => null,
+      };
+      if (!context.mounted) return;
+      if (failure != null) {
+        await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+          title: const Text('Cannot launch game'),
+          content: Text(failure),
+          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close'))],
+        ));
+        return;
+      }
+      final confirmed = await GameLaunchPopup.instance.show(game!);
+      if (confirmed == true) {
+        if (connected() && !bloc.isClosed) {
+          if (link.gameServerId == null) {
+            bloc.add(LaunchGame(link.gameId, verifiedGame: game, expectedServerId: link.serverId, expectedRepository: repository));
+          } else {
+            try {
+              final launcher = bloc.launcherService;
+              if (launcher == null) throw Exception('Game launcher is unavailable.');
+              await launcher.joinSelectedServer(game, link.gameServerId!, isCurrent: connected);
+            } catch (error) {
+              if (context.mounted) {
+                await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+                  title: const Text('Cannot join server'),
+                  content: Text(error.toString().replaceFirst('Exception: ', '')),
+                  actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close'))],
+                ));
+              }
+            }
+          }
+        } else if (context.mounted) {
+          await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+            title: const Text('Cannot launch game'),
+            content: const Text('The server connection changed. Try again.'),
+            actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close'))],
+          ));
+        }
+      }
+    } finally {
+      _handlingLaunch = false;
+    }
   }
 
   @override
@@ -290,7 +426,7 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
 
     showItem.addListener((event) async {
       if (event is tray.MenuItemClickedEvent) {
-        await windowManager.show();
+        await _trayWindow.showFromTray();
         await windowManager.focus();
       }
     });
@@ -303,7 +439,7 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
     });
     trayIcon.addListener((event) async {
       if (event is tray.TrayIconClickedEvent || event is tray.TrayIconDoubleClickedEvent) {
-        await windowManager.show();
+        await _trayWindow.showFromTray();
         await windowManager.focus();
       }
     });
@@ -348,9 +484,7 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
     final closeToTray = await _settingsService.getCloseToTray();
 
     if (closeToTray) {
-      // Hide window instead of closing - keep tray icon and app running
-      await windowManager.hide();
-      // On macOS, the app will keep running with just the tray icon
+      await _trayWindow.closeToTray();
     } else {
       // Actually exit the application
       _disposeSystemTray();

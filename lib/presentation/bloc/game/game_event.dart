@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/entities/game.dart';
+import '../../../domain/repositories/game_repository.dart';
 
 abstract class GameEvent extends Equatable {
   const GameEvent();
@@ -22,11 +23,14 @@ class LoadGames extends GameEvent {
 
 class LaunchGame extends GameEvent {
   final String gameId;
+  final Game? verifiedGame;
+  final String? expectedServerId;
+  final GameRepository? expectedRepository;
 
-  const LaunchGame(this.gameId);
+  const LaunchGame(this.gameId, {this.verifiedGame, this.expectedServerId, this.expectedRepository});
 
   @override
-  List<Object?> get props => [gameId];
+  List<Object?> get props => [gameId, verifiedGame, expectedServerId, expectedRepository];
 }
 
 class StopGame extends GameEvent {

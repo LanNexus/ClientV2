@@ -743,7 +743,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   onChanged: _updateCloseToTray,
                   title: const Text('Close to System Tray'),
                   subtitle: Text(
-                    'When enabled, closing the window will minimize to the system tray instead of exiting the application. Right-click the tray icon to access the menu.',
+                    'When enabled, closing the window hides it in the system tray instead of exiting the application. Right-click the tray icon to access the menu.',
                     style: textTheme.bodySmall?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                     ),

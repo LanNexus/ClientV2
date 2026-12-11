@@ -9,6 +9,7 @@ import '../../../domain/repositories/game_repository.dart';
 import '../../../data/repositories/game_repository_impl.dart';
 import '../../../data/services/game_launcher_service.dart';
 import '../../../data/services/app_settings_service.dart';
+import '../../../data/services/auth_service.dart';
 import '../../../core/utils/app_logger.dart';
 import '../../widgets/cached_network_image.dart';
 import 'game_event.dart';
@@ -289,6 +290,11 @@ class GameBloc extends Bloc<GameEvent, GameState> {
   }
 
   Future<void> _onLaunchGame(LaunchGame event, Emitter<GameState> emit) async {
+    if (event.expectedServerId != null &&
+        (AuthService().activeServerId != event.expectedServerId || !identical(repository, event.expectedRepository))) {
+      emit(const GameError('The server connection changed. Try again.'));
+      return;
+    }
     // Preserve current game list for restoring after error
     List<Game>? currentGames;
     if (state is GameLoaded) {
@@ -300,8 +306,8 @@ class GameBloc extends Bloc<GameEvent, GameState> {
       // the API response and has all fields (including gameServerId) intact.
       // Only fall back to repository.getGameById when the game isn't in state,
       // so we still pick up the locally-stored installPath via the service.
-      Game? game;
-      if (state is GameLoaded) {
+      Game? game = event.verifiedGame;
+      if (game == null && state is GameLoaded) {
         try {
           game = (state as GameLoaded).games.firstWhere(
             (g) => g.id == event.gameId || g.gameID == event.gameId,

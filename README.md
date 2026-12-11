@@ -43,6 +43,32 @@ For a release build, use `flutter build linux` and replace `debug` with
 `release` in the launcher path. Reinstall the launcher after moving the build
 directory, since it refers to the bundle by its absolute path.
 
+To open games from the web interface, register the rebuilt desktop entry and
+select it as the protocol handler:
+
+```bash
+xdg-mime default cloud.lanNexus.desktop x-scheme-handler/lannexus
+```
+
+Windows installs register the protocol through the installer. AppImage users
+need a desktop integration tool that registers its protocol handler. macOS
+protocol handling is not yet supported.
+
+The desktop app must already be connected to the server that generated the
+link. It verifies the game against that server's current catalog and shows a
+two-second cancellation window before launching. The link contains no credentials; the launch uses
+the desktop app's own session, which can differ from the browser session.
+Server-detail Join links additionally identify the selected game server. After
+the cancellation window the client verifies that server's current connection,
+validates its IP and port, and runs the game's Join script with those values.
+The Join script and a reachable running server are required; failures do not
+fall back to Play. This flow has not been verified with a deployed game.
+
+Closing with **Close to System Tray** enabled hides the window while the app
+continues running in the system tray. On KDE Wayland, a tray activation requests that KDE restore the matching
+launcher process's window. KDE controls whether the tray icon is shown directly
+or in its overflow; its system-tray settings can change that placement.
+
 ### Linux AppImage
 
 Build the portable x86-64 AppImage with:

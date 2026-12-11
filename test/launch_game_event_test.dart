@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:lannexus/data/datasources/api_game_datasource.dart';
 import 'package:lannexus/data/services/umu_launcher_service.dart';
 import 'package:lannexus/data/services/game_launcher_service.dart';
 import 'package:lannexus/data/services/game_storage_service.dart';
@@ -24,8 +27,180 @@ class _RecordingScripts extends JsScriptExecutorService {
   }
 }
 
+class _SelectedServerApi extends ApiGameDataSource {
+  _SelectedServerApi() : super(baseUrl: 'https://example.test');
+  String? script = 'verifiedJoin();';
+  final requests = <String>[];
+  final connectionRequested = Completer<void>();
+  Completer<GameServerInfo>? pending;
+
+  @override
+  Future<String?> fetchGameJoinScript(String gameId) async {
+    requests.add('script:$gameId');
+    return script;
+  }
+
+  @override
+  Future<GameServerInfo> fetchGameServerConnection(
+    String gameId,
+    String serverId, {
+    bool verifiedSelection = false,
+  }) async {
+    requests.add('connection:$gameId:$serverId:$verifiedSelection');
+    if (!connectionRequested.isCompleted) connectionRequested.complete();
+    if (pending != null) return pending!.future;
+    return GameServerInfo(
+      id: serverId,
+      gameId: gameId,
+      ipAddress: '10.0.0.42',
+      serverPort: 2302,
+      status: 'running',
+    );
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('selected server port is a JavaScript number', () {
+    expect(
+      buildScriptContextDeclarations({
+        'gameServerIp': '10.0.0.42',
+        'gameServerPort': 2302,
+      }),
+      'let gameServerIp = "10.0.0.42";\nlet gameServerPort = 2302',
+    );
+    expect(
+      buildScriptContextDeclarations({'gameServerPort': ''}),
+      'let gameServerPort = ""',
+    );
+  });
+
+  test(
+    'selected server join verifies and injects its fresh endpoint',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final api = _SelectedServerApi();
+      final scripts = _RecordingScripts();
+      final launcher = GameLauncherService(
+        scripts,
+        repository: GameRepositoryImpl(
+          GameDataSource(),
+          GameStorageService(),
+          ImageCacheService(),
+          apiDataSource: api,
+        ),
+      );
+      addTearDown(() {
+        launcher.dispose();
+        api.dispose();
+      });
+      await launcher.joinSelectedServer(
+        Game(id: 'game', name: 'Example', installPath: '/games/example'),
+        '12',
+        isCurrent: () => true,
+      );
+      expect(api.requests, ['script:game', 'connection:game:12:true']);
+      expect(scripts.script, 'verifiedJoin();');
+      expect(scripts.context?['gameServerIp'], '10.0.0.42');
+      expect(scripts.context?['gameServerPort'], 2302);
+    },
+  );
+
+  test('selected Steam join never falls back to Play', () async {
+    SharedPreferences.setMockInitialValues({});
+    final api = _SelectedServerApi();
+    final scripts = _RecordingScripts();
+    final launcher = GameLauncherService(
+      scripts,
+      repository: GameRepositoryImpl(
+        GameDataSource(),
+        GameStorageService(),
+        ImageCacheService(),
+        apiDataSource: api,
+      ),
+    );
+    addTearDown(() {
+      launcher.dispose();
+      api.dispose();
+    });
+    await launcher.joinSelectedServer(
+      Game(id: 'game', name: 'Example', type: 'steam', gameID: '123'),
+      '12',
+      isCurrent: () => true,
+    );
+    expect(scripts.script, 'verifiedJoin();');
+  });
+
+  test('missing Join script prevents selected-server launch', () async {
+    SharedPreferences.setMockInitialValues({});
+    final api = _SelectedServerApi()..script = null;
+    final scripts = _RecordingScripts();
+    final launcher = GameLauncherService(
+      scripts,
+      repository: GameRepositoryImpl(
+        GameDataSource(),
+        GameStorageService(),
+        ImageCacheService(),
+        apiDataSource: api,
+      ),
+    );
+    addTearDown(() {
+      launcher.dispose();
+      api.dispose();
+    });
+    await expectLater(
+      launcher.joinSelectedServer(
+        Game(id: 'game', name: 'Example'),
+        '12',
+        isCurrent: () => true,
+      ),
+      throwsA(isA<Exception>()),
+    );
+    expect(api.requests, ['script:game']);
+    expect(scripts.script, isNull);
+  });
+
+  test(
+    'selected server join rejects a changed connection before executing',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final api = _SelectedServerApi()..pending = Completer<GameServerInfo>();
+      final scripts = _RecordingScripts();
+      final launcher = GameLauncherService(
+        scripts,
+        repository: GameRepositoryImpl(
+          GameDataSource(),
+          GameStorageService(),
+          ImageCacheService(),
+          apiDataSource: api,
+        ),
+      );
+      addTearDown(() {
+        launcher.dispose();
+        api.dispose();
+      });
+      var current = true;
+      final result = launcher.joinSelectedServer(
+        Game(id: 'game', name: 'Example', installPath: '/games/example'),
+        '12',
+        isCurrent: () => current,
+      );
+      await api.connectionRequested.future;
+      current = false;
+      api.pending!.complete(
+        const GameServerInfo(
+          id: '12',
+          gameId: 'game',
+          ipAddress: '10.0.0.42',
+          serverPort: 2302,
+          status: 'running',
+        ),
+      );
+      await expectLater(result, throwsA(isA<Exception>()));
+      expect(scripts.script, isNull);
+    },
+  );
 
   test('builds Steam rungameid URI with encoded launch options', () {
     expect(
@@ -148,7 +323,7 @@ void main() {
     expect(scripts.script, 'join server script');
     expect(scripts.context?['installPath'], '/games/quake');
     expect(scripts.context?['gameServerIp'], '10.0.0.20');
-    expect(scripts.context?['gameServerPort'], '27015');
+    expect(scripts.context?['gameServerPort'], 27015);
   });
 
   test('joining a server passes its invite to the join script', () async {

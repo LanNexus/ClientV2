@@ -7,6 +7,8 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter/services.dart';
 import 'package:sip_ua/sip_ua.dart';
 import '../widgets/custom_title_bar.dart';
+import '../widgets/game_launch_countdown.dart';
+import '../providers/game_launch_popup.dart';
 import '../widgets/microphone_error_listener.dart';
 import '../../domain/entities/game.dart';
 import '../providers/avatar_config_provider.dart';
@@ -50,6 +52,7 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
   @override
   void initState() {
     super.initState();
+    GameLaunchPopup.instance.attach(this);
     WidgetsBinding.instance.addObserver(this);
     unawaited(_ringtonePlayer.setReleaseMode(ReleaseMode.loop));
     unawaited(_sipBackend.initialize());
@@ -77,6 +80,7 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
 
   @override
   void dispose() {
+    GameLaunchPopup.instance.detach(this);
     print('TitleBarShell.dispose: DISPOSING title bar shell!');
     WidgetsBinding.instance.removeObserver(this);
     _incomingCallAlertSubscription?.cancel();
@@ -665,6 +669,7 @@ class TitleBarShellState extends State<TitleBarShell> with WidgetsBindingObserve
                       ),
                     ),
                   ),
+                  const GameLaunchPopupLayer(),
                 ],
               ),
             ),
