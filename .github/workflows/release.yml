@@ -62,7 +62,7 @@ jobs:
             "",
             "hooks:",
             "  postPackage:",
-            "    - command: dart run desktop_updater:release sign --release \"`$env:DESKTOP_UPDATER_RELEASE_FILE\" --public-key-id $signingKeyId --private-key-env DESKTOP_UPDATER_RELEASE_PRIVATE_KEY",
+            "    - command: dart run desktop_updater:release sign --release `"`$env:DESKTOP_UPDATER_RELEASE_FILE`" --public-key-id $signingKeyId --private-key-env DESKTOP_UPDATER_RELEASE_PRIVATE_KEY",
             "      platforms: [windows]"
           )
           $configLines | Set-Content -Path $configPath -Encoding UTF8
