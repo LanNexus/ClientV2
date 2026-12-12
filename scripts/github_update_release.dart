@@ -118,6 +118,7 @@ Future<void> runGithubUpdateRelease(
       artifactJson is! Map ||
       artifactJson['url'] != expectedUrl ||
       descriptor.artifact.kind != 'zip' ||
+      descriptor.install.strategy != 'wholeDirectoryReplace' ||
       descriptor.artifact.url.toString() != expectedUrl) {
     throw const FormatException('Release metadata mismatch.');
   }

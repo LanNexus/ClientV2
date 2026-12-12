@@ -2,6 +2,35 @@
 
 A Flutter application for discovering and launching games on your local area network.
 
+## GitHub Updates
+
+The Windows release workflow publishes a signed update index, release descriptor,
+and application ZIP as GitHub Release assets. The repository must be public so
+the app can download them without credentials. Before making a private repository
+public, review its current contents and Git history for secrets.
+
+1. Add the base64-encoded 32-byte Ed25519 seed as the Actions repository secret
+  `UPDATE_SIGNING_KEY`. Keep a secure backup and reuse the same key for every
+  release. The existing `dart run scripts/generate_update_keypair.dart` command
+  can create a key if needed; its output contains the private key.
+2. Optionally set the Actions repository variable `UPDATE_SIGNING_KEY_ID` before
+  the first release. Its default is `stable-2026`; do not change it or the key
+  without a planned trust migration.
+3. Ensure the `pubspec.yaml` version has a build number, commit the release
+  changes, and push a matching tag such as `v2.1.3+23`. The first automatic run
+  stops because there is no existing GitHub update feed.
+4. In Actions, run the **release** workflow manually from that tag with
+  **initialize_feed** enabled. Subsequent matching tags publish automatically.
+5. Download and extract the Windows ZIP from the first GitHub release to install
+  a build that trusts the new feed. Older installations still use the previous
+  update host and require a manual reinstall for this migration.
+
+Each new Windows release must be the repository's latest stable release and
+include all three update assets. Publishing an unrelated release as latest will
+interrupt update discovery. Releases are serialized, and the workflow verifies
+the previous index with the configured key before signing the next one. Linux and
+macOS update packages are not published by this workflow.
+
 ## Features
 
 - 🎮 **Game Library Management** - Browse and manage your game collection

@@ -661,9 +661,7 @@ class _SettingsPageState extends State<SettingsPage> {
             child: ListTile(
               leading: const Icon(Icons.logout),
               title: const Text('Sign out'),
-              subtitle: const Text(
-                'Remove the saved sign-in for this server.',
-              ),
+              subtitle: const Text('Remove the saved sign-in for this server.'),
               onTap: () => context.sidebarShellState?.signOut(),
             ),
           ),

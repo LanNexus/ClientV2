@@ -118,7 +118,7 @@ void main() {
         platform: 'windows',
         channel: 'stable',
         artifactUrl: Uri.parse('$baseUrl/LAN-Nexus-$version-windows.zip'),
-        installStrategy: 'replace',
+        installStrategy: 'wholeDirectoryReplace',
       ),
     );
     releaseFile = result.releaseFile;
@@ -220,6 +220,10 @@ void main() {
       {...original, 'version': '1.2.4'},
       {...original, 'buildNumber': 11},
       {...original, 'channel': 'beta'},
+      {
+        ...original,
+        'install': {'strategy': 'replace'},
+      },
       {...original}..remove('channel'),
       {
         ...original,

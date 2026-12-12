@@ -21,7 +21,10 @@ class UpdateCheckerWidget extends StatefulWidget {
   /// URL to the app-archive.json manifest on the cloud server.
   final String cloudManifestUrl;
 
-  const UpdateCheckerWidget({super.key, this.cloudManifestUrl = AppUpdateService.defaultCloudManifestUrl});
+  const UpdateCheckerWidget({
+    super.key,
+    this.cloudManifestUrl = AppUpdateService.defaultCloudManifestUrl,
+  });
 
   @override
   State<UpdateCheckerWidget> createState() => _UpdateCheckerWidgetState();
@@ -131,7 +134,9 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
       if (!_hasPendingUpdate(controller)) return;
       SharedPreferences.getInstance().then((prefs) {
         final skipped = prefs.getString(_skippedVersionKey);
-        if (skipped != null && skipped == controller.appVersion && !controller.skipUpdate) {
+        if (skipped != null &&
+            skipped == controller.appVersion &&
+            !controller.skipUpdate) {
           controller.makeSkipUpdate();
         }
       });
@@ -158,7 +163,9 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
     });
 
     try {
-      final lanBase = SelectedServer.ipAddress != null ? 'http://${SelectedServer.ipAddress}' : 'http://lannexus.local';
+      final lanBase = SelectedServer.ipAddress != null
+          ? 'http://${SelectedServer.ipAddress}'
+          : 'http://lannexus.local';
       final service = AppUpdateService();
       final controller = await service.getTrustedController(
         lanBaseUrl: lanBase,
@@ -189,24 +196,41 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
     if (_errorMessage != null) {
       return Container(
         padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(
+          color: colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(12),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(Icons.system_update_alt_outlined, color: colorScheme.primary),
+                Icon(
+                  Icons.system_update_alt_outlined,
+                  color: colorScheme.primary,
+                ),
                 const SizedBox(width: 12),
-                Text('Software Updates', style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                Text(
+                  'Software Updates',
+                  style: textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 16),
             Container(
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: colorScheme.errorContainer, borderRadius: BorderRadius.circular(8)),
+              decoration: BoxDecoration(
+                color: colorScheme.errorContainer,
+                borderRadius: BorderRadius.circular(8),
+              ),
               child: Row(
                 children: [
-                  Icon(Icons.error_outline, color: colorScheme.onErrorContainer),
+                  Icon(
+                    Icons.error_outline,
+                    color: colorScheme.onErrorContainer,
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -220,7 +244,12 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
                           ),
                         ),
                         const SizedBox(height: 4),
-                        Text(_errorMessage!, style: textTheme.bodySmall?.copyWith(color: colorScheme.onErrorContainer)),
+                        Text(
+                          _errorMessage!,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onErrorContainer,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -230,7 +259,9 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
             const SizedBox(height: 12),
             Text(
               'To enable updates, configure the app-archive.json URL.\nSee UPDATER_SETUP.md for details.',
-              style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+              style: textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
             ),
           ],
         ),
@@ -244,26 +275,43 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
         // Manual check button
         Container(
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(12)),
+          decoration: BoxDecoration(
+            color: colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(12),
+          ),
           child: Row(
             children: [
-              Icon(Icons.system_update_alt_outlined, color: colorScheme.primary),
+              Icon(
+                Icons.system_update_alt_outlined,
+                color: colorScheme.primary,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Software Updates', style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                    Text(
+                      'Software Updates',
+                      style: textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                     if (_activeSourceUrl != null) ...[
                       const SizedBox(height: 2),
                       Row(
                         children: [
-                          Icon(Icons.dns_outlined, size: 12, color: colorScheme.onSurfaceVariant),
+                          Icon(
+                            Icons.dns_outlined,
+                            size: 12,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
                           const SizedBox(width: 4),
                           Flexible(
                             child: Text(
                               _activeSourceUrl!,
-                              style: textTheme.labelSmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                              style: textTheme.labelSmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                              ),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -274,16 +322,24 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
                 ),
               ),
               FilledButton.tonal(
-                onPressed: _isManuallyChecking ? null : _manuallyCheckForUpdates,
+                onPressed: _isManuallyChecking
+                    ? null
+                    : _manuallyCheckForUpdates,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (_isManuallyChecking)
-                      const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
                     else
                       const Icon(Icons.refresh, size: 18),
                     const SizedBox(width: 8),
-                    Text(_isManuallyChecking ? 'Checking...' : 'Check for Updates'),
+                    Text(
+                      _isManuallyChecking ? 'Checking...' : 'Check for Updates',
+                    ),
                   ],
                 ),
               ),
@@ -321,12 +377,17 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
                         SizedBox(
                           width: 16,
                           height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: colorScheme.onSurfaceVariant),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
                         ),
                         const SizedBox(width: 12),
                         Text(
                           'Checking for updates…',
-                          style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                          style: textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ],
                     ),
@@ -336,19 +397,28 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
                 // Update available but skipped
                 if (skipped) {
                   return Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
                     decoration: BoxDecoration(
                       color: colorScheme.surfaceContainerLow,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.update_disabled_outlined, color: colorScheme.onSurfaceVariant, size: 20),
+                        Icon(
+                          Icons.update_disabled_outlined,
+                          color: colorScheme.onSurfaceVariant,
+                          size: 20,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             'Update skipped',
-                            style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
+                            style: textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         ),
                         TextButton(
@@ -375,7 +445,11 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.error_outline, color: colorScheme.onErrorContainer, size: 20),
+                        Icon(
+                          Icons.error_outline,
+                          color: colorScheme.onErrorContainer,
+                          size: 20,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Column(
@@ -393,7 +467,9 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
                                 '${state.error}',
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: textTheme.bodySmall?.copyWith(color: colorScheme.onErrorContainer),
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: colorScheme.onErrorContainer,
+                                ),
                               ),
                             ],
                           ),
@@ -413,11 +489,18 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.check_circle_outline, color: colorScheme.primary, size: 20),
+                        Icon(
+                          Icons.check_circle_outline,
+                          color: colorScheme.primary,
+                          size: 20,
+                        ),
                         const SizedBox(width: 8),
                         Text(
                           "You're up to date!",
-                          style: textTheme.bodySmall?.copyWith(color: colorScheme.primary, fontWeight: FontWeight.w600),
+                          style: textTheme.bodySmall?.copyWith(
+                            color: colorScheme.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ],
                     ),

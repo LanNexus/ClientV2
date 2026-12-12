@@ -6,38 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
-/// Service for managing application updates using desktop_updater
-///
-/// CONFIGURATION INSTRUCTIONS:
-/// ---------------------------
-/// Before using this service, you need to:
-///
-/// 1. Create and host app-archive.json:
-///    Host a JSON file at a public URL with release descriptors.
-///    Example structure:
-///    ```json
-///    {
-///      "schemaVersion": 3,
-///      "appName": "LAN Nexus",
-///      "items": [
-///        {
-///          "version": "2.1.0",
-///          "buildNumber": 17,
-///          "channel": "stable",
-///          "mandatory": false,
-///          "release": "https://deploy.lannexus.cloud/releases/2.1.0/windows/release.json",
-///          "platform": "windows"
-///        }
-///      ]
-///    }
-///    ```
-///
-/// 2. Build and prepare updates:
-///    ```bash
-///    dart run desktop_updater:release publish --platform windows
-///    ```
-///
-/// For more info: https://pub.dev/packages/desktop_updater
+/// Manages signed application updates from the LAN or GitHub Releases.
 class AppUpdateService {
   static final AppUpdateService _instance = AppUpdateService._internal();
   factory AppUpdateService() => _instance;
@@ -48,8 +17,11 @@ class AppUpdateService {
   static final _recoveryStore = _FileUpdateRecoveryStore();
 
   static const _expectedPackageId = 'online.lan-nexus';
-  static const _trustedReleasePublicKeysJson = String.fromEnvironment('UPDATE_TRUSTED_PUBLIC_KEYS_JSON');
-  static const defaultCloudManifestUrl = 'https://github.com/LanNexus/ClientV2/releases/latest/download/app-archive.json';
+  static const _trustedReleasePublicKeysJson = String.fromEnvironment(
+    'UPDATE_TRUSTED_PUBLIC_KEYS_JSON',
+  );
+  static const defaultCloudManifestUrl =
+      'https://github.com/LanNexus/ClientV2/releases/latest/download/app-archive.json';
 
   Uri? _activeManifestUrl;
 
@@ -57,7 +29,7 @@ class AppUpdateService {
   String? get activeSourceUrl => _activeManifestUrl?.toString();
 
   /// Creates a controller that prefers LAN-hosted `app-archive.json` and
-  /// falls back to cloud when LAN is unavailable.
+  /// falls back to GitHub when LAN is unavailable.
   ///
   /// [lanBaseUrl] is tried first (e.g. "http://lannexus.local" or a discovered
   /// server IP). Pass null to always use [cloudManifestUrl].
@@ -65,7 +37,10 @@ class AppUpdateService {
     String? lanBaseUrl,
     String cloudManifestUrl = defaultCloudManifestUrl,
   }) async {
-    final selectedManifest = await _resolveManifestUrl(cloudManifestUrl: cloudManifestUrl, lanBaseUrl: lanBaseUrl);
+    final selectedManifest = await _resolveManifestUrl(
+      cloudManifestUrl: cloudManifestUrl,
+      lanBaseUrl: lanBaseUrl,
+    );
     _activeManifestUrl = selectedManifest;
     _controller = _createController(selectedManifest);
     return _controller!;
@@ -90,11 +65,16 @@ class AppUpdateService {
     }
 
     final decodedKeys = jsonDecode(_trustedReleasePublicKeysJson);
-    if (decodedKeys is! Map<String, dynamic> || decodedKeys.values.any((value) => value is! String)) {
-      throw const FormatException('UPDATE_TRUSTED_PUBLIC_KEYS_JSON must be a JSON object of key IDs to base64 keys.');
+    if (decodedKeys is! Map<String, dynamic> ||
+        decodedKeys.values.any((value) => value is! String)) {
+      throw const FormatException(
+        'UPDATE_TRUSTED_PUBLIC_KEYS_JSON must be a JSON object of key IDs to base64 keys.',
+      );
     }
 
-    final trustedReleasePublicKeys = decodedKeys.map((key, value) => MapEntry(key, value as String));
+    final trustedReleasePublicKeys = decodedKeys.map(
+      (key, value) => MapEntry(key, value as String),
+    );
     return DesktopUpdaterController(
       appArchiveUrl: appArchiveUrl,
       expectedPackageId: _expectedPackageId,
@@ -107,7 +87,10 @@ class AppUpdateService {
   /// Check if controller is initialized
   bool get isInitialized => _controller != null;
 
-  Future<Uri> _resolveManifestUrl({required String cloudManifestUrl, String? lanBaseUrl}) async {
+  Future<Uri> _resolveManifestUrl({
+    required String cloudManifestUrl,
+    String? lanBaseUrl,
+  }) async {
     final cloudUri = Uri.parse(cloudManifestUrl);
     final lanBase = lanBaseUrl?.trim();
     if (lanBase == null || lanBase.isEmpty) {
@@ -129,7 +112,9 @@ class AppUpdateService {
 
   Future<bool> _isManifestUsable(Uri manifestUri) async {
     try {
-      final response = await _httpClient.get(manifestUri).timeout(const Duration(seconds: 3));
+      final response = await _httpClient
+          .get(manifestUri)
+          .timeout(const Duration(seconds: 3));
       if (response.statusCode != 200) return false;
 
       final decoded = jsonDecode(response.body);
@@ -156,12 +141,10 @@ class AppUpdateService {
   static const _localization = DesktopUpdateLocalization(
     updateAvailableText: "Update Available",
     newVersionAvailableText: "{} {} is available",
-    newVersionLongText:
-        "New version is ready to download. Click the button below to start downloading. This will download {} MB of data.",
+    newVersionLongText: "New version is ready to download. Click the button below to start downloading. This will download {} MB of data.",
     restartText: "Restart to Update",
     warningTitleText: "Restart Required",
-    restartWarningText:
-        "A restart is required to complete the update installation.\nAny unsaved changes will be lost. Would you like to restart now?",
+    restartWarningText: "A restart is required to complete the update installation.\nAny unsaved changes will be lost. Would you like to restart now?",
     warningCancelText: "Not Now",
     warningConfirmText: "Restart",
   );
@@ -169,7 +152,9 @@ class AppUpdateService {
 
 class _FileUpdateRecoveryStore implements UpdateRecoveryStore {
   @override
-  Future<UpdateInstallRecoveryMarker?> readPendingInstall({required String channel}) async {
+  Future<UpdateInstallRecoveryMarker?> readPendingInstall({
+    required String channel,
+  }) async {
     final file = await _fileFor(channel);
     final backup = File('${file.path}.bak');
     final source = await file.exists() ? file : backup;
@@ -200,7 +185,9 @@ class _FileUpdateRecoveryStore implements UpdateRecoveryStore {
   Future<void> writePendingInstall(UpdateInstallRecoveryMarker marker) async {
     final file = await _fileFor(marker.channel);
     final backup = File('${file.path}.bak');
-    final temporary = File('${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp');
+    final temporary = File(
+      '${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
+    );
     final json = jsonEncode({
       'createdAt': marker.createdAt.toUtc().toIso8601String(),
       'packageVersion': marker.packageVersion,
@@ -224,7 +211,9 @@ class _FileUpdateRecoveryStore implements UpdateRecoveryStore {
       await temporary.rename(file.path);
       if (await backup.exists()) await backup.delete();
     } catch (_) {
-      if (!await file.exists() && await backup.exists()) await backup.rename(file.path);
+      if (!await file.exists() && await backup.exists()) {
+        await backup.rename(file.path);
+      }
       rethrow;
     }
   }
@@ -239,8 +228,12 @@ class _FileUpdateRecoveryStore implements UpdateRecoveryStore {
 
   Future<File> _fileFor(String channel) async {
     final appDirectory = await getApplicationSupportDirectory();
-    final encodedChannel = base64Url.encode(utf8.encode(channel)).replaceAll('=', '');
-    final directory = Directory(path.join(appDirectory.path, 'update_recovery'));
+    final encodedChannel = base64Url
+        .encode(utf8.encode(channel))
+        .replaceAll('=', '');
+    final directory = Directory(
+      path.join(appDirectory.path, 'update_recovery'),
+    );
     await directory.create(recursive: true);
     return File(path.join(directory.path, 'pending_$encodedChannel.json'));
   }
