@@ -5,12 +5,22 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      initialize_feed:
+        description: Initialize a new GitHub update feed when no previous feed exists
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: windows-update-release
+  cancel-in-progress: false
 
 jobs:
   publish-windows-update:
     runs-on: windows-latest
     permissions:
-      contents: read
+      contents: write
 
     steps:
       - uses: actions/checkout@v6
@@ -30,54 +40,72 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Write private desktop_updater config
+      - name: Check release and previous feed
         shell: pwsh
         env:
-          UPDATE_BASE_URL: ${{ vars.UPDATE_BASE_URL }}
-          UPDATER_SFTP_HOST: ${{ secrets.UPDATER_SFTP_HOST }}
-          UPDATER_SFTP_PORT: ${{ secrets.UPDATER_SFTP_PORT }}
-          UPDATER_SFTP_REMOTE_PATH: ${{ secrets.UPDATER_SFTP_REMOTE_PATH }}
-          UPDATER_SFTP_USERNAME: ${{ secrets.UPDATER_SFTP_USERNAME }}
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-          UPDATE_SIGNING_KEY_ID: ${{ vars.UPDATE_SIGNING_KEY_ID }}
+          INITIALIZE_FEED: ${{ inputs.initialize_feed }}
         run: |
-          if (-not $env:UPDATE_BASE_URL) { throw 'Missing repository variable: UPDATE_BASE_URL' }
-          if (-not $env:UPDATER_SFTP_HOST) { throw 'Missing secret: UPDATER_SFTP_HOST' }
-          if (-not $env:UPDATER_SFTP_REMOTE_PATH) { throw 'Missing secret: UPDATER_SFTP_REMOTE_PATH' }
-          if (-not $env:UPDATER_SFTP_USERNAME) { throw 'Missing secret: UPDATER_SFTP_USERNAME' }
-          if (-not $env:UPDATE_SIGNING_KEY) { throw 'Missing secret: UPDATE_SIGNING_KEY' }
+          $ErrorActionPreference = 'Stop'
+          $versionText = (Select-String -Path pubspec.yaml -Pattern '^version:\s*(\S+)\s*$').Matches.Groups[1].Value
+          if ($versionText -notmatch '^(\d+\.\d+\.\d+)\+(\d+)$') { throw 'Expected a stable pubspec version with a build number.' }
+          $version = $Matches[1]
+          $build = $Matches[2]
+          $tag = "v$versionText"
+          if ($env:GITHUB_REF_TYPE -ne 'tag' -or $env:GITHUB_REF_NAME -ne $tag) { throw "Run this workflow from tag $tag." }
 
-          $sftpPort = if ($env:UPDATER_SFTP_PORT) { $env:UPDATER_SFTP_PORT } else { '22' }
-          $signingKeyId = if ($env:UPDATE_SIGNING_KEY_ID) { $env:UPDATE_SIGNING_KEY_ID } else { 'stable-2026' }
-          $configPath = Join-Path $env:RUNNER_TEMP 'desktop_updater.private.yaml'
-          $configLines = @(
-            "updates:",
-            "  baseUrl: $env:UPDATE_BASE_URL",
-            "",
-            "sftp:",
-            "  host: $env:UPDATER_SFTP_HOST",
-            "  port: $sftpPort",
-            "  remotePath: $env:UPDATER_SFTP_REMOTE_PATH",
-            "  username: $env:UPDATER_SFTP_USERNAME",
-            "",
-            "hooks:",
-            "  postPackage:",
-            "    - command: dart run desktop_updater:release sign --release `"%DESKTOP_UPDATER_RELEASE_FILE%`" --public-key-id $signingKeyId --private-key-env DESKTOP_UPDATER_RELEASE_PRIVATE_KEY",
-            "      platforms: [windows]"
-          )
-          $configLines | Set-Content -Path $configPath -Encoding UTF8
+          $repository = Invoke-RestMethod "https://api.github.com/repos/$env:GITHUB_REPOSITORY"
+          if ($repository.private -ne $false) { throw 'Update downloads require a public GitHub repository.' }
 
-          "DESKTOP_UPDATER_CONFIG=$configPath" >> $env:GITHUB_ENV
+          $previous = Join-Path $env:RUNNER_TEMP 'previous-app-archive.json'
+          try {
+            Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/app-archive.json" -OutFile $previous
+          } catch {
+            if ([int]$_.Exception.Response.StatusCode -ne 404) { throw }
+            if ($env:INITIALIZE_FEED -ne 'true') { throw 'No existing GitHub update feed found. For the first release, run this workflow manually from the version tag with initialize_feed enabled.' }
+            $previous = '-'
+          }
+          "RELEASE_VERSION=$version" >> $env:GITHUB_ENV
+          "RELEASE_BUILD=$build" >> $env:GITHUB_ENV
+          "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+          "PREVIOUS_INDEX=$previous" >> $env:GITHUB_ENV
 
-      - name: Validate release configuration
+      - name: Prepare trusted update key
+        shell: pwsh
         env:
-          DESKTOP_UPDATER_SFTP_PRIVATE_KEY: ${{ secrets.DESKTOP_UPDATER_SFTP_PRIVATE_KEY }}
-          DESKTOP_UPDATER_SFTP_PASSWORD: ${{ secrets.DESKTOP_UPDATER_SFTP_PASSWORD }}
-        run: dart run desktop_updater:release doctor --platform windows --config "$env:DESKTOP_UPDATER_CONFIG"
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_SIGNING_KEY_ID: ${{ vars.UPDATE_SIGNING_KEY_ID || 'stable-2026' }}
+        run: |
+          $defines = Join-Path $env:RUNNER_TEMP 'update-defines.json'
+          dart run scripts/github_update_release.dart key $defines
+          if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the update signing key.' }
+          "UPDATE_DEFINES=$defines" >> $env:GITHUB_ENV
 
-      - name: Publish windows release
+      - name: Build Windows app
+        shell: pwsh
+        run: |
+          flutter build windows --release --dart-define-from-file="$env:UPDATE_DEFINES"
+          if ($LASTEXITCODE -ne 0) { throw 'Windows build failed.' }
+
+      - name: Package and sign update
+        shell: pwsh
         env:
-          DESKTOP_UPDATER_SFTP_PRIVATE_KEY: ${{ secrets.DESKTOP_UPDATER_SFTP_PRIVATE_KEY }}
-          DESKTOP_UPDATER_SFTP_PASSWORD: ${{ secrets.DESKTOP_UPDATER_SFTP_PASSWORD }}
-          DESKTOP_UPDATER_RELEASE_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-        run: dart run desktop_updater:release publish --platform windows --config "$env:DESKTOP_UPDATER_CONFIG"
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_SIGNING_KEY_ID: ${{ vars.UPDATE_SIGNING_KEY_ID || 'stable-2026' }}
+        run: |
+          $artifact = "LAN-Nexus-$env:RELEASE_VERSION-windows.zip"
+          $artifactUrl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE_TAG/$artifact"
+          dart run desktop_updater:package --input build/windows/x64/runner/Release --output dist/github-update --package-id online.lan-nexus --app-name LAN-Nexus --version "$env:RELEASE_VERSION" --build-number "$env:RELEASE_BUILD" --platform windows --channel stable --artifact-url "$artifactUrl" --install-strategy wholeDirectoryReplace
+          if ($LASTEXITCODE -ne 0) { throw 'Update packaging failed.' }
+          dart run scripts/github_update_release.dart sign dist/github-update "$env:GITHUB_REPOSITORY" "$env:RELEASE_TAG" "$env:RELEASE_VERSION" "$env:RELEASE_BUILD" "$env:PREVIOUS_INDEX"
+          if ($LASTEXITCODE -ne 0) { throw 'Update signing or previous feed verification failed.' }
+
+      - name: Publish GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $artifact = "dist/github-update/LAN-Nexus-$env:RELEASE_VERSION-windows.zip"
+          gh release create "$env:RELEASE_TAG" "$artifact" dist/github-update/release.json dist/github-update/app-archive.json --verify-tag --draft --title "$env:RELEASE_TAG" --generate-notes
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create the draft GitHub release.' }
+          gh release edit "$env:RELEASE_TAG" --draft=false --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Could not publish the draft GitHub release.' }

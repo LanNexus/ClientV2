@@ -21,7 +21,7 @@ class UpdateCheckerWidget extends StatefulWidget {
   /// URL to the app-archive.json manifest on the cloud server.
   final String cloudManifestUrl;
 
-  const UpdateCheckerWidget({super.key, this.cloudManifestUrl = 'https://deploy.lannexus.cloud/app-archive.json'});
+  const UpdateCheckerWidget({super.key, this.cloudManifestUrl = AppUpdateService.defaultCloudManifestUrl});
 
   @override
   State<UpdateCheckerWidget> createState() => _UpdateCheckerWidgetState();

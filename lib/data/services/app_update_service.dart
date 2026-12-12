@@ -49,6 +49,7 @@ class AppUpdateService {
 
   static const _expectedPackageId = 'online.lan-nexus';
   static const _trustedReleasePublicKeysJson = String.fromEnvironment('UPDATE_TRUSTED_PUBLIC_KEYS_JSON');
+  static const defaultCloudManifestUrl = 'https://github.com/LanNexus/ClientV2/releases/latest/download/app-archive.json';
 
   Uri? _activeManifestUrl;
 
@@ -62,7 +63,7 @@ class AppUpdateService {
   /// server IP). Pass null to always use [cloudManifestUrl].
   Future<DesktopUpdaterController> getTrustedController({
     String? lanBaseUrl,
-    String cloudManifestUrl = 'https://deploy.lannexus.cloud/app-archive.json',
+    String cloudManifestUrl = defaultCloudManifestUrl,
   }) async {
     final selectedManifest = await _resolveManifestUrl(cloudManifestUrl: cloudManifestUrl, lanBaseUrl: lanBaseUrl);
     _activeManifestUrl = selectedManifest;
@@ -119,7 +120,7 @@ class AppUpdateService {
       userInfo: lanUri.userInfo,
       host: lanUri.host,
       port: lanUri.hasPort ? lanUri.port : null,
-      path: cloudUri.path,
+      path: '/app-archive.json',
     );
 
     final usable = await _isManifestUsable(localManifestUri);

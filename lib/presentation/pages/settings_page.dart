@@ -1446,9 +1446,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         const SizedBox(height: 24),
         // Update Checker Widget
-        const UpdateCheckerWidget(
-          cloudManifestUrl: 'https://deploy.lannexus.cloud/app-archive.json',
-        ),
+        const UpdateCheckerWidget(),
       ],
     );
   }
