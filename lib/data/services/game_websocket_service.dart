@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
@@ -15,6 +16,8 @@ class GameWebSocketService {
   final _syncRequests = StreamController<void>.broadcast();
   final _scheduleSyncRequests = StreamController<void>.broadcast();
   final _trackingEvents = StreamController<Map<String, dynamic>>.broadcast();
+  final _playerSnapshots = StreamController<Map<String, dynamic>?>.broadcast();
+  final Map<int, String> _playerSubscriptions = {};
   WebSocket? _socket;
   StreamSubscription<dynamic>? _subscription;
   Timer? _reconnectTimer;
@@ -40,18 +43,62 @@ class GameWebSocketService {
   Stream<void> get syncRequests => _syncRequests.stream;
   Stream<void> get scheduleSyncRequests => _scheduleSyncRequests.stream;
   Stream<Map<String, dynamic>> get trackingEvents => _trackingEvents.stream;
+  Stream<Map<String, dynamic>?> get playerSnapshots => _playerSnapshots.stream;
   bool get isConnected => _connected;
   bool get isConnecting => _connecting;
   DateTime? get connectedAt => _connectedAt;
   DateTime? get lastDisconnectedAt => _lastDisconnectedAt;
   String? get lastDisconnectReason => _lastDisconnectReason;
 
-  bool sendTracking(String operation, {required String runId, required String gameId}) {
-    if (!const {'tracking:start', 'tracking:heartbeat', 'tracking:stop'}.contains(operation)) {
-      throw ArgumentError.value(operation, 'operation', 'Unknown game tracking operation');
+  void subscribeServerPlayers(String gameId, int serverId) {
+    if (_disposed) return;
+    _playerSubscriptions[serverId] = gameId;
+    debugPrint(
+      'Discord join: watching game server $serverId (socket ready: $_connected)',
+    );
+    _sendPlayerSubscription(
+      'server:players:subscribe',
+      serverId,
+      gameId: gameId,
+    );
+  }
+
+  void unsubscribeServerPlayers(int serverId) {
+    if (_playerSubscriptions.remove(serverId) == null) return;
+    _sendPlayerSubscription('server:players:unsubscribe', serverId);
+  }
+
+  void _sendPlayerSubscription(String type, int serverId, {String? gameId}) {
+    final socket = _socket;
+    if (!_connected || socket == null || socket.readyState != WebSocket.open)
+      return;
+    socket.add(
+      jsonEncode({
+        'type': type,
+        'payload': {'serverId': serverId, if (gameId != null) 'gameId': gameId},
+      }),
+    );
+  }
+
+  bool sendTracking(
+    String operation, {
+    required String runId,
+    required String gameId,
+  }) {
+    if (!const {
+      'tracking:start',
+      'tracking:heartbeat',
+      'tracking:stop',
+    }.contains(operation)) {
+      throw ArgumentError.value(
+        operation,
+        'operation',
+        'Unknown game tracking operation',
+      );
     }
     final socket = _socket;
-    if (!_connected || socket == null || socket.readyState != WebSocket.open) return false;
+    if (!_connected || socket == null || socket.readyState != WebSocket.open)
+      return false;
     socket.add(
       jsonEncode({
         'type': operation,
@@ -73,11 +120,16 @@ class GameWebSocketService {
       final token = await sessionToken();
       if (_disposed || _stopped || generation != _generation) return;
       if (token == null) {
-        _lost(generation, 'Reconnect to the LAN server to restore live updates.', retry: false);
+        _lost(
+          generation,
+          'Reconnect to the LAN server to restore live updates.',
+          retry: false,
+        );
         return;
       }
       final origin = Uri.parse(baseUrl);
-      if ((origin.scheme != 'http' && origin.scheme != 'https') || origin.userInfo.isNotEmpty) {
+      if ((origin.scheme != 'http' && origin.scheme != 'https') ||
+          origin.userInfo.isNotEmpty) {
         throw const FormatException('Invalid LAN server origin');
       }
       client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
@@ -107,11 +159,17 @@ class GameWebSocketService {
         cancelOnError: true,
       );
       _readyTimeout = Timer(const Duration(seconds: 10), () {
-        _lost(generation, 'Server did not confirm the live game connection; retrying.');
+        _lost(
+          generation,
+          'Server did not confirm the live game connection; retrying.',
+        );
       });
     } catch (error) {
       // Transport errors may contain credential-bearing headers. Never log them.
-      _lost(generation, 'Could not connect live game updates securely; retrying.');
+      _lost(
+        generation,
+        'Could not connect live game updates securely; retrying.',
+      );
     } finally {
       client?.close(force: true);
       if (generation == _generation && _socket == null) _connecting = false;
@@ -121,10 +179,14 @@ class GameWebSocketService {
   Future<WebSocket> _upgrade(HttpClient client, Uri url, String token) async {
     // WebSocket.connect follows HTTP redirects. Build the upgrade explicitly so
     // a LAN server can never redirect a credential-bearing request elsewhere.
-    final request = await client.getUrl(url).timeout(const Duration(seconds: 12));
+    final request = await client
+        .getUrl(url)
+        .timeout(const Duration(seconds: 12));
     request.followRedirects = false;
     final random = Random.secure();
-    final nonce = base64Encode(List<int>.generate(16, (_) => random.nextInt(256)));
+    final nonce = base64Encode(
+      List<int>.generate(16, (_) => random.nextInt(256)),
+    );
     request.headers
       ..set(HttpHeaders.authorizationHeader, 'Bearer $token')
       ..set(HttpHeaders.connectionHeader, 'Upgrade')
@@ -132,16 +194,26 @@ class GameWebSocketService {
       ..set('Sec-WebSocket-Key', nonce)
       ..set('Sec-WebSocket-Version', '13');
     final response = await request.close().timeout(const Duration(seconds: 12));
-    final expected = base64Encode(sha1.convert(utf8.encode('${nonce}258EAFA5-E914-47DA-95CA-C5AB0DC85B11')).bytes);
-    final connection = response.headers[HttpHeaders.connectionHeader]?.join(',').toLowerCase().split(',');
+    final expected = base64Encode(
+      sha1
+          .convert(utf8.encode('${nonce}258EAFA5-E914-47DA-95CA-C5AB0DC85B11'))
+          .bytes,
+    );
+    final connection = response.headers[HttpHeaders.connectionHeader]
+        ?.join(',')
+        .toLowerCase()
+        .split(',');
     if (response.statusCode != HttpStatus.switchingProtocols ||
-        response.headers.value(HttpHeaders.upgradeHeader)?.toLowerCase() != 'websocket' ||
+        response.headers.value(HttpHeaders.upgradeHeader)?.toLowerCase() !=
+            'websocket' ||
         connection == null ||
         !connection.any((value) => value.trim() == 'upgrade') ||
         response.headers.value('Sec-WebSocket-Accept') != expected ||
         response.headers.value('Sec-WebSocket-Protocol') != null ||
         response.headers.value('Sec-WebSocket-Extensions') != null) {
-      throw const WebSocketException('Server rejected the live game WebSocket upgrade');
+      throw const WebSocketException(
+        'Server rejected the live game WebSocket upgrade',
+      );
     }
     return WebSocket.fromUpgradedSocket(
       await response.detachSocket(),
@@ -153,7 +225,8 @@ class GameWebSocketService {
   void _receive(int generation, dynamic message) {
     if (_disposed || _stopped || generation != _generation) return;
     try {
-      if (message is! String) throw const FormatException('Expected text WebSocket event');
+      if (message is! String)
+        throw const FormatException('Expected text WebSocket event');
       final event = jsonDecode(message);
       if (event is! Map<String, dynamic> || event['type'] is! String) {
         throw const FormatException('Invalid WebSocket event envelope');
@@ -167,9 +240,42 @@ class GameWebSocketService {
         _attempts = 0;
         _connectedAt = DateTime.now();
         _lastDisconnectReason = null;
+        for (final entry in _playerSubscriptions.entries) {
+          _sendPlayerSubscription(
+            'server:players:subscribe',
+            entry.key,
+            gameId: entry.value,
+          );
+        }
         // A fresh snapshot covers events missed before auth or while disconnected.
         _syncRequests.add(null);
         _scheduleSyncRequests.add(null);
+      } else if (type == 'server:players:snapshot') {
+        final payload = event['payload'];
+        if (!_connected ||
+            payload is! Map<String, dynamic> ||
+            payload['serverId'] is! int ||
+            payload['gameId'] is! String ||
+            payload['players'] is! List ||
+            (payload['players'] as List).any(
+              (player) => player is! Map || player['name'] is! String,
+            )) {
+          _playerSnapshots.add(null);
+          debugPrint('Discord join: invalid player snapshot received');
+          throw const FormatException('Invalid server players snapshot');
+        }
+        if (_playerSubscriptions[payload['serverId']] == payload['gameId']) {
+          debugPrint(
+            'Discord join: player snapshot received for server ${payload['serverId']}',
+          );
+          _playerSnapshots.add(payload);
+        } else {
+          debugPrint(
+            'Discord join: ignored player snapshot for an unwatched server',
+          );
+        }
+      } else if (type.startsWith('server:players:')) {
+        debugPrint('Discord join: server player event $type');
       } else if (type == 'tracking:ack' || type == 'tracking:error') {
         final payload = event['payload'];
         if (!_connected ||
@@ -182,7 +288,9 @@ class GameWebSocketService {
           throw const FormatException('Invalid game tracking response');
         }
         _trackingEvents.add({'type': type, 'payload': payload});
-      } else if (type == 'game:created' || type == 'game:updated' || type == 'game:deleted') {
+      } else if (type == 'game:created' ||
+          type == 'game:updated' ||
+          type == 'game:deleted') {
         final payload = event['payload'];
         if (!_connected ||
             payload is! Map<String, dynamic> ||
@@ -230,6 +338,7 @@ class GameWebSocketService {
     if (socket != null) unawaited(socket.close());
     _connecting = false;
     _connected = false;
+    _playerSnapshots.add(null);
     _connectedAt = null;
     _lastDisconnectedAt = DateTime.now();
     _lastDisconnectReason = reason;
@@ -238,7 +347,10 @@ class GameWebSocketService {
       _stopped = true;
       return;
     }
-    final milliseconds = min(30000, reconnectDelay.inMilliseconds * (1 << min(_attempts++, 5)));
+    final milliseconds = min(
+      30000,
+      reconnectDelay.inMilliseconds * (1 << min(_attempts++, 5)),
+    );
     _reconnectTimer = Timer(Duration(milliseconds: milliseconds), () {
       _reconnectTimer = null;
       if (!_stopped && !_disposed) unawaited(connect());
@@ -257,6 +369,7 @@ class GameWebSocketService {
     _socket = null;
     _connecting = false;
     _connected = false;
+    if (!_playerSnapshots.isClosed) _playerSnapshots.add(null);
     _connectedAt = null;
     _lastDisconnectedAt = DateTime.now();
     _lastDisconnectReason = 'Disconnected';
@@ -273,6 +386,7 @@ class GameWebSocketService {
       _syncRequests.close(),
       _scheduleSyncRequests.close(),
       _trackingEvents.close(),
+      _playerSnapshots.close(),
     ]);
   }
 }

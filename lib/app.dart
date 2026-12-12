@@ -20,6 +20,7 @@ import 'data/services/app_settings_service.dart';
 import 'data/services/js_script_executor_service.dart';
 import 'data/services/game_launcher_service.dart';
 import 'data/services/game_session_tracking_service.dart';
+import 'data/services/discord_game_presence_service.dart';
 import 'presentation/bloc/game/game_bloc.dart';
 import 'presentation/bloc/game/game_event.dart';
 import 'presentation/bloc/game/game_state.dart';
@@ -86,6 +87,7 @@ class MyApp extends StatefulWidget {
 
 class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserver {
   final AppSettingsService _settingsService = AppSettingsService();
+  late final DiscordGamePresenceService _discordPresence;
   final TrayWindowController _trayWindow = TrayWindowController(
     hide: windowManager.hide,
     show: () => windowManager.show(),
@@ -123,6 +125,9 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
   @override
   void initState() {
     super.initState();
+    _discordPresence = DiscordGamePresenceService(
+      onJoinGame: (link) => unawaited(_handleLaunchLink(link.toJoinUri())),
+    )..start();
     windowManager.addListener(this);
     WidgetsBinding.instance.addObserver(this);
     _initSystemTray();
@@ -312,6 +317,7 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
   void dispose() {
     _signalCheckTimer?.cancel();
     _systemThemeSubscription?.cancel();
+    unawaited(_discordPresence.dispose());
     windowManager.removeListener(this);
     _disposeSystemTray();
     WidgetsBinding.instance.removeObserver(this);
@@ -596,6 +602,8 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
               sessionTracker = GameSessionTrackingService(
                 baseUrl: baseUrl,
                 webSocketService: apiDataSource?.webSocketService,
+                discordPresence: _discordPresence,
+                serverName: () => SelectedServer.server?.serverName,
                 onGameStopped: (game) async {
                   await launcherService?.executeStopScript(game);
                   await launcherService?.unassignGameKeyIfNeeded(game.id);
@@ -605,6 +613,8 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
               // Offline mode - use dummy URL, tracker will still work for local PID monitoring
               sessionTracker = GameSessionTrackingService(
                 baseUrl: 'http://offline',
+                discordPresence: _discordPresence,
+                serverName: () => SelectedServer.server?.serverName,
                 onGameStopped: (game) async {
                   await launcherService?.executeStopScript(game);
                   await launcherService?.unassignGameKeyIfNeeded(game.id);

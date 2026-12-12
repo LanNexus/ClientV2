@@ -31,6 +31,32 @@ flutter pub get
 flutter run -d windows  # or macos, linux
 ```
 
+### Discord Rich Presence
+
+Discord Rich Presence uses the LAN Nexus application ID by default. To use a
+different Discord application, supply its ID when building or running:
+
+```bash
+flutter run -d linux --dart-define=DISCORD_APPLICATION_ID=YOUR_APPLICATION_ID
+```
+
+Discord controls the bold activity heading using the application's name in the
+Developer Portal; it cannot be changed per server through Rich Presence. Set it
+to `LAN Nexus` there instead of `login`. The connected server and game names are
+shown in the activity details. The game icon URL is sent to Discord, whose image
+proxy must be able to access it publicly without authentication; local files and
+private LAN URLs cannot be displayed. If there is no usable game icon URL, the
+optional `lan_nexus` Rich Presence art asset is used as a fallback.
+
+Use the same `--dart-define` with `flutter build` for release builds. LAN Nexus
+shares the server name, game name, icon URL, and elapsed time of the most recently
+detected running library game with the local Discord desktop client, including
+games started outside LAN Nexus. The presence clears when no tracked games remain; set the ID to an empty
+value to disable presence for a build. Discord controls who can see your
+activity. The package is GPL-3.0 licensed. On macOS, the current app sandbox
+prevents access to Discord's IPC socket, so presence is not available with the
+existing sandbox configuration.
+
 On Linux, build and register the desktop launcher to show the app icon in
 Wayland taskbars:
 

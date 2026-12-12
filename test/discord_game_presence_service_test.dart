@@ -1,0 +1,201 @@
+import 'dart:async';
+
+import 'package:dart_discord_presence/dart_discord_presence.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lannexus/data/services/discord_game_presence_service.dart';
+
+class FakeDiscordClient extends DiscordRPC {
+  FakeDiscordClient({this.failConnection = false, this.connectionGate});
+
+  final bool failConnection;
+  final Completer<void>? connectionGate;
+  bool connected = false;
+  bool disposed = false;
+  int clears = 0;
+  String? initializedApplicationId;
+  final List<DiscordPresence> presences = [];
+
+  @override
+  bool get isConnected => connected;
+
+  @override
+  Future<void> initialize(String applicationId) async {
+    initializedApplicationId = applicationId;
+    await connectionGate?.future;
+    if (failConnection) throw StateError('Discord unavailable');
+    connected = true;
+  }
+
+  @override
+  Future<void> setPresence(DiscordPresence presence) async {
+    presences.add(presence);
+  }
+
+  @override
+  Future<void> clearPresence() async {
+    clears++;
+  }
+
+  @override
+  Future<void> dispose() async {
+    disposed = true;
+    connected = false;
+  }
+}
+
+void main() {
+  testWidgets('uses the LAN Nexus Discord application ID by default', (
+    tester,
+  ) async {
+    final client = FakeDiscordClient();
+    final service = DiscordGamePresenceService(
+      available: true,
+      createClient: () => client,
+    );
+    service.updateGame('Portal');
+    await tester.pump();
+    expect(client.initializedApplicationId, '1569704982041596055');
+    await service.dispose();
+  });
+
+  testWidgets('does not connect without an application ID', (tester) async {
+    var creations = 0;
+    final service = DiscordGamePresenceService(
+      applicationId: '',
+      available: true,
+      createClient: () {
+        creations++;
+        return FakeDiscordClient();
+      },
+    );
+    service.updateGame('Portal');
+    await tester.pump();
+    expect(creations, 0);
+    await service.dispose();
+  });
+
+  testWidgets('publishes the latest game and clears when it ends', (
+    tester,
+  ) async {
+    final client = FakeDiscordClient();
+    final service = DiscordGamePresenceService(
+      applicationId: '123',
+      available: true,
+      createClient: () => client,
+    );
+    final start = DateTime.utc(2026, 1, 1);
+    service.updateGame(
+      'Portal',
+      serverName: 'LAN Party',
+      gameIconUrl: 'https://example.com/portal.png',
+      startTime: start,
+    );
+    await tester.pump();
+    expect(client.presences.single.details, 'LAN Party');
+    expect(client.presences.single.state, 'Portal');
+    expect(
+      client.presences.single.largeAsset?.effectiveKey,
+      'https://example.com/portal.png',
+    );
+    expect(client.presences.single.largeAsset?.text, 'Portal');
+    expect(
+      client.presences.single.timestamps?.start,
+      start.millisecondsSinceEpoch ~/ 1000,
+    );
+    service.updateGame('Half-Life', startTime: start);
+    await tester.pump();
+    expect(client.presences.last.details, 'Half-Life');
+    service.updateGame(null);
+    await tester.pump();
+    expect(client.clears, 1);
+    await service.dispose();
+    expect(client.disposed, isTrue);
+  });
+
+  testWidgets(
+    'retries failed connections and restores presence after disconnect',
+    (tester) async {
+      final clients = [
+        FakeDiscordClient(failConnection: true),
+        FakeDiscordClient(),
+        FakeDiscordClient(),
+      ];
+      var attempts = 0;
+      final service = DiscordGamePresenceService(
+        applicationId: '123',
+        available: true,
+        retryInterval: const Duration(seconds: 1),
+        createClient: () => clients[attempts++],
+      );
+      service.updateGame('Portal');
+      await tester.pump();
+      expect(clients.first.disposed, isTrue);
+      await tester.pump(const Duration(seconds: 1));
+      expect(clients[1].presences.single.details, 'Portal');
+      clients[1].connected = false;
+      await tester.pump(const Duration(seconds: 1));
+      expect(clients[1].disposed, isTrue);
+      expect(clients[2].presences.single.details, 'Portal');
+      await service.dispose();
+    },
+  );
+
+  testWidgets('updates the server and falls back when artwork is not a URL', (
+    tester,
+  ) async {
+    final client = FakeDiscordClient();
+    final service = DiscordGamePresenceService(
+      applicationId: '123',
+      available: true,
+      createClient: () => client,
+    );
+    service.updateGame(
+      'Portal',
+      serverName: 'First',
+      gameIconUrl: '/local/icon.png',
+    );
+    await tester.pump();
+    expect(client.presences.single.details, 'First');
+    expect(client.presences.single.state, 'Portal');
+    expect(client.presences.single.largeAsset?.effectiveKey, 'lan_nexus');
+
+    service.updateGame(
+      'Portal',
+      serverName: 'Second',
+      gameIconUrl: 'https://example.com/icon.png',
+    );
+    await tester.pump();
+    expect(client.presences.last.details, 'Second');
+    expect(client.presences.last.state, 'Portal');
+    expect(
+      client.presences.last.largeAsset?.effectiveKey,
+      'https://example.com/icon.png',
+    );
+
+    service.updateGame('Portal');
+    await tester.pump();
+    expect(client.presences.last.details, 'Portal');
+    expect(client.presences.last.state, isNull);
+    await service.dispose();
+  });
+
+  testWidgets('does not publish a game that ended during connection', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final client = FakeDiscordClient(connectionGate: gate);
+    final service = DiscordGamePresenceService(
+      applicationId: '123',
+      available: true,
+      createClient: () => client,
+    );
+    service.updateGame('Portal');
+    await tester.pump();
+    service.updateGame(null);
+    gate.complete();
+    await tester.pump();
+    expect(client.presences, isEmpty);
+    expect(client.clears, 1);
+    await service.dispose();
+  });
+}

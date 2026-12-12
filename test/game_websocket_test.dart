@@ -89,7 +89,7 @@ class _LanServer {
       socket.listen((raw) {
         final message = jsonDecode(raw as String) as Map<String, dynamic>;
         trackingMessages.add(message);
-        if (acknowledgeTracking) {
+        if (acknowledgeTracking && (message['type'] as String).startsWith('tracking:')) {
           final payload = message['payload'] as Map<String, dynamic>;
           socket.add(
             jsonEncode({
@@ -207,6 +207,32 @@ void main() {
         sessionToken: token ?? () async => 'desktop-session',
         reconnectDelay: const Duration(milliseconds: 20),
       );
+
+  test('player subscriptions follow readiness, reconnect and unsubscribe', () async {
+    final socket = service();
+    addTearDown(socket.dispose);
+    final snapshots = <Map<String, dynamic>?>[];
+    final subscription = socket.playerSnapshots.listen(snapshots.add);
+    addTearDown(subscription.cancel);
+    socket.subscribeServerPlayers('game-id', 12);
+    await socket.connect();
+    await _until(() => server.trackingMessages.isNotEmpty);
+    expect(server.trackingMessages.first, {
+      'type': 'server:players:subscribe',
+      'payload': {'gameId': 'game-id', 'serverId': 12},
+    });
+    server.event('server:players:snapshot', {
+      'gameId': 'game-id', 'serverId': 12,
+      'players': [{'name': 'Player', 'score': null}],
+    });
+    await _until(() => snapshots.isNotEmpty);
+    expect(snapshots.last?['serverId'], 12);
+    await server.sockets.last.close();
+    await _until(() => snapshots.contains(null));
+    await _until(() => server.trackingMessages.where((message) => message['type'] == 'server:players:subscribe').length == 2);
+    socket.unsubscribeServerPlayers(12);
+    await _until(() => server.trackingMessages.last['type'] == 'server:players:unsubscribe');
+  });
 
   test('process run identity survives reload but distinguishes PID reuse, machines, players and games', () {
     String identity({

@@ -266,6 +266,7 @@ class GameLauncherService {
   /// Launch a game using its play script (JS)
   /// If no play script exists, falls back to direct exe launch or platform URL
   Future<void> launchGame(Game game) async {
+    _sessionTracker?.clearJoinedGameServer();
     // External platform games are launched by their platform client.
     if (!game.isDownloadable) {
       if (game.platformType == 'steam') {
@@ -336,6 +337,7 @@ class GameLauncherService {
     String? verifiedServerId,
     bool Function()? isCurrent,
   }) async {
+    _sessionTracker?.clearJoinedGameServer();
     final repository = _repository;
     final api = repository is GameRepositoryImpl
         ? repository.apiDataSource
@@ -379,12 +381,21 @@ class GameLauncherService {
       serverInfo = await api.fetchGameServerConnection(game.id, serverId);
     }
 
+    final username = await _getCurrentUsername();
+    checkSelection();
     await _executePlayScript(
       game.copyWith(playScript: script),
       serverInfo: serverInfo,
       allowSteamFallback: false,
       beforeExecution: isCurrent == null ? null : checkSelection,
     );
+    final gameServerId = int.tryParse(serverInfo?.id ?? '');
+    if (gameServerId != null &&
+        gameServerId > 0 &&
+        identical(_repository, repository) &&
+        (isCurrent == null || isCurrent())) {
+      _sessionTracker?.watchJoinedGameServer(game.id, gameServerId, username);
+    }
   }
 
   /// Execute the game's stop script (JS) after the game has stopped

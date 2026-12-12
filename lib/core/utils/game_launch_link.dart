@@ -5,6 +5,70 @@ class GameLaunchLink {
 
   const GameLaunchLink(this.gameId, this.serverId, {this.gameServerId});
 
+  String? toDiscordJoinSecret() {
+    if (gameServerId == null) return null;
+    final link = Uri(
+      scheme: 'lannexus',
+      host: 'join',
+      queryParameters: {
+        'game': gameId,
+        'server': serverId,
+        'gameServer': gameServerId!,
+      },
+    ).toString();
+    final validated = parse(link);
+    if (validated == null) return null;
+    final gameHex = validated.gameId.codeUnits
+        .map((unit) => unit.toRadixString(16).padLeft(2, '0'))
+        .join();
+    final serverNumber = validated.gameServerId!;
+    final secret =
+        '2${validated.serverId.replaceAll('-', '')}'
+        '${serverNumber.length.toString().padLeft(2, '0')}$serverNumber$gameHex';
+    return secret.length <= 128 ? secret : null;
+  }
+
+  static GameLaunchLink? fromDiscordJoinSecret(String secret) {
+    if (secret.length > 128 ||
+        !RegExp(r'^2[0-9a-f]{32}[0-9]{2}[0-9a-f]+$').hasMatch(secret)) {
+      return null;
+    }
+    final serverHex = secret.substring(1, 33);
+    final numberLength = int.parse(secret.substring(33, 35));
+    if (numberLength < 1 ||
+        numberLength > 16 ||
+        secret.length < 35 + numberLength + 2)
+      return null;
+    final number = secret.substring(35, 35 + numberLength);
+    final gameHex = secret.substring(35 + numberLength);
+    if (!RegExp(r'^[0-9]+$').hasMatch(number) || gameHex.length.isOdd)
+      return null;
+    final game = String.fromCharCodes([
+      for (var index = 0; index < gameHex.length; index += 2)
+        int.parse(gameHex.substring(index, index + 2), radix: 16),
+    ]);
+    final server =
+        '${serverHex.substring(0, 8)}-${serverHex.substring(8, 12)}-'
+        '${serverHex.substring(12, 16)}-${serverHex.substring(16, 20)}-${serverHex.substring(20)}';
+    return parse(
+      Uri(
+        scheme: 'lannexus',
+        host: 'join',
+        queryParameters: {'game': game, 'server': server, 'gameServer': number},
+      ).toString(),
+    );
+  }
+
+  String toJoinUri() => Uri(
+    scheme: 'lannexus',
+    host: 'join',
+    queryParameters: {
+      'game': gameId,
+      'server': serverId,
+      'gameServer': gameServerId!,
+    },
+  ).toString();
+
   static GameLaunchLink? parse(String value) {
     final link = Uri.tryParse(value);
     if (link == null ||

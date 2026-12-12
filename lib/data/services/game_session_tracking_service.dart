@@ -5,17 +5,22 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../../core/utils/game_launch_link.dart';
 import '../../domain/entities/game.dart';
 import 'auth_service.dart';
 import 'app_settings_service.dart';
+import 'discord_game_presence_service.dart';
 import 'game_run_tracking_service.dart';
 import 'game_process_identity.dart';
 import 'game_websocket_service.dart';
+import 'game_server_membership_service.dart';
 import 'steam_game_tracking_service.dart';
 
 /// Represents an active game session being tracked
 class GameSession {
   final String gameId;
+  final String gameName;
+  final String? gameIconUrl;
   final int pid;
   final DateTime startTime;
   final List<String> executableNames;
@@ -26,6 +31,8 @@ class GameSession {
 
   GameSession({
     required this.gameId,
+    required this.gameName,
+    this.gameIconUrl,
     required this.pid,
     required this.startTime,
     required this.executableNames,
@@ -40,12 +47,17 @@ class GameSessionTrackingService {
   String baseUrl;
   GameRunTrackingService? _reporter;
   GameWebSocketService? _webSocketService;
+  GameServerMembershipService? _serverMembership;
+  String? _watchedGameId;
   final Set<String> _reportedRuns = {};
   int _monitorGeneration = 0;
   bool _disposed = false;
   bool _checkingProcesses = false;
   final SteamGameTrackingService _steamTracker = SteamGameTrackingService();
   final Future<void> Function(Game game)? onGameStopped;
+  final DiscordGamePresenceService _discordPresence;
+  final bool _ownsDiscordPresence;
+  final String? Function()? _serverName;
 
   // Map of game ID to active sessions
   final Map<String, GameSession> _activeSessions = {};
@@ -75,7 +87,11 @@ class GameSessionTrackingService {
     required this.baseUrl,
     GameWebSocketService? webSocketService,
     this.onGameStopped,
-  }) {
+    DiscordGamePresenceService? discordPresence,
+    String? Function()? serverName,
+  }) : _discordPresence = discordPresence ?? DiscordGamePresenceService(),
+       _ownsDiscordPresence = discordPresence == null,
+       _serverName = serverName {
     updateConnection(baseUrl: baseUrl, webSocketService: webSocketService);
   }
 
@@ -91,13 +107,22 @@ class GameSessionTrackingService {
     ++_monitorGeneration;
     final oldReporter = _reporter;
     if (oldReporter != null) unawaited(oldReporter.dispose());
+    final oldMembership = _serverMembership;
+    _serverMembership = null;
+    _watchedGameId = null;
+    if (oldMembership != null) unawaited(oldMembership.dispose());
     this.baseUrl = baseUrl;
     _webSocketService = webSocketService;
     _reporter = null;
     _reportedRuns.clear();
     _gamesLibrary = [];
     _executableToGameMap.clear();
+    _syncDiscordPresence();
     if (webSocketService != null) {
+      _serverMembership = GameServerMembershipService(
+        socket: webSocketService,
+        onChanged: (_) => _syncDiscordPresence(),
+      );
       final auth = AuthService();
       _reporter = GameRunTrackingService(
         socket: webSocketService,
@@ -109,12 +134,29 @@ class GameSessionTrackingService {
     }
   }
 
+  bool get isJoinedGameServer => _serverMembership?.joined ?? false;
+
+  void watchJoinedGameServer(String gameId, int serverId, String username) {
+    _watchedGameId = gameId;
+    _serverMembership?.watch(
+      gameId: gameId,
+      serverId: serverId,
+      username: username,
+    );
+  }
+
+  void clearJoinedGameServer() {
+    _watchedGameId = null;
+    _serverMembership?.clear();
+  }
+
   /// Start continuous monitoring of all games
   /// Call this with your game library to enable automatic tracking
   void startMonitoring(List<Game> games) {
     if (_disposed) throw StateError('Game session tracking has been disposed');
     _gamesLibrary = games;
     _buildExecutableMap();
+    _syncDiscordPresence();
     final gameIds = games.map((game) => game.id).toSet();
     for (final session in _activeSessions.values) {
       if (gameIds.contains(session.gameId)) _reportRun(session);
@@ -579,6 +621,8 @@ class GameSessionTrackingService {
     // Create session
     final session = GameSession(
       gameId: game.id,
+      gameName: game.name,
+      gameIconUrl: game.icon,
       pid: pid,
       startTime: DateTime.now(),
       executableNames: executableNames,
@@ -587,6 +631,7 @@ class GameSessionTrackingService {
     );
 
     _activeSessions[game.id] = session;
+    _syncDiscordPresence();
 
     _reportRun(session);
 
@@ -981,6 +1026,8 @@ class GameSessionTrackingService {
 
     // Remove from active sessions
     _activeSessions.remove(session.gameId);
+    if (_watchedGameId == session.gameId) clearJoinedGameServer();
+    _syncDiscordPresence();
 
     // Fire the stop script asynchronously so a slow script cannot delay the
     // stop button or keep the UI showing the game as running.
@@ -994,6 +1041,39 @@ class GameSessionTrackingService {
       }
       if (game != null) unawaited(_runStoppedCallback(game));
     }
+  }
+
+  void _syncDiscordPresence() {
+    final remaining = _activeSessions.values.lastOrNull;
+    final game = remaining == null
+        ? null
+        : _findGameBySessionId(remaining.gameId);
+    final membership = _serverMembership;
+    final auth = AuthService();
+    final serverId = auth.activeOrigin == AuthService.canonicalOrigin(baseUrl)
+        ? auth.activeServerId
+        : null;
+    final joinSecret =
+        remaining != null &&
+            membership?.joined == true &&
+            membership?.gameId == remaining.gameId &&
+            serverId != null &&
+            membership?.serverId != null
+        ? GameLaunchLink(
+            remaining.gameId,
+            serverId,
+            gameServerId: membership!.serverId.toString(),
+          ).toDiscordJoinSecret()
+        : null;
+    _discordPresence.updateGame(
+      game?.name ?? remaining?.gameName,
+      serverName: remaining == null ? null : _serverName?.call(),
+      gameIconUrl: game?.icon ?? remaining?.gameIconUrl,
+      startTime: remaining?.startTime,
+      joinSecret: joinSecret,
+      playerCount: membership?.playerCount,
+      maxPlayers: membership?.maxPlayers,
+    );
   }
 
   Future<void> _runStoppedCallback(Game game) async {
@@ -1158,6 +1238,12 @@ class GameSessionTrackingService {
     ++_monitorGeneration;
     _processMonitorTimer?.cancel();
     _fastCheckTimer?.cancel();
+    await _serverMembership?.dispose();
+    if (_ownsDiscordPresence) {
+      await _discordPresence.dispose();
+    } else {
+      _discordPresence.updateGame(null);
+    }
     for (final session in _activeSessions.values) {
       session.monitorTimer?.cancel();
     }
