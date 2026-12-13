@@ -162,7 +162,7 @@ jobs:
 
   sign-update:
     needs: [build-linux, build-windows-update]
-    runs-on: windows-latest
+    runs-on: ubuntu-22.04
     permissions:
       contents: read
 
