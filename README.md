@@ -4,9 +4,10 @@ A Flutter application for discovering and launching games on your local area net
 
 ## GitHub Updates
 
-The release workflow publishes a Windows application ZIP, signed update index,
-and release descriptor, plus a Linux x86-64 AppImage and checksum as GitHub
-Release assets. The repository must be public so
+The release workflow publishes a signed update index and release descriptors for
+Windows and Linux, a Windows application ZIP, and a Linux x86-64 AppImage and
+checksum as GitHub Release assets. The Linux descriptor also references a ZIP
+containing the AppImage. The repository must be public so
 the app can download them without credentials. Before making a private repository
 public, review its current contents and Git history for secrets.
 
@@ -26,12 +27,13 @@ public, review its current contents and Git history for secrets.
   a build that trusts the new feed. Older installations still use the previous
   update host and require a manual reinstall for this migration.
 
-Each new Windows release must be the repository's latest stable release and
-include all three update assets. Publishing an unrelated release as latest will
+Each new release must be the repository's latest stable release and include all
+update assets for both platforms. Publishing an unrelated release as latest will
 interrupt update discovery. Releases are serialized, and the workflow verifies
-the previous index with the configured key before signing the next one. The Linux
-AppImage is a manual download, not an automatic update package. macOS packages are
-not published by this workflow.
+the previous index with the configured key before signing the next one. Linux
+users are prompted to download the new AppImage; installing it remains a manual
+step because the updater does not support replacing AppImages. macOS packages
+are not published by this workflow.
 
 ## Features
 

@@ -5,9 +5,12 @@ import 'package:desktop_updater/src/core/release_descriptor.dart';
 import 'package:desktop_updater/src/core/release_index.dart';
 import 'package:desktop_updater/src/core/release_index_signature_verifier.dart';
 import 'package:desktop_updater/src/core/release_signature_verifier.dart';
+import 'package:desktop_updater/src/core/update_client.dart';
+import 'package:desktop_updater/src/io/update_transport.dart';
 import 'package:desktop_updater/src/package/release_packager.dart';
 import 'package:desktop_updater/src/package/zip_release_packager.dart';
 import 'package:desktop_updater/src/release_cli/sign_command.dart';
+import 'package:desktop_updater/src/version_info.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 
@@ -153,6 +156,100 @@ void main() {
     expect(index.items.single.release.toString(), '$baseUrl/release.json');
     expect(index.items.single.version, version);
     expect(index.items.single.buildNumber, 10);
+  });
+
+  test('signs a combined Windows and Linux release index', () async {
+    final keys = await publicKeys();
+    final linuxInput = await Directory(path.join(temporary.path, 'linux-input'))
+        .create();
+    await File(path.join(linuxInput.path, 'LanNexus'))
+        .writeAsString('linux fixture');
+    final linuxOutput = Directory(path.join(temporary.path, 'linux-output'));
+    final linuxRelease = await const ZipReleasePackager().package(
+      ReleasePackageRequest(
+        input: linuxInput,
+        outputDirectory: linuxOutput,
+        packageId: 'online.lan-nexus',
+        appName: 'LAN-Nexus',
+        version: version,
+        buildNumber: int.parse(build),
+        platform: 'linux',
+        channel: 'stable',
+        artifactUrl: Uri.parse('$baseUrl/LAN-Nexus-$version-linux.zip'),
+        installStrategy: 'wholeDirectoryReplace',
+      ),
+    );
+
+    final previous = await previousIndex(platform: 'linux', previousBuild: 10);
+    await expectLater(
+      runGithubUpdateRelease([
+        ...signArguments(previous.path),
+        linuxOutput.path,
+      ], environment),
+      throwsFormatException,
+    );
+    final originalLinux = await readJson(linuxRelease.releaseFile);
+    await linuxRelease.releaseFile.writeAsString(
+      jsonEncode({...originalLinux, 'platform': 'windows'}),
+    );
+    await expectLater(
+      runGithubUpdateRelease([
+        ...signArguments(),
+        linuxOutput.path,
+      ], environment),
+      throwsFormatException,
+    );
+    expect((await readJson(releaseFile))['signature'], isNull);
+    expect(
+      await File(path.join(output.path, 'app-archive.json')).exists(),
+      isFalse,
+    );
+    await linuxRelease.releaseFile.writeAsString(jsonEncode(originalLinux));
+
+    await runGithubUpdateRelease([
+      ...signArguments(),
+      linuxOutput.path,
+    ], environment);
+
+    final index = ReleaseIndex.fromJson(
+      await readJson(File(path.join(output.path, 'app-archive.json'))),
+    );
+    expect(
+      await Ed25519ReleaseIndexSignatureVerifier(keys).verify(index),
+      isTrue,
+    );
+    expect(index.items.map((item) => item.platform), ['windows', 'linux']);
+    expect(index.items.last.release.toString(), '$baseUrl/release-linux.json');
+    expect(index.items.first.freshInstall, isNull);
+    expect(
+      index.items.last.freshInstall?.downloadUrl.toString(),
+      '$baseUrl/LANexus-$version-x86_64.AppImage',
+    );
+    final linuxDescriptor = ReleaseDescriptor.fromJson(
+      await readJson(linuxRelease.releaseFile),
+    );
+    expect(
+      await Ed25519ReleaseSignatureVerifier(keys).verify(linuxDescriptor),
+      isTrue,
+    );
+    final indexFile = File(path.join(output.path, 'app-archive.json'));
+    final transport = _FixtureTransport({
+      '$baseUrl/app-archive.json': indexFile,
+      '$baseUrl/release.json': releaseFile,
+      '$baseUrl/release-linux.json': linuxRelease.releaseFile,
+    });
+    for (final platform in ['windows', 'linux']) {
+      final result = await UpdateClient(
+        appArchiveUrl: Uri.parse('$baseUrl/app-archive.json'),
+        currentVersion: DesktopVersionInfo.parse('1.2.2+9'),
+        expectedPackageId: 'online.lan-nexus',
+        trustedReleasePublicKeys: keys,
+        platform: platform,
+        transport: transport,
+      ).checkForUpdate();
+      expect(result?.descriptor.platform, platform);
+      expect(result?.item.freshInstall != null, platform == 'linux');
+    }
   });
 
   test('rejects invalid prior signatures without modifying release', () async {
@@ -334,4 +431,22 @@ void main() {
       expect(await defines.exists(), isFalse);
     }
   });
+}
+
+class _FixtureTransport implements UpdateTransport {
+  _FixtureTransport(this.files);
+
+  final Map<String, File> files;
+
+  @override
+  Future<void> download(
+    Uri source,
+    File destination, {
+    void Function(int receivedBytes, int? totalBytes)? onProgress,
+    Duration? timeout,
+  }) async {
+    final file = files[source.toString()];
+    if (file == null) throw StateError('Unexpected URL: $source');
+    await file.copy(destination.path);
+  }
 }

@@ -34,7 +34,7 @@ Future<void> runGithubUpdateRelease(
 ) async {
   if (args.isEmpty ||
       (args.first == 'key' && args.length != 2) ||
-      (args.first == 'sign' && args.length != 7) ||
+      (args.first == 'sign' && args.length != 7 && args.length != 8) ||
       (args.first != 'key' && args.first != 'sign')) {
     throw const ReleaseValidationException('Invalid arguments.');
   }
@@ -90,8 +90,9 @@ Future<void> runGithubUpdateRelease(
         'Invalid previous index signature.',
       );
     }
+    final platforms = {'windows', if (args.length == 8) 'linux'};
     for (final item in previous.items.where(
-      (item) => item.platform == 'windows',
+      (item) => platforms.contains(item.platform),
     )) {
       if (item.buildNumber == null ||
           item.buildNumber! < 0 ||
@@ -109,58 +110,78 @@ Future<void> runGithubUpdateRelease(
     }
   }
 
-  final releaseFile = File(path.join(outputDirectory.path, 'release.json'));
-  final releaseJson = jsonDecode(await releaseFile.readAsString());
-  if (releaseJson is! Map<String, dynamic>) {
-    throw const ReleaseValidationException('Invalid release descriptor.');
-  }
-  final descriptor = ReleaseDescriptor.fromJson(releaseJson);
   final baseUrl = 'https://github.com/$repository/releases/download/$tag';
-  final artifactName = 'LAN-Nexus-$version-windows.zip';
-  final expectedUrl = '$baseUrl/$artifactName';
-  final artifactJson = releaseJson['artifact'];
-  if (releaseJson['packageId'] != 'online.lan-nexus' ||
-      releaseJson['platform'] != 'windows' ||
-      releaseJson['version'] != version ||
-      releaseJson['buildNumber'] != build ||
-      releaseJson['channel'] != 'stable' ||
-      artifactJson is! Map ||
-      artifactJson['url'] != expectedUrl ||
-      descriptor.artifact.kind != 'zip' ||
-      descriptor.install.strategy != 'wholeDirectoryReplace' ||
-      descriptor.artifact.url.toString() != expectedUrl) {
-    throw const ReleaseValidationException('Release metadata mismatch.');
-  }
-  final artifact = File(path.join(outputDirectory.path, artifactName));
-  if (await artifact.length() != descriptor.artifact.length ||
-      (await sha256.bind(artifact.openRead()).first).toString() !=
-          descriptor.artifact.sha256) {
-    throw const ReleaseValidationException('Release artifact mismatch.');
-  }
-  final index = ReleaseIndex(
-    schemaVersion: 3,
-    appName: descriptor.appName,
-    items: [
+  final releaseFiles = <File>[];
+  final items = <ReleaseIndexItem>[];
+  String? appName;
+  for (final (platform, directory) in [
+    ('windows', outputDirectory),
+    if (args.length == 8) ('linux', Directory(args[7])),
+  ]) {
+    final releaseFile = File(path.join(directory.path, 'release.json'));
+    final releaseJson = jsonDecode(await releaseFile.readAsString());
+    if (releaseJson is! Map<String, dynamic>) {
+      throw const ReleaseValidationException('Invalid release descriptor.');
+    }
+    final descriptor = ReleaseDescriptor.fromJson(releaseJson);
+    final artifactName = 'LAN-Nexus-$version-$platform.zip';
+    final expectedUrl = '$baseUrl/$artifactName';
+    final artifactJson = releaseJson['artifact'];
+    if (releaseJson['packageId'] != 'online.lan-nexus' ||
+        releaseJson['appName'] != 'LAN-Nexus' ||
+        releaseJson['platform'] != platform ||
+        releaseJson['version'] != version ||
+        releaseJson['buildNumber'] != build ||
+        releaseJson['channel'] != 'stable' ||
+        artifactJson is! Map ||
+        artifactJson['url'] != expectedUrl ||
+        descriptor.artifact.kind != 'zip' ||
+        descriptor.install.strategy != 'wholeDirectoryReplace' ||
+        descriptor.artifact.url.toString() != expectedUrl) {
+      throw const ReleaseValidationException('Release metadata mismatch.');
+    }
+    final artifact = File(path.join(directory.path, artifactName));
+    if (await artifact.length() != descriptor.artifact.length ||
+        (await sha256.bind(artifact.openRead()).first).toString() !=
+            descriptor.artifact.sha256) {
+      throw const ReleaseValidationException('Release artifact mismatch.');
+    }
+    appName ??= descriptor.appName;
+    releaseFiles.add(releaseFile);
+    items.add(
       ReleaseIndexItem(
         version: version,
         buildNumber: build,
-        platform: 'windows',
+        platform: platform,
         channel: 'stable',
         mandatory: false,
-        release: Uri.parse('$baseUrl/release.json'),
+        release: Uri.parse(
+          '$baseUrl/${platform == 'linux' ? 'release-linux.json' : 'release.json'}',
+        ),
+        freshInstall: platform == 'linux'
+            ? ReleaseFreshInstall(
+                downloadUrl: Uri.parse(
+                  '$baseUrl/LANexus-$version-x86_64.AppImage',
+                ),
+                message: 'Download the latest AppImage to update.',
+              )
+            : null,
       ),
-    ],
-  );
+    );
+  }
+  final index = ReleaseIndex(schemaVersion: 3, appName: appName!, items: items);
   final signedIndex = await ReleaseIndexSigner().signIndex(
     index: index,
     publicKeyId: keyId,
     privateKeyBase64: seedValue,
   );
-  await ReleaseDescriptorSigner().sign(
-    releaseFile: releaseFile,
-    publicKeyId: keyId,
-    privateKeyBase64: seedValue,
-  );
+  for (final releaseFile in releaseFiles) {
+    await ReleaseDescriptorSigner().sign(
+      releaseFile: releaseFile,
+      publicKeyId: keyId,
+      privateKeyBase64: seedValue,
+    );
+  }
   await File(path.join(outputDirectory.path, 'app-archive.json')).writeAsString(
     '${const JsonEncoder.withIndent('  ').convert(signedIndex.toJson())}\n',
   );

@@ -69,13 +69,30 @@ jobs:
           mkdir -p dist/linux-release
           cp dist/*/*-linux/*.AppImage dist/*/*-linux/*.AppImage.sha256 dist/linux-release/
 
+      - name: Package Linux update descriptor
+        shell: bash
+        run: |
+          version_text=$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml)
+          version=${version_text%%+*}
+          build=${version_text##*+}
+          appimage="dist/linux-release/LANexus-${version}-x86_64.AppImage"
+          artifact_url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/LAN-Nexus-${version}-linux.zip"
+          dart run desktop_updater:package --input "$appimage" --output dist/linux-update --package-id online.lan-nexus --app-name LAN-Nexus --version "$version" --build-number "$build" --platform linux --channel stable --artifact-url "$artifact_url" --install-strategy wholeDirectoryReplace
+
       - uses: actions/upload-artifact@v4
         with:
           name: linux-appimage
           path: dist/linux-release/*
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-update
+          path: dist/linux-update/*
+          if-no-files-found: error
+
   build-windows-update:
+    needs: build-linux
     runs-on: windows-latest
     permissions:
       contents: read
@@ -147,6 +164,12 @@ jobs:
           flutter build windows --release --dart-define-from-file="$env:UPDATE_DEFINES"
           if ($LASTEXITCODE -ne 0) { throw 'Windows build failed.' }
 
+      - name: Download Linux update package
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-update
+          path: dist/linux-update
+
       - name: Package and sign update
         shell: pwsh
         env:
@@ -157,8 +180,10 @@ jobs:
           $artifactUrl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE_TAG/$artifact"
           dart run desktop_updater:package --input build/windows/x64/runner/Release --output dist/github-update --package-id online.lan-nexus --app-name LAN-Nexus --version "$env:RELEASE_VERSION" --build-number "$env:RELEASE_BUILD" --platform windows --channel stable --artifact-url "$artifactUrl" --install-strategy wholeDirectoryReplace
           if ($LASTEXITCODE -ne 0) { throw 'Update packaging failed.' }
-          dart run scripts/github_update_release.dart sign dist/github-update "$env:GITHUB_REPOSITORY" "$env:RELEASE_TAG" "$env:RELEASE_VERSION" "$env:RELEASE_BUILD" "$env:PREVIOUS_INDEX"
+          dart run scripts/github_update_release.dart sign dist/github-update "$env:GITHUB_REPOSITORY" "$env:RELEASE_TAG" "$env:RELEASE_VERSION" "$env:RELEASE_BUILD" "$env:PREVIOUS_INDEX" dist/linux-update
           if ($LASTEXITCODE -ne 0) { throw 'Update signing or previous feed verification failed.' }
+          Copy-Item dist/linux-update/release.json dist/github-update/release-linux.json
+          Copy-Item "dist/linux-update/LAN-Nexus-$env:RELEASE_VERSION-linux.zip" dist/github-update/
 
       - name: Upload Windows update artifacts
         uses: actions/upload-artifact@v4
@@ -198,7 +223,8 @@ jobs:
           $artifact = "dist/github-update/LAN-Nexus-$($Matches[1])-windows.zip"
           $linuxArtifacts = @(Get-ChildItem dist/linux-release -File | ForEach-Object { $_.FullName })
           if ($linuxArtifacts.Count -ne 2) { throw 'Expected the Linux AppImage and checksum.' }
-          gh release create "$env:GITHUB_REF_NAME" "$artifact" @linuxArtifacts dist/github-update/release.json dist/github-update/app-archive.json --verify-tag --draft --title "$env:GITHUB_REF_NAME" --generate-notes
+          $linuxUpdate = "dist/github-update/LAN-Nexus-$($Matches[1])-linux.zip"
+          gh release create "$env:GITHUB_REF_NAME" "$artifact" $linuxUpdate @linuxArtifacts dist/github-update/release.json dist/github-update/release-linux.json dist/github-update/app-archive.json --verify-tag --draft --title "$env:GITHUB_REF_NAME" --generate-notes
           if ($LASTEXITCODE -ne 0) { throw 'Could not create the draft GitHub release.' }
           gh release edit "$env:GITHUB_REF_NAME" --draft=false --latest
           if ($LASTEXITCODE -ne 0) { throw 'Could not publish the draft GitHub release.' }
