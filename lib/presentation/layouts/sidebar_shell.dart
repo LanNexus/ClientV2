@@ -27,6 +27,7 @@ import '../../data/services/app_settings_service.dart';
 import '../../core/utils/developer_tools_state.dart';
 import '../../core/utils/app_notification_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../widgets/appimage_update_control.dart';
 import 'title_bar_shell.dart';
 
 /// Animated wrapper for sidebar items that fade and slide in/out
@@ -1553,6 +1554,10 @@ class _MandatoryUpdateOverlay extends StatelessWidget {
                   listenable: controller,
                   builder: (context, _) {
                     final state = controller.state;
+
+                    if (AppImageUpdateControl.canHandle(controller)) {
+                      return AppImageUpdateControl(controller: controller, mandatory: true);
+                    }
 
                     if (state is UpdateDownloading) {
                       final total = state.totalBytes;

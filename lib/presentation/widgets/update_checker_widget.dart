@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/services/app_update_service.dart';
 import '../../presentation/providers/server_provider.dart';
+import 'appimage_update_control.dart';
 
 /// Widget that displays update status and allows checking for updates
 ///
@@ -503,6 +504,24 @@ class _UpdateCheckerWidgetState extends State<UpdateCheckerWidget> {
                           ),
                         ),
                       ],
+                    ),
+                  );
+                }
+
+                if (AppImageUpdateControl.canHandle(_controller!)) {
+                  return Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: colorScheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: AppImageUpdateControl(
+                      key: ValueKey(_controllerKey),
+                      controller: _controller!,
+                      mandatory:
+                          state is UpdateBlockedBySupportPolicy ||
+                          (state is UpdateFreshInstallRequired &&
+                              state.mandatory),
                     ),
                   );
                 }

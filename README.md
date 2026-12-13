@@ -32,9 +32,10 @@ Each new release must be the repository's latest stable release and include all
 update assets for both platforms. Publishing an unrelated release as latest will
 interrupt update discovery. Releases are serialized, and the workflow verifies
 the previous index with the configured key before signing the next one. Linux
-users are prompted to download the new AppImage; installing it remains a manual
-step because the updater does not support replacing AppImages. macOS packages
-are not published by this workflow.
+AppImage builds can download the signed update ZIP and replace the running image
+when its directory is writable. Older builds need one manual download to gain
+this capability; manual download also remains available as a fallback. macOS
+packages are not published by this workflow.
 
 ## Features
 
