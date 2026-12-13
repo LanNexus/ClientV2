@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../data/services/reverb_websocket_service.dart';
+import '../../domain/entities/game_server_info.dart';
 
 class GameServersSection extends StatelessWidget {
   const GameServersSection({

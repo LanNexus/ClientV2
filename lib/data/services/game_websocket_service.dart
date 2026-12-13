@@ -6,7 +6,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
-/// Native LAN Nexus /ws events; no Pusher/Reverb configuration is required.
+/// Native LAN Nexus /ws events; no legacy PHP broadcast configuration is required.
 class GameWebSocketService {
   final String baseUrl;
   final Future<String?> Function() sessionToken;

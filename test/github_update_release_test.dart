@@ -15,7 +15,7 @@ import '../scripts/github_update_release.dart';
 
 void main() {
   const repository = 'example/client';
-  const tag = 'v1.2.3';
+  const tag = 'v1.2.3+10';
   const version = '1.2.3';
   const build = '10';
   const baseUrl = 'https://github.com/$repository/releases/download/$tag';
@@ -171,6 +171,26 @@ void main() {
       throwsA(isA<FileSystemException>()),
     );
   });
+
+  test(
+    'CLI reports safe validation failures without exposing the key',
+    () async {
+      final previous = await previousIndex(signingSeed: otherSeed);
+      final result = await Process.run(
+        await dartExecutable(),
+        [
+          'run',
+          'scripts/github_update_release.dart',
+          ...signArguments(previous.path),
+        ],
+        environment: {'UPDATE_SIGNING_KEY': seed},
+      );
+      expect(result.exitCode, isNot(0));
+      expect(result.stderr, contains('Invalid previous index signature.'));
+      expect('${result.stdout}${result.stderr}', isNot(contains(seed)));
+      expect('${result.stdout}${result.stderr}', isNot(contains(otherSeed)));
+    },
+  );
 
   test('rejects rollback and malformed previous versions', () async {
     for (final (priorVersion, priorBuild) in [

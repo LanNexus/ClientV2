@@ -13,12 +13,19 @@ import 'package:pub_semver/pub_semver.dart';
 Future<void> main(List<String> args) async {
   try {
     await runGithubUpdateRelease(args, Platform.environment);
+  } on ReleaseValidationException catch (error) {
+    stderr.writeln('Release operation failed: ${error.message}');
+    exitCode = 1;
   } on Object {
     stderr.writeln(
       'Release operation failed. Check arguments, signing key, and release metadata.',
     );
     exitCode = 1;
   }
+}
+
+class ReleaseValidationException extends FormatException {
+  const ReleaseValidationException(super.message);
 }
 
 Future<void> runGithubUpdateRelease(
@@ -29,18 +36,18 @@ Future<void> runGithubUpdateRelease(
       (args.first == 'key' && args.length != 2) ||
       (args.first == 'sign' && args.length != 7) ||
       (args.first != 'key' && args.first != 'sign')) {
-    throw const FormatException('Invalid arguments.');
+    throw const ReleaseValidationException('Invalid arguments.');
   }
   final seedValue = environment['UPDATE_SIGNING_KEY'];
   if (seedValue == null || seedValue.isEmpty) {
-    throw const FormatException('Missing signing key.');
+    throw const ReleaseValidationException('Missing signing key.');
   }
   final seed = base64Decode(seedValue);
   if (seed.length != 32) {
-    throw const FormatException('Invalid signing key.');
+    throw const ReleaseValidationException('Invalid signing key.');
   }
   final keyId = (environment['UPDATE_SIGNING_KEY_ID'] ?? 'stable-2026').trim();
-  if (keyId.isEmpty) throw const FormatException('Invalid key id.');
+  if (keyId.isEmpty) throw const ReleaseValidationException('Invalid key id.');
   final keyPair = await Ed25519().newKeyPairFromSeed(seed);
   final publicKey = await keyPair.extractPublicKey();
   final keys = <String, String>{keyId: base64Encode(publicKey.bytes)};
@@ -59,27 +66,29 @@ Future<void> runGithubUpdateRelease(
   final buildText = args[5];
   if (!RegExp(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$').hasMatch(repository) ||
       repository.split('/').any((part) => part == '.' || part == '..') ||
-      !RegExp(r'^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*$').hasMatch(tag) ||
+      !RegExp(r'^[A-Za-z0-9_.+-]+(?:/[A-Za-z0-9_.+-]+)*$').hasMatch(tag) ||
       tag.split('/').any((part) => part == '.' || part == '..') ||
       !RegExp(r'^(0|[1-9][0-9]*)$').hasMatch(buildText)) {
-    throw const FormatException('Invalid release arguments.');
+    throw const ReleaseValidationException('Invalid release arguments.');
   }
   final build = int.parse(buildText);
   final parsedVersion = Version.parse('$version+$build');
   if (version.contains('+') ||
       parsedVersion.canonicalizedVersion != '$version+$build') {
-    throw const FormatException('Invalid version.');
+    throw const ReleaseValidationException('Invalid version.');
   }
   final precedenceVersion = Version.parse(version);
 
   if (args[6] != '-') {
     final previousJson = jsonDecode(await File(args[6]).readAsString());
     if (previousJson is! Map<String, dynamic>) {
-      throw const FormatException('Invalid previous index.');
+      throw const ReleaseValidationException('Invalid previous index.');
     }
     final previous = ReleaseIndex.fromJson(previousJson);
     if (!await Ed25519ReleaseIndexSignatureVerifier(keys).verify(previous)) {
-      throw const FormatException('Invalid previous index signature.');
+      throw const ReleaseValidationException(
+        'Invalid previous index signature.',
+      );
     }
     for (final item in previous.items.where(
       (item) => item.platform == 'windows',
@@ -87,15 +96,15 @@ Future<void> runGithubUpdateRelease(
       if (item.buildNumber == null ||
           item.buildNumber! < 0 ||
           item.version.contains('+')) {
-        throw const FormatException('Invalid previous version.');
+        throw const ReleaseValidationException('Invalid previous version.');
       }
       final previousVersion = Version.parse(item.version);
       if (previousVersion.canonicalizedVersion != item.version) {
-        throw const FormatException('Invalid previous version.');
+        throw const ReleaseValidationException('Invalid previous version.');
       }
       final comparison = precedenceVersion.compareTo(previousVersion);
       if (comparison < 0 || (comparison == 0 && build <= item.buildNumber!)) {
-        throw const FormatException('Release would roll back.');
+        throw const ReleaseValidationException('Release would roll back.');
       }
     }
   }
@@ -103,7 +112,7 @@ Future<void> runGithubUpdateRelease(
   final releaseFile = File(path.join(outputDirectory.path, 'release.json'));
   final releaseJson = jsonDecode(await releaseFile.readAsString());
   if (releaseJson is! Map<String, dynamic>) {
-    throw const FormatException('Invalid release descriptor.');
+    throw const ReleaseValidationException('Invalid release descriptor.');
   }
   final descriptor = ReleaseDescriptor.fromJson(releaseJson);
   final baseUrl = 'https://github.com/$repository/releases/download/$tag';
@@ -120,13 +129,13 @@ Future<void> runGithubUpdateRelease(
       descriptor.artifact.kind != 'zip' ||
       descriptor.install.strategy != 'wholeDirectoryReplace' ||
       descriptor.artifact.url.toString() != expectedUrl) {
-    throw const FormatException('Release metadata mismatch.');
+    throw const ReleaseValidationException('Release metadata mismatch.');
   }
   final artifact = File(path.join(outputDirectory.path, artifactName));
   if (await artifact.length() != descriptor.artifact.length ||
       (await sha256.bind(artifact.openRead()).first).toString() !=
           descriptor.artifact.sha256) {
-    throw const FormatException('Release artifact mismatch.');
+    throw const ReleaseValidationException('Release artifact mismatch.');
   }
   final index = ReleaseIndex(
     schemaVersion: 3,

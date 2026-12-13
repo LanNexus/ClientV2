@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import '../../data/services/reverb_websocket_service.dart';
+import '../../domain/entities/game_server_info.dart';
 
 GameServerInfo parseVerifiedGameServer(
   Map<String, dynamic> data,

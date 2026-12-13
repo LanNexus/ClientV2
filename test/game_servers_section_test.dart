@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lannexus/data/services/reverb_websocket_service.dart';
+import 'package:lannexus/domain/entities/game_server_info.dart';
 import 'package:lannexus/presentation/widgets/game_servers_section.dart';
 import 'package:material_ui/material_ui.dart';
 

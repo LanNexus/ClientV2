@@ -49,3 +49,5 @@ __sentry-breadcrumb*
 .sentry-native/
 dist/
 .update_private_key
+# Widget Preview related
+.widget_preview/

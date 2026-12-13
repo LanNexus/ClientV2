@@ -9,9 +9,9 @@ import 'package:lannexus/data/services/image_cache_service.dart';
 import 'package:lannexus/data/datasources/game_datasource.dart';
 import 'package:lannexus/data/repositories/game_repository_impl.dart';
 import 'package:lannexus/domain/entities/game.dart';
+import 'package:lannexus/domain/entities/game_server_info.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:lannexus/data/services/reverb_websocket_service.dart';
 
 class _RecordingScripts extends JsScriptExecutorService {
   Map<String, dynamic>? context;

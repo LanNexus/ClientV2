@@ -7,13 +7,13 @@ import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../domain/entities/game.dart';
+import '../../domain/entities/game_server_info.dart';
 import '../../domain/repositories/game_repository.dart';
 import 'js_script_executor_service.dart';
 import 'game_session_tracking_service.dart';
 import 'game_storage_service.dart';
 import '../repositories/game_repository_impl.dart';
 import 'umu_launcher_service.dart';
-import 'reverb_websocket_service.dart';
 
 /// Whether a configured executable must be routed through umu-launcher.
 ///

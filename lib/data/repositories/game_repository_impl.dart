@@ -1,12 +1,12 @@
 import 'dart:async';
 
 import '../../domain/entities/game.dart';
+import '../../domain/entities/game_server_info.dart';
 import '../../domain/repositories/game_repository.dart';
 import '../datasources/game_datasource.dart';
 import '../datasources/api_game_datasource.dart';
 import '../services/game_storage_service.dart';
 import '../services/image_cache_service.dart';
-import '../services/reverb_websocket_service.dart';
 import '../datasources/local_storage_datasource.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';

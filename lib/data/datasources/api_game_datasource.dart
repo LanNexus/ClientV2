@@ -6,8 +6,8 @@ import 'package:dio/dio.dart';
 import '../../domain/entities/game.dart';
 import '../../domain/entities/game_package.dart';
 import '../../domain/entities/game_platform.dart';
+import '../../domain/entities/game_server_info.dart';
 import '../services/auth_service.dart';
-import '../services/reverb_websocket_service.dart';
 import '../services/game_websocket_service.dart';
 import '../../core/utils/dio_client.dart';
 import '../../core/utils/verified_game_server.dart';
@@ -25,7 +25,6 @@ class ApiGameDataSource {
   final DioClient _dioClient;
   final AuthService _authService;
   late final GameWebSocketService _webSocketService;
-  final ReverbWebSocketService _legacyWebSocketService;
   StreamSubscription<dynamic>? _sessionSubscription;
 
   /// Native LAN Nexus WebSocket status for developer tooling.
@@ -35,11 +34,7 @@ class ApiGameDataSource {
 
   ApiGameDataSource({required this.baseUrl, Dio? dio, AuthService? authService})
     : _dioClient = DioClient(baseUrl: baseUrl, dio: dio),
-      _authService = authService ?? AuthService(),
-      _legacyWebSocketService = ReverbWebSocketService(
-        baseUrl: baseUrl,
-        dio: dio,
-      ) {
+      _authService = authService ?? AuthService() {
     _webSocketService = GameWebSocketService(
       baseUrl: baseUrl,
       sessionToken: () => _authService.webSocketToken(baseUrl),
@@ -401,7 +396,6 @@ class ApiGameDataSource {
     // Don't dispose AuthService - it's a singleton
     _sessionSubscription?.cancel();
     unawaited(_webSocketService.dispose());
-    _legacyWebSocketService.dispose();
     _dioClient.dispose();
   }
 

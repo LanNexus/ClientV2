@@ -9,12 +9,12 @@ import 'package:go_router/go_router.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 import '../../domain/entities/game.dart';
+import '../../domain/entities/game_server_info.dart';
 import '../../domain/services/game_install_location_service.dart';
 import '../../data/services/game_install_location_service.dart';
 import '../widgets/cached_network_image.dart';
 import '../../data/services/game_storage_service.dart';
 import '../../data/services/game_session_tracking_service.dart';
-import '../../data/services/reverb_websocket_service.dart';
 import '../../data/repositories/game_repository_impl.dart';
 import '../providers/install_directories_provider.dart';
 import '../providers/game_operations_provider.dart';
