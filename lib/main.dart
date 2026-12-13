@@ -55,9 +55,12 @@ void main(List<String> args) async {
   }
 
   final launchLink = args.length == 1 && GameLaunchLink.parse(args.first) != null ? args.first : null;
+  final discordLaunch = args.length == 1 &&
+      Uri.tryParse(args.first)?.scheme ==
+          'discord-${const String.fromEnvironment('DISCORD_APPLICATION_ID', defaultValue: '1569704982041596055')}';
 
   final isSingleInstance = await _checkSingleInstance();
-  if (!isSingleInstance && (!kDebugMode || launchLink != null)) {
+  if (!isSingleInstance && (!kDebugMode || launchLink != null || discordLaunch)) {
     await _signalExistingInstance(launchLink);
     exit(0);
   }

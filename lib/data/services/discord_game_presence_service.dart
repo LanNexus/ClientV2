@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dart_discord_presence/dart_discord_presence.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../core/utils/game_launch_link.dart';
+import 'desktop_discord_client.dart';
 
 class DiscordGamePresenceService {
   DiscordGamePresenceService({
@@ -15,7 +17,7 @@ class DiscordGamePresenceService {
     this.retryInterval = const Duration(seconds: 15),
     bool? available,
     this.onJoinGame,
-  }) : _createClient = createClient ?? DiscordRPC.new,
+  }) : _createClient = createClient ?? DesktopDiscordClient.new,
        _available = available ?? DiscordRPC.isAvailable;
 
   final String applicationId;
@@ -47,8 +49,83 @@ class DiscordGamePresenceService {
         _listenForJoins)
       return;
     _listenForJoins = true;
+    unawaited(_registerLinuxLaunch());
     _retryTimer ??= Timer.periodic(retryInterval, (_) => _enqueueSync());
     _enqueueSync();
+  }
+
+  Future<void> _registerLinuxLaunch() async {
+    if (!Platform.isLinux ||
+        !RegExp(r'^[0-9]+$').hasMatch(applicationId.trim())) {
+      return;
+    }
+    try {
+      final environment = Platform.environment;
+      final home = environment['HOME'];
+      final dataHome = environment['XDG_DATA_HOME'];
+      final directory = dataHome != null && dataHome.startsWith('/')
+          ? dataHome
+          : home == null
+          ? null
+          : '$home/.local/share';
+      if (directory == null) {
+        debugPrint(
+          'Discord join: launch registration unavailable without a home directory',
+        );
+        return;
+      }
+      final executable = environment['APPIMAGE'] ?? Platform.resolvedExecutable;
+      if (executable.contains('\n') || executable.contains('\r')) {
+        throw const FormatException('Invalid executable path');
+      }
+      final escapedExecutable = executable
+          .replaceAll('\\', '\\\\')
+          .replaceAll('"', '\\"')
+          .replaceAll('`', '\\`')
+          .replaceAll('\$', '\\\$')
+          .replaceAll('%', '%%');
+      final scheme = 'discord-${applicationId.trim()}';
+      final desktopName = '$scheme.desktop';
+      final desktopFile = File('$directory/applications/$desktopName');
+      await desktopFile.parent.create(recursive: true);
+      await desktopFile.writeAsString(
+        '[Desktop Entry]\n'
+        'Type=Application\n'
+        'Name=LAN Nexus (Discord)\n'
+        'Exec="$escapedExecutable" %u\n'
+        'Terminal=false\n'
+        'NoDisplay=true\n'
+        'MimeType=x-scheme-handler/$scheme;\n',
+      );
+      try {
+        final cacheResult = await Process.run('update-desktop-database', [
+          desktopFile.parent.path,
+        ]);
+        if (cacheResult.exitCode != 0) {
+          debugPrint('Discord join: desktop application cache refresh failed');
+        }
+      } on ProcessException catch (error) {
+        debugPrint(
+          'Discord join: desktop application cache refresh unavailable: $error',
+        );
+      }
+      final result = await Process.run('xdg-mime', [
+        'default',
+        desktopName,
+        'x-scheme-handler/$scheme',
+      ]);
+      if (result.exitCode != 0) {
+        throw ProcessException(
+          'xdg-mime',
+          const [],
+          'Registration failed',
+          result.exitCode,
+        );
+      }
+      debugPrint('Discord join: Linux launch handler registered');
+    } catch (error) {
+      debugPrint('Discord join: launch registration failed: $error');
+    }
   }
 
   void updateGame(
@@ -103,13 +180,29 @@ class DiscordGamePresenceService {
         final client = _createClient();
         _client = client;
         _errorSubscription = client.onError.listen((event) {
-          debugPrint('Discord RPC error code: ${event.errorCode}');
+          debugPrint('Discord RPC error ${event.errorCode}: ${event.message}');
         });
         _joinSubscription = client.onJoinGame.listen((event) {
+          debugPrint('Discord join: event received');
           final link = GameLaunchLink.fromDiscordJoinSecret(event.joinSecret);
-          if (link != null && !_disposed) onJoinGame?.call(link);
+          if (link == null) {
+            debugPrint('Discord join: ignored invalid join secret');
+            return;
+          }
+          if (_disposed || onJoinGame == null) {
+            debugPrint(
+              'Discord join: ignored because the join handler is unavailable',
+            );
+            return;
+          }
+          debugPrint(
+            'Discord join: forwarding game ${link.gameId}, '
+            'game server ${link.gameServerId} to the launcher',
+          );
+          onJoinGame!(link);
         });
         await client.initialize(applicationId.trim());
+        debugPrint('Discord join: RPC initialized; listening for join events');
         _publishedRevision = -1;
       }
       if (_disposed) return;
@@ -129,15 +222,22 @@ class DiscordGamePresenceService {
             iconUrl.host.isNotEmpty &&
             iconUrl.userInfo.isEmpty;
         final secret = _joinSecret;
+        final joinLink = secret == null
+            ? null
+            : GameLaunchLink.fromDiscordJoinSecret(secret);
         final playerCount = _playerCount;
         final maxPlayers = _maxPlayers;
         final joinable =
-            secret != null &&
-            GameLaunchLink.fromDiscordJoinSecret(secret) != null &&
+            joinLink != null &&
             playerCount != null &&
             maxPlayers != null &&
             playerCount > 0 &&
             maxPlayers >= playerCount;
+        debugPrint(
+          'Discord join: publishing game $name; joinable=$joinable; '
+          'valid secret=${secret != null && GameLaunchLink.fromDiscordJoinSecret(secret) != null}; '
+          'player count=$playerCount; capacity=$maxPlayers',
+        );
         await _client!.setPresence(
           DiscordPresence(
             details: String.fromCharCodes(
@@ -148,10 +248,11 @@ class DiscordGamePresenceService {
                 ? String.fromCharCodes(name.runes.take(128))
                 : null,
             statusDisplayType: DiscordStatusDisplayType.details,
+            instance: joinable,
             secrets: joinable ? DiscordSecrets(join: secret) : null,
             party: joinable
                 ? DiscordParty(
-                    id: secret,
+                    id: 'lannexus:${joinLink.serverId}:${joinLink.gameServerId}',
                     currentSize: playerCount,
                     maxSize: maxPlayers,
                     privacy: DiscordPartyPrivacy.public_,

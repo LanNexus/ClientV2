@@ -199,6 +199,9 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
     if (link == null || context == null || _handlingLaunch) return;
     _handlingLaunch = true;
     try {
+      await _trayWindow.showFromTray();
+      await windowManager.focus();
+      if (!context.mounted) return;
       final auth = AuthService();
       final bloc = context.read<GameBloc>();
       final repository = bloc.repository;

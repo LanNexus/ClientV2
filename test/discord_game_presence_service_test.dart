@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dart_discord_presence/dart_discord_presence.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lannexus/core/utils/game_launch_link.dart';
 import 'package:lannexus/data/services/discord_game_presence_service.dart';
 
 class FakeDiscordClient extends DiscordRPC {
@@ -14,6 +15,10 @@ class FakeDiscordClient extends DiscordRPC {
   int clears = 0;
   String? initializedApplicationId;
   final List<DiscordPresence> presences = [];
+  final joins = StreamController<DiscordJoinGameEvent>.broadcast();
+
+  @override
+  Stream<DiscordJoinGameEvent> get onJoinGame => joins.stream;
 
   @override
   bool get isConnected => connected;
@@ -40,10 +45,51 @@ class FakeDiscordClient extends DiscordRPC {
   Future<void> dispose() async {
     disposed = true;
     connected = false;
+    await joins.close();
   }
 }
 
 void main() {
+  testWidgets('receives Discord joins while no game is running', (tester) async {
+    final client = FakeDiscordClient();
+    final received = <GameLaunchLink>[];
+    final service = DiscordGamePresenceService(
+      available: true,
+      createClient: () => client,
+      onJoinGame: received.add,
+    )..start();
+    await tester.pump();
+    expect(client.connected, isTrue);
+    expect(client.presences, isEmpty);
+
+    const link = GameLaunchLink(
+      'portal',
+      '12345678-1234-1234-1234-123456789abc',
+      gameServerId: '42',
+    );
+    client.joins.add(DiscordJoinGameEvent(joinSecret: link.toDiscordJoinSecret()!));
+    await tester.pump();
+
+    expect(received.single.toJoinUri(), link.toJoinUri());
+    await service.dispose();
+  });
+
+  testWidgets('ignores malformed Discord join secrets', (tester) async {
+    final client = FakeDiscordClient();
+    final received = <GameLaunchLink>[];
+    final service = DiscordGamePresenceService(
+      available: true,
+      createClient: () => client,
+      onJoinGame: received.add,
+    )..start();
+    await tester.pump();
+    client.joins.add(const DiscordJoinGameEvent(joinSecret: 'invalid'));
+    await tester.pump();
+
+    expect(received, isEmpty);
+    await service.dispose();
+  });
+
   testWidgets('uses the LAN Nexus Discord application ID by default', (
     tester,
   ) async {
