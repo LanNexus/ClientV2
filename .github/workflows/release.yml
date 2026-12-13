@@ -79,20 +79,19 @@ jobs:
           artifact_url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/LAN-Nexus-${version}-linux.zip"
           dart run desktop_updater:package --input "$appimage" --output dist/linux-update --package-id online.lan-nexus --app-name LAN-Nexus --version "$version" --build-number "$build" --platform linux --channel stable --artifact-url "$artifact_url" --install-strategy wholeDirectoryReplace
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: linux-appimage
           path: dist/linux-release/*
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: linux-update
           path: dist/linux-update/*
           if-no-files-found: error
 
   build-windows-update:
-    needs: build-linux
     runs-on: windows-latest
     permissions:
       contents: read
@@ -107,6 +106,68 @@ jobs:
             choco install unzip --yes --no-progress
           fi
           command -v unzip
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Check release tag
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $versionText = (Select-String -Path pubspec.yaml -Pattern '^version:\s*(\S+)\s*$').Matches.Groups[1].Value
+          if ($versionText -notmatch '^(\d+\.\d+\.\d+)\+(\d+)$') { throw 'Expected a stable pubspec version with a build number.' }
+          $version = $Matches[1]
+          $build = $Matches[2]
+          $tag = "v$versionText"
+          if ($env:GITHUB_REF_TYPE -ne 'tag' -or $env:GITHUB_REF_NAME -ne $tag) { throw "Run this workflow from tag $tag." }
+          "RELEASE_VERSION=$version" >> $env:GITHUB_ENV
+          "RELEASE_BUILD=$build" >> $env:GITHUB_ENV
+          "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+
+      - name: Prepare trusted update key
+        shell: pwsh
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_SIGNING_KEY_ID: ${{ vars.UPDATE_SIGNING_KEY_ID || 'stable-2026' }}
+        run: |
+          $defines = Join-Path $env:RUNNER_TEMP 'update-defines.json'
+          dart run scripts/github_update_release.dart key $defines
+          if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the update signing key.' }
+          "UPDATE_DEFINES=$defines" >> $env:GITHUB_ENV
+
+      - name: Build Windows app
+        shell: pwsh
+        run: |
+          flutter build windows --release --dart-define-from-file="$env:UPDATE_DEFINES"
+          if ($LASTEXITCODE -ne 0) { throw 'Windows build failed.' }
+
+      - name: Package Windows update
+        shell: pwsh
+        run: |
+          $artifact = "LAN-Nexus-$env:RELEASE_VERSION-windows.zip"
+          $artifactUrl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE_TAG/$artifact"
+          dart run desktop_updater:package --input build/windows/x64/runner/Release --output dist/github-update --package-id online.lan-nexus --app-name LAN-Nexus --version "$env:RELEASE_VERSION" --build-number "$env:RELEASE_BUILD" --platform windows --channel stable --artifact-url "$artifactUrl" --install-strategy wholeDirectoryReplace
+          if ($LASTEXITCODE -ne 0) { throw 'Update packaging failed.' }
+
+      - name: Upload Windows update artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-update
+          path: dist/github-update/*
+          if-no-files-found: error
+
+  sign-update:
+    needs: [build-linux, build-windows-update]
+    runs-on: windows-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v6
 
       - uses: subosito/flutter-action@v2
         with:
@@ -147,52 +208,39 @@ jobs:
           "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
           "PREVIOUS_INDEX=$previous" >> $env:GITHUB_ENV
 
-      - name: Prepare trusted update key
-        shell: pwsh
-        env:
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-          UPDATE_SIGNING_KEY_ID: ${{ vars.UPDATE_SIGNING_KEY_ID || 'stable-2026' }}
-        run: |
-          $defines = Join-Path $env:RUNNER_TEMP 'update-defines.json'
-          dart run scripts/github_update_release.dart key $defines
-          if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the update signing key.' }
-          "UPDATE_DEFINES=$defines" >> $env:GITHUB_ENV
-
-      - name: Build Windows app
-        shell: pwsh
-        run: |
-          flutter build windows --release --dart-define-from-file="$env:UPDATE_DEFINES"
-          if ($LASTEXITCODE -ne 0) { throw 'Windows build failed.' }
+      - name: Download Windows update package
+        uses: actions/download-artifact@v7
+        with:
+          name: windows-update
+          path: dist/github-update
 
       - name: Download Linux update package
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: linux-update
           path: dist/linux-update
 
-      - name: Package and sign update
+      - name: Sign update
         shell: pwsh
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
           UPDATE_SIGNING_KEY_ID: ${{ vars.UPDATE_SIGNING_KEY_ID || 'stable-2026' }}
         run: |
-          $artifact = "LAN-Nexus-$env:RELEASE_VERSION-windows.zip"
-          $artifactUrl = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE_TAG/$artifact"
-          dart run desktop_updater:package --input build/windows/x64/runner/Release --output dist/github-update --package-id online.lan-nexus --app-name LAN-Nexus --version "$env:RELEASE_VERSION" --build-number "$env:RELEASE_BUILD" --platform windows --channel stable --artifact-url "$artifactUrl" --install-strategy wholeDirectoryReplace
-          if ($LASTEXITCODE -ne 0) { throw 'Update packaging failed.' }
+          $ErrorActionPreference = 'Stop'
           dart run scripts/github_update_release.dart sign dist/github-update "$env:GITHUB_REPOSITORY" "$env:RELEASE_TAG" "$env:RELEASE_VERSION" "$env:RELEASE_BUILD" "$env:PREVIOUS_INDEX" dist/linux-update
           if ($LASTEXITCODE -ne 0) { throw 'Update signing or previous feed verification failed.' }
           Copy-Item dist/linux-update/release.json dist/github-update/release-linux.json
           Copy-Item "dist/linux-update/LAN-Nexus-$env:RELEASE_VERSION-linux.zip" dist/github-update/
 
-      - name: Upload Windows update artifacts
-        uses: actions/upload-artifact@v4
+      - name: Upload signed update artifacts
+        uses: actions/upload-artifact@v6
         with:
-          name: windows-update
+          name: signed-update
           path: dist/github-update/*
+          if-no-files-found: error
 
   publish-release:
-    needs: [build-linux, build-windows-update]
+    needs: [build-linux, sign-update]
     runs-on: windows-latest
     permissions:
       contents: write
@@ -200,14 +248,14 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Download Windows update artifacts
-        uses: actions/download-artifact@v4
+      - name: Download signed update artifacts
+        uses: actions/download-artifact@v7
         with:
-          name: windows-update
+          name: signed-update
           path: dist/github-update
 
       - name: Download Linux AppImage
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: linux-appimage
           path: dist/linux-release
