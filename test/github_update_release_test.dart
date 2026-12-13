@@ -67,6 +67,10 @@ void main() {
     final defines = File(path.join(temporary.path, 'defines.json'));
     await runGithubUpdateRelease(['key', defines.path], environment);
     final contents = await readJson(defines);
+    expect(
+      contents['UPDATER_TRUSTED_PUBLIC_KEYS_JSON'],
+      contents['UPDATE_TRUSTED_PUBLIC_KEYS_JSON'],
+    );
     return Map<String, String>.from(
       jsonDecode(contents['UPDATE_TRUSTED_PUBLIC_KEYS_JSON'] as String) as Map,
     );
@@ -307,6 +311,10 @@ void main() {
     final keys = jsonDecode(
       contents['UPDATE_TRUSTED_PUBLIC_KEYS_JSON'] as String,
     ) as Map;
+    expect(
+      contents['UPDATER_TRUSTED_PUBLIC_KEYS_JSON'],
+      contents['UPDATE_TRUSTED_PUBLIC_KEYS_JSON'],
+    );
     expect(keys.keys, ['custom']);
     expect(await defines.readAsString(), isNot(contains(seed)));
   });

@@ -20,6 +20,9 @@ class AppUpdateService {
   static const _trustedReleasePublicKeysJson = String.fromEnvironment(
     'UPDATE_TRUSTED_PUBLIC_KEYS_JSON',
   );
+  static const _trustedReleasePublicKeysJsonLegacy = String.fromEnvironment(
+    'UPDATER_TRUSTED_PUBLIC_KEYS_JSON',
+  );
   static const defaultCloudManifestUrl =
       'https://github.com/LanNexus/ClientV2/releases/latest/download/app-archive.json';
 
@@ -58,17 +61,20 @@ class AppUpdateService {
   }
 
   DesktopUpdaterController _createController(Uri appArchiveUrl) {
-    if (_trustedReleasePublicKeysJson.isEmpty) {
+    final trustedKeysJson = _trustedReleasePublicKeysJson.isNotEmpty
+        ? _trustedReleasePublicKeysJson
+        : _trustedReleasePublicKeysJsonLegacy;
+    if (trustedKeysJson.isEmpty) {
       throw StateError(
         'Update signing keys are not configured. Provide UPDATE_TRUSTED_PUBLIC_KEYS_JSON at build time.',
       );
     }
 
-    final decodedKeys = jsonDecode(_trustedReleasePublicKeysJson);
+    final decodedKeys = jsonDecode(trustedKeysJson);
     if (decodedKeys is! Map<String, dynamic> ||
         decodedKeys.values.any((value) => value is! String)) {
       throw const FormatException(
-        'UPDATE_TRUSTED_PUBLIC_KEYS_JSON must be a JSON object of key IDs to base64 keys.',
+        'UPDATE_TRUSTED_PUBLIC_KEYS_JSON (or UPDATER_TRUSTED_PUBLIC_KEYS_JSON) must be a JSON object of key IDs to base64 keys.',
       );
     }
 

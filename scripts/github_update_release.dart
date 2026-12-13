@@ -54,7 +54,7 @@ Future<void> runGithubUpdateRelease(
 
   if (args.first == 'key') {
     await File(args[1]).writeAsString(
-      '${const JsonEncoder.withIndent('  ').convert({'UPDATE_TRUSTED_PUBLIC_KEYS_JSON': jsonEncode(keys)})}\n',
+      '${const JsonEncoder.withIndent('  ').convert({'UPDATE_TRUSTED_PUBLIC_KEYS_JSON': jsonEncode(keys), 'UPDATER_TRUSTED_PUBLIC_KEYS_JSON': jsonEncode(keys)})}\n',
     );
     return;
   }

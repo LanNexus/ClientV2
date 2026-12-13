@@ -45,6 +45,16 @@ jobs:
       - name: Install Flutter dependencies
         run: flutter pub get
 
+      - name: Prepare trusted update key
+        shell: bash
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_SIGNING_KEY_ID: ${{ vars.UPDATE_SIGNING_KEY_ID || 'stable-2026' }}
+        run: |
+          defines="$RUNNER_TEMP/update-defines.json"
+          dart run scripts/github_update_release.dart key "$defines"
+          echo "UPDATE_DEFINES=$defines" >> "$GITHUB_ENV"
+
       - name: Install appimagetool
         run: |
           curl --fail --location --retry 3 --output "$RUNNER_TEMP/appimagetool.AppImage" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
@@ -53,6 +63,7 @@ jobs:
       - name: Build Linux AppImage
         env:
           APPIMAGE_TOOL: ${{ runner.temp }}/appimagetool.AppImage
+          FLUTTER_BUILD_ARGS: --dart-define-from-file=${{ env.UPDATE_DEFINES }}
         run: |
           scripts/build_appimage.sh
           mkdir -p dist/linux-release

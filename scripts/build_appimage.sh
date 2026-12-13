@@ -13,6 +13,8 @@ installer; run the generated AppImage directly or use an AppImage manager.
 Environment:
   APPIMAGE_TOOL   Path or command name for appimagetool.
   UMU_RUN_SOURCE  Path to a portable, executable umu-run zipapp.
+  FLUTTER_BUILD_ARGS
+                  Additional arguments passed to `flutter build linux`.
 EOF
 }
 
@@ -89,7 +91,13 @@ APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGE_TOOL" --version >/dev/null 2>&1 || \
   fail "Cannot execute appimagetool: $APPIMAGE_TOOL"
 
 if [[ "$SKIP_FLUTTER_BUILD" -eq 0 ]]; then
-  flutter build linux --release
+  if [[ -n "${FLUTTER_BUILD_ARGS:-}" ]]; then
+    # shellcheck disable=SC2206
+    flutter_args=($FLUTTER_BUILD_ARGS)
+    flutter build linux --release "${flutter_args[@]}"
+  else
+    flutter build linux --release
+  fi
 fi
 [[ -x "$BUNDLE/LanNexus" ]] || fail "Flutter release bundle is missing: $BUNDLE/LanNexus"
 
