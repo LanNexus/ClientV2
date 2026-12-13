@@ -35,6 +35,7 @@ class _AnimatedGameGrid extends StatefulWidget {
   final SliverGridDelegate gridDelegate;
   final EdgeInsetsGeometry padding;
   final ScrollPhysics? physics;
+  final Clip clipBehavior;
 
   const _AnimatedGameGrid({
     required this.games,
@@ -42,6 +43,7 @@ class _AnimatedGameGrid extends StatefulWidget {
     required this.gridDelegate,
     this.padding = EdgeInsets.zero,
     this.physics,
+    this.clipBehavior = Clip.hardEdge,
     super.key,
   });
 
@@ -821,7 +823,7 @@ class _AnimatedGameGridState extends State<_AnimatedGameGrid> {
         _lastMainSpacing = mainSpacing;
 
         return GridView.builder(
-          clipBehavior: Clip.none,
+          clipBehavior: widget.clipBehavior,
           padding: widget.padding,
           gridDelegate: widget.gridDelegate,
           physics: widget.physics,
@@ -1324,7 +1326,7 @@ class _DashboardPageState extends State<DashboardPage> {
             crossAxisSpacing: 16,
             mainAxisSpacing: 16,
           ),
-          padding: const EdgeInsets.fromLTRB(32, 8, 32, 16),
+          padding: const EdgeInsets.fromLTRB(32, 16, 32, 16),
           itemBuilder: (context, game, animation) {
             return _buildAnimatedGameCard(context, game, animation);
           },
@@ -2153,6 +2155,9 @@ class _CollapsiblePlatformSectionState
             ),
             padding: const EdgeInsets.symmetric(horizontal: hoverPadding),
             physics: const NeverScrollableScrollPhysics(),
+            // The outer SingleChildScrollView clips scrolled content; allow
+            // hover lift/shadow to overflow this non-scrolling grid's bounds.
+            clipBehavior: Clip.none,
             itemBuilder: (context, game, animation) {
               return widget.itemBuilder(context, game, animation);
             },
