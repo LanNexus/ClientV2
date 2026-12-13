@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,7 @@ import 'package:tray_manager/tray_manager.dart' as tray;
 import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as path;
 import 'package:sentry_flutter/sentry_flutter.dart';
+
 import 'main.dart' show navigatorKey;
 import 'data/datasources/game_datasource.dart';
 import 'data/datasources/api_game_datasource.dart';
@@ -65,7 +67,9 @@ import 'domain/entities/game.dart';
 /// Check if there's a signal to show the window
 Future<String?> checkShowSignal() async {
   try {
-    final signalFile = File(path.join(Platform.environment['TEMP'] ?? '/tmp', 'lan_nexus.show'));
+    final signalFile = File(
+      path.join(Platform.environment['TEMP'] ?? '/tmp', 'lan_nexus.show'),
+    );
     if (await signalFile.exists()) {
       final contents = await signalFile.readAsString();
       await signalFile.delete();
@@ -85,13 +89,15 @@ class MyApp extends StatefulWidget {
   State<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserver {
+class _MyAppState extends State<MyApp>
+    with WindowListener, WidgetsBindingObserver {
   final AppSettingsService _settingsService = AppSettingsService();
   late final DiscordGamePresenceService _discordPresence;
   final TrayWindowController _trayWindow = TrayWindowController(
     hide: windowManager.hide,
     show: () => windowManager.show(),
-    refreshAfterShow: isLinuxWaylandSession(
+    refreshAfterShow:
+        isLinuxWaylandSession(
           isLinux: Platform.isLinux,
           sessionType: Platform.environment['XDG_SESSION_TYPE'],
           gdkBackend: Platform.environment['GDK_BACKEND'],
@@ -102,25 +108,52 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
             setSize: (size) => windowManager.setSize(size),
           )
         : null,
-    activateDesktop: isLinuxWaylandSession(
-          isLinux: Platform.isLinux,
-          sessionType: Platform.environment['XDG_SESSION_TYPE'],
-          gdkBackend: Platform.environment['GDK_BACKEND'],
-        ) &&
-        (Platform.environment['XDG_CURRENT_DESKTOP'] ?? '').split(':').any((desktop) => desktop.toUpperCase() == 'KDE')
-      ? () async { await activateKdeWindow(pid); }
-      : null,
+    activateDesktop:
+        isLinuxWaylandSession(
+              isLinux: Platform.isLinux,
+              sessionType: Platform.environment['XDG_SESSION_TYPE'],
+              gdkBackend: Platform.environment['GDK_BACKEND'],
+            ) &&
+            (Platform.environment['XDG_CURRENT_DESKTOP'] ?? '')
+                .split(':')
+                .any((desktop) => desktop.toUpperCase() == 'KDE')
+        ? () async {
+            await activateKdeWindow(pid);
+          }
+        : null,
   );
   static const platform = MethodChannel('com.lannexus.app/titlebar');
   Timer? _signalCheckTimer;
   bool _checkingSignal = false;
   bool _handlingLaunch = false;
+  bool _isMaximizedOrFullScreen = false;
   StreamSubscription? _systemThemeSubscription;
   tray.TrayIcon? _trayIcon;
   tray.Image? _trayImage;
   tray.Menu? _trayMenu;
   tray.MenuItem? _showTrayMenuItem;
   tray.MenuItem? _exitTrayMenuItem;
+
+  // The Linux window is frameless (TitleBarStyle.hidden), so edge resizing is
+  // provided by DragToResizeArea. Disable it while maximized/fullscreen.
+  void _updateResizeEdges({required bool maximizedOrFullScreen}) {
+    if (!mounted || _isMaximizedOrFullScreen == maximizedOrFullScreen) return;
+    setState(() => _isMaximizedOrFullScreen = maximizedOrFullScreen);
+  }
+
+  @override
+  void onWindowMaximize() => _updateResizeEdges(maximizedOrFullScreen: true);
+
+  @override
+  void onWindowEnterFullScreen() =>
+      _updateResizeEdges(maximizedOrFullScreen: true);
+
+  @override
+  void onWindowUnmaximize() => _updateResizeEdges(maximizedOrFullScreen: false);
+
+  @override
+  void onWindowLeaveFullScreen() =>
+      _updateResizeEdges(maximizedOrFullScreen: false);
 
   @override
   void initState() {
@@ -140,7 +173,11 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
           await SystemTheme.accentColor.load(); // Reload accent color
           setState(() {}); // Rebuild to pick up new accent color
         } catch (e, stackTrace) {
-          Sentry.captureException(e, stackTrace: stackTrace, hint: Hint.withMap({'context': 'System theme change'}));
+          Sentry.captureException(
+            e,
+            stackTrace: stackTrace,
+            hint: Hint.withMap({'context': 'System theme change'}),
+          );
         }
       },
       onError: (error, stackTrace) {
@@ -163,7 +200,9 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
 
   /// Start periodic checking for show signals from other instances
   void _startSignalChecking() {
-    _signalCheckTimer = Timer.periodic(const Duration(milliseconds: 500), (_) async {
+    _signalCheckTimer = Timer.periodic(const Duration(milliseconds: 500), (
+      _,
+    ) async {
       if (_checkingSignal) return;
       _checkingSignal = true;
       try {
@@ -175,7 +214,8 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
           var activated = false;
           if (Platform.isLinux) {
             try {
-              await const MethodChannel('com.lannexus.app/activation').invokeMethod<void>('activate', {'token': activationToken});
+              await const MethodChannel('com.lannexus.app/activation')
+                  .invokeMethod<void>('activate', {'token': activationToken});
               activated = true;
             } on MissingPluginException catch (_) {}
           }
@@ -185,7 +225,8 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
           }
           WidgetsBinding.instance.scheduleForcedFrame();
           final link = request.link;
-          if (link != null && GameLaunchLink.parse(link) != null) await _handleLaunchLink(link);
+          if (link != null && GameLaunchLink.parse(link) != null)
+            await _handleLaunchLink(link);
         }
       } finally {
         _checkingSignal = false;
@@ -205,66 +246,114 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
       final auth = AuthService();
       final bloc = context.read<GameBloc>();
       final repository = bloc.repository;
-      bool connected() => context.mounted && !bloc.isClosed && SelectedServer.server != null &&
+      bool connected() =>
+          context.mounted &&
+          !bloc.isClosed &&
+          SelectedServer.server != null &&
           auth.activeServerId == link.serverId &&
           repository is GameRepositoryImpl &&
           repository.apiDataSource != null &&
-          auth.activeOrigin == AuthService.canonicalOrigin(repository.apiDataSource!.baseUrl) &&
+          auth.activeOrigin ==
+              AuthService.canonicalOrigin(repository.apiDataSource!.baseUrl) &&
           identical(bloc.repository, repository);
 
       final check = await checkGameLaunch<Game>(
         connected: connected,
         lookup: () async {
-          final games = await (repository as GameRepositoryImpl).apiDataSource!.fetchGames();
+          final games = await (repository as GameRepositoryImpl).apiDataSource!
+              .fetchGames();
           for (final candidate in games) {
-            if (candidate.id == link.gameId) return GameStorageService().loadGameWithInstallPath(candidate);
+            if (candidate.id == link.gameId)
+              return GameStorageService().loadGameWithInstallPath(candidate);
           }
           return null;
         },
       );
       final game = check.game;
       final failure = switch (check.failure) {
-        GameLaunchFailure.disconnected => 'Connect to the server that sent this request and try again.',
-        GameLaunchFailure.changed => 'The server connection changed. Try again.',
-        GameLaunchFailure.notFound => 'This game is not available on the connected server.',
-        GameLaunchFailure.unavailable => 'Could not verify the game on the connected server.',
+        GameLaunchFailure.disconnected =>
+          'Connect to the server that sent this request and try again.',
+        GameLaunchFailure.changed =>
+          'The server connection changed. Try again.',
+        GameLaunchFailure.notFound =>
+          'This game is not available on the connected server.',
+        GameLaunchFailure.unavailable =>
+          'Could not verify the game on the connected server.',
         null => null,
       };
       if (!context.mounted) return;
       if (failure != null) {
-        await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
-          title: const Text('Cannot launch game'),
-          content: Text(failure),
-          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close'))],
-        ));
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Cannot launch game'),
+            content: Text(failure),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Close'),
+              ),
+            ],
+          ),
+        );
         return;
       }
       final confirmed = await GameLaunchPopup.instance.show(game!);
       if (confirmed == true) {
         if (connected() && !bloc.isClosed) {
           if (link.gameServerId == null) {
-            bloc.add(LaunchGame(link.gameId, verifiedGame: game, expectedServerId: link.serverId, expectedRepository: repository));
+            bloc.add(
+              LaunchGame(
+                link.gameId,
+                verifiedGame: game,
+                expectedServerId: link.serverId,
+                expectedRepository: repository,
+              ),
+            );
           } else {
             try {
               final launcher = bloc.launcherService;
-              if (launcher == null) throw Exception('Game launcher is unavailable.');
-              await launcher.joinSelectedServer(game, link.gameServerId!, isCurrent: connected);
+              if (launcher == null)
+                throw Exception('Game launcher is unavailable.');
+              await launcher.joinSelectedServer(
+                game,
+                link.gameServerId!,
+                isCurrent: connected,
+              );
             } catch (error) {
               if (context.mounted) {
-                await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
-                  title: const Text('Cannot join server'),
-                  content: Text(error.toString().replaceFirst('Exception: ', '')),
-                  actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close'))],
-                ));
+                await showDialog<void>(
+                  context: context,
+                  builder: (dialogContext) => AlertDialog(
+                    title: const Text('Cannot join server'),
+                    content: Text(
+                      error.toString().replaceFirst('Exception: ', ''),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(dialogContext),
+                        child: const Text('Close'),
+                      ),
+                    ],
+                  ),
+                );
               }
             }
           }
         } else if (context.mounted) {
-          await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
-            title: const Text('Cannot launch game'),
-            content: const Text('The server connection changed. Try again.'),
-            actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close'))],
-          ));
+          await showDialog<void>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              title: const Text('Cannot launch game'),
+              content: const Text('The server connection changed. Try again.'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Close'),
+                ),
+              ],
+            ),
+          );
         }
       }
     } finally {
@@ -284,11 +373,14 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
     if (!Platform.isWindows) return;
 
     // Get current system brightness
-    final brightness = WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    final brightness =
+        WidgetsBinding.instance.platformDispatcher.platformBrightness;
 
     // Use system accent color
     final accentColor = SystemTheme.accentColor.accent;
-    final seedColor = accentColor != Colors.transparent ? accentColor : Colors.pink;
+    final seedColor = accentColor != Colors.transparent
+        ? accentColor
+        : Colors.pink;
 
     // Create color scheme based on current brightness and system accent color
     final colorScheme = ColorScheme.fromSeed(
@@ -374,21 +466,59 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
           'icons',
           '48x48.png',
         ),
-        path.join(exeDir, 'data', 'flutter_assets', 'assets', 'icons', 'icon.png'),
-        path.join(exeDir, 'data', 'flutter_assets', 'assets', 'icons', '48x48.png'),
+        path.join(
+          exeDir,
+          'data',
+          'flutter_assets',
+          'assets',
+          'icons',
+          'icon.png',
+        ),
+        path.join(
+          exeDir,
+          'data',
+          'flutter_assets',
+          'assets',
+          'icons',
+          '48x48.png',
+        ),
         'assets/icons/icon.png',
         'assets/icons/48x48.png',
       ];
     } else if (Platform.isWindows) {
       // Windows uses ICO format
       iconPaths = [
-        path.join(exeDir, 'data', 'flutter_assets', 'assets', 'icons', 'icon.ico'),
+        path.join(
+          exeDir,
+          'data',
+          'flutter_assets',
+          'assets',
+          'icons',
+          'icon.ico',
+        ),
         path.join(exeDir, 'app_icon.ico'),
-        path.join(exeDir, '..', 'windows', 'runner', 'resources', 'app_icon.ico'),
+        path.join(
+          exeDir,
+          '..',
+          'windows',
+          'runner',
+          'resources',
+          'app_icon.ico',
+        ),
       ];
     } else {
       // Linux uses PNG
-      iconPaths = [path.join(exeDir, 'data', 'flutter_assets', 'assets', 'icons', 'icon.png'), 'assets/icons/icon.png'];
+      iconPaths = [
+        path.join(
+          exeDir,
+          'data',
+          'flutter_assets',
+          'assets',
+          'icons',
+          'icon.png',
+        ),
+        'assets/icons/icon.png',
+      ];
     }
 
     String? iconPath;
@@ -411,10 +541,20 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
     final trayIcon = tray.TrayIcon.create();
     final trayImage = tray.Image.fromFile(iconPath);
     final menu = tray.Menu.create();
-    final showItem = tray.MenuItem.createWithLabelAndType('Show Window', tray.MenuItemType.normal);
-    final exitItem = tray.MenuItem.createWithLabelAndType('Exit', tray.MenuItemType.normal);
+    final showItem = tray.MenuItem.createWithLabelAndType(
+      'Show Window',
+      tray.MenuItemType.normal,
+    );
+    final exitItem = tray.MenuItem.createWithLabelAndType(
+      'Exit',
+      tray.MenuItemType.normal,
+    );
 
-    if (trayIcon == null || trayImage == null || menu == null || showItem == null || exitItem == null) {
+    if (trayIcon == null ||
+        trayImage == null ||
+        menu == null ||
+        showItem == null ||
+        exitItem == null) {
       trayIcon?.dispose();
       trayImage?.dispose();
       menu?.dispose();
@@ -447,7 +587,8 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
       }
     });
     trayIcon.addListener((event) async {
-      if (event is tray.TrayIconClickedEvent || event is tray.TrayIconDoubleClickedEvent) {
+      if (event is tray.TrayIconClickedEvent ||
+          event is tray.TrayIconDoubleClickedEvent) {
         await _trayWindow.showFromTray();
         await windowManager.focus();
       }
@@ -527,20 +668,32 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('$count game${count > 1 ? 's are' : ' is'} currently downloading:'),
+                Text(
+                  '$count game${count > 1 ? 's are' : ' is'} currently downloading:',
+                ),
                 const SizedBox(height: 8),
                 ...gameNames.map(
-                  (name) => Padding(padding: const EdgeInsets.only(left: 16, top: 4), child: Text('• $name')),
+                  (name) => Padding(
+                    padding: const EdgeInsets.only(left: 16, top: 4),
+                    child: Text('• $name'),
+                  ),
                 ),
                 const SizedBox(height: 16),
-                const Text('Are you sure you want to close? Downloads will be cancelled.'),
+                const Text(
+                  'Are you sure you want to close? Downloads will be cancelled.',
+                ),
               ],
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Keep Downloading')),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Keep Downloading'),
+              ),
               FilledButton(
                 onPressed: () => Navigator.of(context).pop(true),
-                style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+                style: FilledButton.styleFrom(
+                  backgroundColor: Theme.of(context).colorScheme.error,
+                ),
                 child: const Text('Close Anyway'),
               ),
             ],
@@ -571,7 +724,8 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
                   (server.protocol == 'http' && server.port == 80)) {
                 baseUrl = '${server.protocol}://${server.ipAddress}';
               } else {
-                baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
+                baseUrl =
+                    '${server.protocol}://${server.ipAddress}:${server.port}';
               }
               apiDataSource = ApiGameDataSource(baseUrl: baseUrl);
             }
@@ -600,7 +754,8 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
                   (server.protocol == 'http' && server.port == 80)) {
                 baseUrl = '${server.protocol}://${server.ipAddress}';
               } else {
-                baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
+                baseUrl =
+                    '${server.protocol}://${server.ipAddress}:${server.port}';
               }
               sessionTracker = GameSessionTrackingService(
                 baseUrl: baseUrl,
@@ -625,8 +780,13 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
               );
             }
 
-            launcherService = GameLauncherService(jsExecutor, sessionTracker: sessionTracker, repository: repository);
-            final bloc = GameBloc(repository, launcherService: launcherService)..add(LoadGames(context: context));
+            launcherService = GameLauncherService(
+              jsExecutor,
+              sessionTracker: sessionTracker,
+              repository: repository,
+            );
+            final bloc = GameBloc(repository, launcherService: launcherService)
+              ..add(LoadGames(context: context));
 
             return bloc;
           },
@@ -641,7 +801,8 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
                   (server.protocol == 'http' && server.port == 80)) {
                 baseUrl = '${server.protocol}://${server.ipAddress}';
               } else {
-                baseUrl = '${server.protocol}://${server.ipAddress}:${server.port}';
+                baseUrl =
+                    '${server.protocol}://${server.ipAddress}:${server.port}';
               }
               final dataSource = GameScheduleDataSource(baseUrl: baseUrl);
               final repository = GameScheduleRepositoryImpl(dataSource);
@@ -649,7 +810,8 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
               final liveUpdates = gameRepository is GameRepositoryImpl
                   ? gameRepository.apiDataSource?.scheduleSyncRequests
                   : null;
-              return GameScheduleBloc(repository, liveUpdates: liveUpdates)..add(const LoadGameSchedules());
+              return GameScheduleBloc(repository, liveUpdates: liveUpdates)
+                ..add(const LoadGameSchedules());
             }
             // Return a BLoC with no server (will show error state)
             throw Exception('No server selected for GameScheduleBloc');
@@ -661,7 +823,9 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
         builder: (context) {
           // Use Windows accent color if available, otherwise fallback to pink
           final accentColor = SystemTheme.accentColor.accent;
-          final seedColor = accentColor != Colors.transparent ? accentColor : Colors.pink;
+          final seedColor = accentColor != Colors.transparent
+              ? accentColor
+              : Colors.pink;
 
           final lightColorScheme = ColorScheme.fromSeed(
             dynamicSchemeVariant: DynamicSchemeVariant.tonalSpot,
@@ -687,8 +851,20 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
             builder: (context, child) {
               // Keep avatar background colour in sync with the current theme so
               // the server-side URL always reflects the user's primaryContainer.
-              AvatarConfigProvider().notifyThemeChanged(Theme.of(context).colorScheme.primaryContainer);
-              return child ?? const SizedBox();
+              AvatarConfigProvider().notifyThemeChanged(
+                Theme.of(context).colorScheme.primaryContainer,
+              );
+              final content = child ?? const SizedBox();
+              // On Linux the hidden title bar removes the native resize borders,
+              // so simulate them with DragToResizeArea (Windows keeps native
+              // edge resizing even with a hidden title bar).
+              if (Platform.isLinux) {
+                return DragToResizeArea(
+                  enableResizeEdges: _isMaximizedOrFullScreen ? const [] : null,
+                  child: content,
+                );
+              }
+              return content;
             },
           );
         },
@@ -701,7 +877,8 @@ class _MyAppState extends State<MyApp> with WindowListener, WidgetsBindingObserv
 ThemeData _expressiveTheme(ColorScheme colorScheme) {
   final base = ThemeData(colorScheme: colorScheme, useMaterial3: true);
   final text = base.textTheme;
-  RoundedRectangleBorder rounded(double r) => RoundedRectangleBorder(borderRadius: BorderRadius.circular(r));
+  RoundedRectangleBorder rounded(double r) =>
+      RoundedRectangleBorder(borderRadius: BorderRadius.circular(r));
 
   return base.copyWith(
     textTheme: text.copyWith(
@@ -709,7 +886,9 @@ ThemeData _expressiveTheme(ColorScheme colorScheme) {
       displayMedium: text.displayMedium?.copyWith(fontWeight: FontWeight.w700),
       displaySmall: text.displaySmall?.copyWith(fontWeight: FontWeight.w700),
       headlineLarge: text.headlineLarge?.copyWith(fontWeight: FontWeight.w700),
-      headlineMedium: text.headlineMedium?.copyWith(fontWeight: FontWeight.w700),
+      headlineMedium: text.headlineMedium?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
       headlineSmall: text.headlineSmall?.copyWith(fontWeight: FontWeight.w600),
       titleLarge: text.titleLarge?.copyWith(fontWeight: FontWeight.w600),
       titleMedium: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
@@ -727,7 +906,9 @@ ThemeData _expressiveTheme(ColorScheme colorScheme) {
     cardTheme: CardThemeData(shape: rounded(24), clipBehavior: Clip.antiAlias),
     dialogTheme: DialogThemeData(shape: rounded(28)),
     bottomSheetTheme: const BottomSheetThemeData(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
@@ -737,22 +918,38 @@ ThemeData _expressiveTheme(ColorScheme colorScheme) {
       ),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
-      style: ElevatedButton.styleFrom(shape: const StadiumBorder(), minimumSize: const Size(64, 48)),
+      style: ElevatedButton.styleFrom(
+        shape: const StadiumBorder(),
+        minimumSize: const Size(64, 48),
+      ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(shape: const StadiumBorder(), minimumSize: const Size(64, 48)),
+      style: OutlinedButton.styleFrom(
+        shape: const StadiumBorder(),
+        minimumSize: const Size(64, 48),
+      ),
     ),
-    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(shape: const StadiumBorder())),
-    floatingActionButtonTheme: FloatingActionButtonThemeData(shape: rounded(20)),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(shape: const StadiumBorder()),
+    ),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(
+      shape: rounded(20),
+    ),
     chipTheme: ChipThemeData(shape: rounded(12)),
     navigationBarTheme: NavigationBarThemeData(
       indicatorShape: const StadiumBorder(),
-      labelTextStyle: WidgetStatePropertyAll(text.labelMedium?.copyWith(fontWeight: FontWeight.w600)),
+      labelTextStyle: WidgetStatePropertyAll(
+        text.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+      ),
     ),
-    navigationRailTheme: const NavigationRailThemeData(indicatorShape: StadiumBorder()),
+    navigationRailTheme: const NavigationRailThemeData(
+      indicatorShape: StadiumBorder(),
+    ),
     switchTheme: SwitchThemeData(
       thumbIcon: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.selected) ? const Icon(Icons.check_rounded) : null,
+        (states) => states.contains(WidgetState.selected)
+            ? const Icon(Icons.check_rounded)
+            : null,
       ),
     ),
     sliderTheme: const SliderThemeData(
@@ -761,8 +958,13 @@ ThemeData _expressiveTheme(ColorScheme colorScheme) {
       trackHeight: 16,
       showValueIndicator: ShowValueIndicator.onDrag,
     ),
-    snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, shape: rounded(16)),
-    inputDecorationTheme: InputDecorationTheme(border: OutlineInputBorder(borderRadius: BorderRadius.circular(16))),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      shape: rounded(16),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+    ),
   );
 }
 
@@ -792,7 +994,10 @@ final GoRouter router = GoRouter(
   },
   errorBuilder: (context, state) {
     // Report navigation errors to Sentry
-    Sentry.captureMessage('Navigation error: ${state.error}', level: SentryLevel.warning);
+    Sentry.captureMessage(
+      'Navigation error: ${state.error}',
+      level: SentryLevel.warning,
+    );
     return Scaffold(
       body: Center(
         child: Column(
@@ -802,7 +1007,10 @@ final GoRouter router = GoRouter(
             const SizedBox(height: 16),
             Text('Navigation Error: ${state.error}'),
             const SizedBox(height: 16),
-            FilledButton(onPressed: () => context.go('/'), child: const Text('Go Home')),
+            FilledButton(
+              onPressed: () => context.go('/'),
+              child: const Text('Go Home'),
+            ),
           ],
         ),
       ),
@@ -821,12 +1029,16 @@ final GoRouter router = GoRouter(
             child: const AvatarEditorPage(),
             transitionDuration: const Duration(milliseconds: 600),
             reverseTransitionDuration: const Duration(milliseconds: 600),
-            transitionsBuilder: (context, animation, secondaryAnimation, child) {
-              return FadeTransition(
-                opacity: CurvedAnimation(parent: animation, curve: Curves.easeInOutCubic),
-                child: child,
-              );
-            },
+            transitionsBuilder:
+                (context, animation, secondaryAnimation, child) {
+                  return FadeTransition(
+                    opacity: CurvedAnimation(
+                      parent: animation,
+                      curve: Curves.easeInOutCubic,
+                    ),
+                    child: child,
+                  );
+                },
           ),
         ),
         GoRoute(
@@ -841,19 +1053,24 @@ final GoRouter router = GoRouter(
               ),
               transitionDuration: const Duration(milliseconds: 600),
               reverseTransitionDuration: const Duration(milliseconds: 600),
-              transitionsBuilder: (context, animation, secondaryAnimation, child) {
-                return FadeTransition(
-                  opacity: CurvedAnimation(parent: animation, curve: Curves.easeInOutCubic),
-                  child: child,
-                );
-              },
+              transitionsBuilder:
+                  (context, animation, secondaryAnimation, child) {
+                    return FadeTransition(
+                      opacity: CurvedAnimation(
+                        parent: animation,
+                        curve: Curves.easeInOutCubic,
+                      ),
+                      child: child,
+                    );
+                  },
             );
           },
         ),
         ShellRoute(
           pageBuilder: (context, state, child) {
             // Check if we want slow transition via query parameter
-            final slowTransition = state.uri.queryParameters['transition'] == 'slow';
+            final slowTransition =
+                state.uri.queryParameters['transition'] == 'slow';
 
             if (slowTransition) {
               // Use slow transition when coming from avatar-sync
@@ -862,12 +1079,16 @@ final GoRouter router = GoRouter(
                 child: SidebarShell(state: state, child: child),
                 transitionDuration: const Duration(milliseconds: 600),
                 reverseTransitionDuration: const Duration(milliseconds: 600),
-                transitionsBuilder: (context, animation, secondaryAnimation, child) {
-                  return FadeTransition(
-                    opacity: CurvedAnimation(parent: animation, curve: Curves.easeInOutCubic),
-                    child: child,
-                  );
-                },
+                transitionsBuilder:
+                    (context, animation, secondaryAnimation, child) {
+                      return FadeTransition(
+                        opacity: CurvedAnimation(
+                          parent: animation,
+                          curve: Curves.easeInOutCubic,
+                        ),
+                        child: child,
+                      );
+                    },
               );
             } else {
               // Default: no transition for shell (only child pages transition)
@@ -877,11 +1098,26 @@ final GoRouter router = GoRouter(
             }
           },
           routes: [
-            GoRoute(path: '/', builder: (context, state) => const ServerDiscoveryPage()),
-            GoRoute(path: '/dashboard', builder: (context, state) => const DashboardPage()),
-            GoRoute(path: '/downloads', builder: (context, state) => const DownloadsPage()),
-            GoRoute(path: '/schedules', builder: (context, state) => const GameSchedulesPage()),
-            GoRoute(path: '/settings', redirect: (context, state) => '/settings/general'),
+            GoRoute(
+              path: '/',
+              builder: (context, state) => const ServerDiscoveryPage(),
+            ),
+            GoRoute(
+              path: '/dashboard',
+              builder: (context, state) => const DashboardPage(),
+            ),
+            GoRoute(
+              path: '/downloads',
+              builder: (context, state) => const DownloadsPage(),
+            ),
+            GoRoute(
+              path: '/schedules',
+              builder: (context, state) => const GameSchedulesPage(),
+            ),
+            GoRoute(
+              path: '/settings',
+              redirect: (context, state) => '/settings/general',
+            ),
             GoRoute(
               path: '/settings/:section',
               builder: (context, state) {
@@ -889,13 +1125,24 @@ final GoRouter router = GoRouter(
                 return SettingsPage(key: ValueKey(section), section: section);
               },
             ),
-            GoRoute(path: '/licenses', builder: (context, state) => const LicensesPage()),
-            GoRoute(path: '/sip-call', builder: (context, state) => const SipCallPage()),
+            GoRoute(
+              path: '/licenses',
+              builder: (context, state) => const LicensesPage(),
+            ),
+            GoRoute(
+              path: '/sip-call',
+              builder: (context, state) => const SipCallPage(),
+            ),
             GoRoute(
               path: '/sip-rooms',
-              builder: (context, state) => SipRoomsPage(initialRoomId: state.uri.queryParameters['room']),
+              builder: (context, state) => SipRoomsPage(
+                initialRoomId: state.uri.queryParameters['room'],
+              ),
             ),
-            GoRoute(path: '/sip-test', builder: (context, state) => const SipTestPage()),
+            GoRoute(
+              path: '/sip-test',
+              builder: (context, state) => const SipTestPage(),
+            ),
             GoRoute(
               path: '/debug-ui-kit',
               redirect: (context, state) {
@@ -934,13 +1181,19 @@ final GoRouter router = GoRouter(
                 try {
                   final game = state.extra as Game?;
                   if (game != null) {
-                    return GameDetailPage(game: game, onPlay: () => context.read<GameBloc>().add(LaunchGame(game.id)));
+                    return GameDetailPage(
+                      game: game,
+                      onPlay: () =>
+                          context.read<GameBloc>().add(LaunchGame(game.id)),
+                    );
                   }
 
                   // Load game from BLoC state by id
                   final gameId = state.pathParameters['id'];
                   if (gameId == null) {
-                    return const Scaffold(body: Center(child: Text('Invalid game ID')));
+                    return const Scaffold(
+                      body: Center(child: Text('Invalid game ID')),
+                    );
                   }
 
                   return BlocBuilder<GameBloc, GameState>(
@@ -953,13 +1206,18 @@ final GoRouter router = GoRouter(
                           );
                           return GameDetailPage(
                             game: foundGame,
-                            onPlay: () => context.read<GameBloc>().add(LaunchGame(foundGame.id)),
+                            onPlay: () => context.read<GameBloc>().add(
+                              LaunchGame(foundGame.id),
+                            ),
                           );
                         } catch (e, stackTrace) {
                           Sentry.captureException(
                             e,
                             stackTrace: stackTrace,
-                            hint: Hint.withMap({'gameId': gameId, 'context': 'Game lookup in BLoC'}),
+                            hint: Hint.withMap({
+                              'gameId': gameId,
+                              'context': 'Game lookup in BLoC',
+                            }),
                           );
                           return Scaffold(
                             body: Center(
@@ -980,21 +1238,30 @@ final GoRouter router = GoRouter(
                           );
                         }
                       }
-                      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+                      return const Scaffold(
+                        body: Center(child: CircularProgressIndicator()),
+                      );
                     },
                   );
                 } catch (e, stackTrace) {
                   Sentry.captureException(
                     e,
                     stackTrace: stackTrace,
-                    hint: Hint.withMap({'route': '/game/:id', 'context': 'Game detail route builder'}),
+                    hint: Hint.withMap({
+                      'route': '/game/:id',
+                      'context': 'Game detail route builder',
+                    }),
                   );
                   return Scaffold(
                     body: Center(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.error_outline, size: 64, color: Colors.red),
+                          const Icon(
+                            Icons.error_outline,
+                            size: 64,
+                            color: Colors.red,
+                          ),
                           const SizedBox(height: 16),
                           Text('Error loading game: ${e.toString()}'),
                           const SizedBox(height: 16),
@@ -1023,7 +1290,10 @@ final GoRouter router = GoRouter(
         reverseTransitionDuration: const Duration(milliseconds: 600),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return FadeTransition(
-            opacity: CurvedAnimation(parent: animation, curve: Curves.easeInOutCubic),
+            opacity: CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeInOutCubic,
+            ),
             child: child,
           );
         },
