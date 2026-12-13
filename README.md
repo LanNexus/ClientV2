@@ -5,9 +5,9 @@ A Flutter application for discovering and launching games on your local area net
 ## GitHub Updates
 
 The release workflow publishes a signed update index and release descriptors for
-Windows and Linux, a Windows application ZIP, and a Linux x86-64 AppImage and
-checksum as GitHub Release assets. The Linux descriptor also references a ZIP
-containing the AppImage. The repository must be public so
+Windows and Linux, a Windows setup executable and update ZIP, and a Linux x86-64
+AppImage and checksum as GitHub Release assets. The Linux descriptor also
+references a ZIP containing the AppImage. The repository must be public so
 the app can download them without credentials. Before making a private repository
 public, review its current contents and Git history for secrets.
 
@@ -23,9 +23,10 @@ public, review its current contents and Git history for secrets.
   stops because there is no existing GitHub update feed.
 4. In Actions, run the **release** workflow manually from that tag with
   **initialize_feed** enabled. Subsequent matching tags publish automatically.
-5. Download and extract the Windows ZIP from the first GitHub release to install
-  a build that trusts the new feed. Older installations still use the previous
-  update host and require a manual reinstall for this migration.
+5. Download and run the Windows `*-windows-setup.exe` from the first GitHub
+  release to install a build that trusts the new feed. The Windows ZIP is used
+  by the in-app updater. Older installations still use the previous update host
+  and require a manual reinstall for this migration.
 
 Each new release must be the repository's latest stable release and include all
 update assets for both platforms. Publishing an unrelated release as latest will

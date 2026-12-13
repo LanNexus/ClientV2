@@ -139,11 +139,26 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the update signing key.' }
           "UPDATE_DEFINES=$defines" >> $env:GITHUB_ENV
 
-      - name: Build Windows app
+      - name: Install Windows packaging tools
         shell: pwsh
         run: |
-          flutter build windows --release --dart-define-from-file="$env:UPDATE_DEFINES"
-          if ($LASTEXITCODE -ne 0) { throw 'Windows build failed.' }
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $compiler)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed.' }
+          }
+          dart pub global activate flutter_distributor 0.6.10
+          if ($LASTEXITCODE -ne 0) { throw 'Windows packager installation failed.' }
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          dart pub global run flutter_distributor:main package --platform windows --targets exe --flutter-build-args="dart-define-from-file=$env:UPDATE_DEFINES"
+          if ($LASTEXITCODE -ne 0) { throw 'Windows installer build failed.' }
+          $installers = @(Get-ChildItem "dist/$env:RELEASE_VERSION+$env:RELEASE_BUILD" -Filter '*-setup.exe' -File)
+          if ($installers.Count -ne 1) { throw 'Expected exactly one Windows installer.' }
+          New-Item -ItemType Directory -Force -Path dist/windows-installer | Out-Null
+          Copy-Item $installers[0].FullName "dist/windows-installer/LAN-Nexus-$env:RELEASE_VERSION-windows-setup.exe"
 
       - name: Package Windows update
         shell: pwsh
@@ -158,6 +173,13 @@ jobs:
         with:
           name: windows-update
           path: dist/github-update/*
+          if-no-files-found: error
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-installer
+          path: dist/windows-installer/*
           if-no-files-found: error
 
   sign-update:
@@ -265,6 +287,12 @@ jobs:
           name: linux-appimage
           path: dist/linux-release
 
+      - name: Download Windows installer
+        uses: actions/download-artifact@v7
+        with:
+          name: windows-installer
+          path: dist/windows-installer
+
       - name: Publish GitHub release
         shell: pwsh
         env:
@@ -274,10 +302,11 @@ jobs:
           if ($versionText -notmatch '^(\d+\.\d+\.\d+)\+(\d+)$') { throw 'Expected a stable pubspec version with a build number.' }
           if ($env:GITHUB_REF_NAME -ne "v$versionText") { throw 'The release tag does not match pubspec.yaml.' }
           $artifact = "dist/github-update/LAN-Nexus-$($Matches[1])-windows.zip"
+          $installer = "dist/windows-installer/LAN-Nexus-$($Matches[1])-windows-setup.exe"
           $linuxArtifacts = @(Get-ChildItem dist/linux-release -File | ForEach-Object { $_.FullName })
           if ($linuxArtifacts.Count -ne 2) { throw 'Expected the Linux AppImage and checksum.' }
           $linuxUpdate = "dist/github-update/LAN-Nexus-$($Matches[1])-linux.zip"
-          gh release create "$env:GITHUB_REF_NAME" "$artifact" $linuxUpdate @linuxArtifacts dist/github-update/release.json dist/github-update/release-linux.json dist/github-update/app-archive.json --verify-tag --draft --title "$env:GITHUB_REF_NAME" --generate-notes
+          gh release create "$env:GITHUB_REF_NAME" "$installer" "$artifact" $linuxUpdate @linuxArtifacts dist/github-update/release.json dist/github-update/release-linux.json dist/github-update/app-archive.json --verify-tag --draft --title "$env:GITHUB_REF_NAME" --generate-notes
           if ($LASTEXITCODE -ne 0) { throw 'Could not create the draft GitHub release.' }
           gh release edit "$env:GITHUB_REF_NAME" --draft=false --latest
           if ($LASTEXITCODE -ne 0) { throw 'Could not publish the draft GitHub release.' }
