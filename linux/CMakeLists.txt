@@ -76,7 +76,11 @@ set_target_properties(${BINARY_NAME}
 include(flutter/generated_plugins.cmake)
 
 if(TARGET flutter_webrtc_plugin AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-  target_compile_options(flutter_webrtc_plugin PRIVATE -Wno-error=unused-but-set-global)
+  include(CheckCXXCompilerFlag)
+  check_cxx_compiler_flag("-Werror=unused-but-set-global" HAS_UNUSED_BUT_SET_GLOBAL_WARNING)
+  if(HAS_UNUSED_BUT_SET_GLOBAL_WARNING)
+    target_compile_options(flutter_webrtc_plugin PRIVATE -Wno-error=unused-but-set-global)
+  endif()
 endif()
 
 
