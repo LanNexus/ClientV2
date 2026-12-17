@@ -113,6 +113,7 @@ class GameLauncherService {
     _sessionTracker?.updateConnection(
       baseUrl: api?.baseUrl ?? 'http://offline',
       webSocketService: api?.webSocketService,
+      fetchGameServerIds: api?.fetchGameServerIds,
     );
   }
 

@@ -16,9 +16,22 @@ class FakeDiscordClient extends DiscordRPC {
   String? initializedApplicationId;
   final List<DiscordPresence> presences = [];
   final joins = StreamController<DiscordJoinGameEvent>.broadcast();
+  final joinRequests = StreamController<DiscordJoinRequestEvent>.broadcast();
+  final joinRequestReplies = <String, JoinRequestReply>{};
 
   @override
   Stream<DiscordJoinGameEvent> get onJoinGame => joins.stream;
+
+  @override
+  Stream<DiscordJoinRequestEvent> get onJoinRequest => joinRequests.stream;
+
+  @override
+  Future<void> respondToJoinRequest(
+    String userId,
+    JoinRequestReply reply,
+  ) async {
+    joinRequestReplies[userId] = reply;
+  }
 
   @override
   bool get isConnected => connected;
@@ -46,11 +59,14 @@ class FakeDiscordClient extends DiscordRPC {
     disposed = true;
     connected = false;
     await joins.close();
+    await joinRequests.close();
   }
 }
 
 void main() {
-  testWidgets('receives Discord joins while no game is running', (tester) async {
+  testWidgets('receives Discord joins while no game is running', (
+    tester,
+  ) async {
     final client = FakeDiscordClient();
     final received = <GameLaunchLink>[];
     final service = DiscordGamePresenceService(
@@ -67,7 +83,9 @@ void main() {
       '12345678-1234-1234-1234-123456789abc',
       gameServerId: '42',
     );
-    client.joins.add(DiscordJoinGameEvent(joinSecret: link.toDiscordJoinSecret()!));
+    client.joins.add(
+      DiscordJoinGameEvent(joinSecret: link.toDiscordJoinSecret()!),
+    );
     await tester.pump();
 
     expect(received.single.toJoinUri(), link.toJoinUri());
@@ -137,8 +155,8 @@ void main() {
       startTime: start,
     );
     await tester.pump();
-    expect(client.presences.single.details, 'LAN Party');
-    expect(client.presences.single.state, 'Portal');
+    expect(client.presences.single.details, 'Portal');
+    expect(client.presences.single.state, 'LAN Party');
     expect(
       client.presences.single.largeAsset?.effectiveKey,
       'https://example.com/portal.png',
@@ -201,8 +219,8 @@ void main() {
       gameIconUrl: '/local/icon.png',
     );
     await tester.pump();
-    expect(client.presences.single.details, 'First');
-    expect(client.presences.single.state, 'Portal');
+    expect(client.presences.single.details, 'Portal');
+    expect(client.presences.single.state, 'First');
     expect(client.presences.single.largeAsset?.effectiveKey, 'lan_nexus');
 
     service.updateGame(
@@ -211,8 +229,8 @@ void main() {
       gameIconUrl: 'https://example.com/icon.png',
     );
     await tester.pump();
-    expect(client.presences.last.details, 'Second');
-    expect(client.presences.last.state, 'Portal');
+    expect(client.presences.last.details, 'Portal');
+    expect(client.presences.last.state, 'Second');
     expect(
       client.presences.last.largeAsset?.effectiveKey,
       'https://example.com/icon.png',
@@ -222,6 +240,62 @@ void main() {
     await tester.pump();
     expect(client.presences.last.details, 'Portal');
     expect(client.presences.last.state, isNull);
+    await service.dispose();
+  });
+
+  testWidgets('accepts Discord join requests while a joinable game runs', (
+    tester,
+  ) async {
+    final client = FakeDiscordClient();
+    final service = DiscordGamePresenceService(
+      applicationId: '123',
+      available: true,
+      createClient: () => client,
+    );
+    const link = GameLaunchLink(
+      'portal',
+      '12345678-1234-1234-1234-123456789abc',
+      gameServerId: '42',
+    );
+    service.updateGame(
+      'Portal',
+      joinSecret: link.toDiscordJoinSecret(),
+      playerCount: 2,
+      maxPlayers: 8,
+    );
+    await tester.pump();
+    expect(client.presences.single.secrets?.join, link.toDiscordJoinSecret());
+
+    client.joinRequests.add(
+      const DiscordJoinRequestEvent(
+        user: DiscordUser(userId: '999', username: 'friend'),
+      ),
+    );
+    await tester.pump();
+
+    expect(client.joinRequestReplies, {'999': JoinRequestReply.yes});
+    await service.dispose();
+  });
+
+  testWidgets('ignores Discord join requests without a joinable game', (
+    tester,
+  ) async {
+    final client = FakeDiscordClient();
+    final service = DiscordGamePresenceService(
+      applicationId: '123',
+      available: true,
+      createClient: () => client,
+    )..start();
+    await tester.pump();
+
+    client.joinRequests.add(
+      const DiscordJoinRequestEvent(
+        user: DiscordUser(userId: '999', username: 'friend'),
+      ),
+    );
+    await tester.pump();
+
+    expect(client.joinRequestReplies, isEmpty);
     await service.dispose();
   });
 

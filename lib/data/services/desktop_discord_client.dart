@@ -26,6 +26,15 @@ class DesktopDiscordClient extends DiscordRPC {
       .cast<DiscordErrorEvent>();
 
   @override
+  Stream<DiscordJoinRequestEvent> get onJoinRequest => _ipc.events
+      .where((event) => event is DiscordJoinRequestEvent)
+      .cast<DiscordJoinRequestEvent>();
+
+  @override
+  Future<void> respondToJoinRequest(String userId, JoinRequestReply reply) =>
+      _ipc.respondToJoinRequest(userId, reply);
+
+  @override
   Future<void> initialize(String applicationId) => _ipc.connect(applicationId);
 
   @override

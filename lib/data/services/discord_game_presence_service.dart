@@ -27,6 +27,7 @@ class DiscordGamePresenceService {
   final void Function(GameLaunchLink link)? onJoinGame;
   DiscordRPC? _client;
   StreamSubscription<DiscordJoinGameEvent>? _joinSubscription;
+  StreamSubscription<DiscordJoinRequestEvent>? _joinRequestSubscription;
   StreamSubscription<DiscordErrorEvent>? _errorSubscription;
   Timer? _retryTimer;
   Future<void> _pending = Future.value();
@@ -175,6 +176,7 @@ class DiscordGamePresenceService {
       if (!(_client?.isConnected ?? false)) {
         if (_gameName == null && !_listenForJoins) return;
         await _joinSubscription?.cancel();
+        await _joinRequestSubscription?.cancel();
         await _errorSubscription?.cancel();
         await _client?.dispose();
         final client = _createClient();
@@ -200,6 +202,28 @@ class DiscordGamePresenceService {
             'game server ${link.gameServerId} to the launcher',
           );
           onJoinGame!(link);
+        });
+        _joinRequestSubscription = client.onJoinRequest.listen((event) async {
+          final secret = _joinSecret;
+          final joinable =
+              secret != null &&
+              GameLaunchLink.fromDiscordJoinSecret(secret) != null;
+          if (_disposed || !joinable) {
+            debugPrint(
+              'Discord join: ignored join request from '
+              '${event.user.username}; no joinable game',
+            );
+            return;
+          }
+          try {
+            await client.acceptJoinRequest(event.user.userId);
+            debugPrint(
+              'Discord join: accepted join request from '
+              '${event.user.username}',
+            );
+          } catch (error) {
+            debugPrint('Discord join: failed to accept join request: $error');
+          }
         });
         await client.initialize(applicationId.trim());
         debugPrint('Discord join: RPC initialized; listening for join events');
@@ -240,12 +264,9 @@ class DiscordGamePresenceService {
         );
         await _client!.setPresence(
           DiscordPresence(
-            details: String.fromCharCodes(
-              ((serverName?.isNotEmpty ?? false) ? serverName! : name).runes
-                  .take(128),
-            ),
+            details: String.fromCharCodes(name.runes.take(128)),
             state: (serverName?.isNotEmpty ?? false)
-                ? String.fromCharCodes(name.runes.take(128))
+                ? String.fromCharCodes(serverName!.runes.take(128))
                 : null,
             statusDisplayType: DiscordStatusDisplayType.details,
             instance: joinable,
@@ -278,6 +299,8 @@ class DiscordGamePresenceService {
       try {
         await _joinSubscription?.cancel();
         _joinSubscription = null;
+        await _joinRequestSubscription?.cancel();
+        _joinRequestSubscription = null;
         await _errorSubscription?.cancel();
         _errorSubscription = null;
         await client?.dispose();
@@ -296,6 +319,8 @@ class DiscordGamePresenceService {
     _client = null;
     await _joinSubscription?.cancel();
     _joinSubscription = null;
+    await _joinRequestSubscription?.cancel();
+    _joinRequestSubscription = null;
     await _errorSubscription?.cancel();
     _errorSubscription = null;
     try {

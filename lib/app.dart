@@ -762,6 +762,7 @@ class _MyAppState extends State<MyApp>
                 webSocketService: apiDataSource?.webSocketService,
                 discordPresence: _discordPresence,
                 serverName: () => SelectedServer.server?.serverName,
+                fetchGameServerIds: apiDataSource?.fetchGameServerIds,
                 onGameStopped: (game) async {
                   await launcherService?.executeStopScript(game);
                   await launcherService?.unassignGameKeyIfNeeded(game.id);

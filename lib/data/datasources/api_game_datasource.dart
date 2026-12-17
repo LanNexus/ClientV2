@@ -444,6 +444,16 @@ class ApiGameDataSource {
         .toList();
   }
 
+  /// Fetch the numeric IDs of the running servers for a game.
+  Future<List<int>> fetchGameServerIds(String gameId) async {
+    final servers = await fetchGameServers(gameId);
+    return servers
+        .map((server) => int.tryParse(server.id ?? ''))
+        .whereType<int>()
+        .where((id) => id > 0)
+        .toList();
+  }
+
   Future<String?> fetchGameJoinScript(String gameId) async {
     final token = await _authService.getToken(baseUrl: baseUrl);
     if (token == null) {

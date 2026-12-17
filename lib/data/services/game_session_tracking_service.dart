@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/utils/game_launch_link.dart';
 import '../../domain/entities/game.dart';
@@ -58,6 +59,8 @@ class GameSessionTrackingService {
   final DiscordGamePresenceService _discordPresence;
   final bool _ownsDiscordPresence;
   final String? Function()? _serverName;
+  Future<List<int>> Function(String gameId)? _fetchGameServerIds;
+  final Future<String> Function() _currentUsername;
 
   // Map of game ID to active sessions
   final Map<String, GameSession> _activeSessions = {};
@@ -89,17 +92,35 @@ class GameSessionTrackingService {
     this.onGameStopped,
     DiscordGamePresenceService? discordPresence,
     String? Function()? serverName,
+    Future<List<int>> Function(String gameId)? fetchGameServerIds,
+    Future<String> Function()? currentUsername,
   }) : _discordPresence = discordPresence ?? DiscordGamePresenceService(),
        _ownsDiscordPresence = discordPresence == null,
-       _serverName = serverName {
-    updateConnection(baseUrl: baseUrl, webSocketService: webSocketService);
+       _serverName = serverName,
+       _currentUsername = currentUsername ?? _readConfiguredUsername {
+    updateConnection(
+      baseUrl: baseUrl,
+      webSocketService: webSocketService,
+      fetchGameServerIds: fetchGameServerIds,
+    );
+  }
+
+  static Future<String> _readConfiguredUsername() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString('user_name')?.trim() ?? '';
+    } catch (_) {
+      return '';
+    }
   }
 
   void updateConnection({
     required String baseUrl,
     required GameWebSocketService? webSocketService,
+    Future<List<int>> Function(String gameId)? fetchGameServerIds,
   }) {
     if (_disposed) throw StateError('Game session tracking has been disposed');
+    _fetchGameServerIds = fetchGameServerIds;
     if (this.baseUrl == baseUrl &&
         identical(_webSocketService, webSocketService)) {
       return;
@@ -122,6 +143,7 @@ class GameSessionTrackingService {
       _serverMembership = GameServerMembershipService(
         socket: webSocketService,
         onChanged: (_) => _syncDiscordPresence(),
+        fetchServerIds: _fetchGameServerIds,
       );
       final auth = AuthService();
       _reporter = GameRunTrackingService(
@@ -148,6 +170,30 @@ class GameSessionTrackingService {
   void clearJoinedGameServer() {
     _watchedGameId = null;
     _serverMembership?.clear();
+  }
+
+  /// Detect which server the player joins in game (after pressing Play) by
+  /// watching the player lists of every running server for the active game.
+  void _maybeWatchForInGameJoin(String gameId) {
+    if (_disposed ||
+        _serverMembership == null ||
+        _fetchGameServerIds == null ||
+        _watchedGameId != null) {
+      return;
+    }
+    unawaited(_watchForInGameJoin(gameId));
+  }
+
+  Future<void> _watchForInGameJoin(String gameId) async {
+    final membership = _serverMembership;
+    if (membership == null) return;
+    final username = (await _currentUsername()).trim();
+    if (_disposed || username.isEmpty) return;
+    // An explicit Join Server watch always takes precedence.
+    if (_watchedGameId != null) return;
+    if (!_activeSessions.containsKey(gameId)) return;
+    if (membership.autoDetecting && membership.gameId == gameId) return;
+    membership.watchGame(gameId: gameId, username: username);
   }
 
   /// Start continuous monitoring of all games
@@ -632,6 +678,7 @@ class GameSessionTrackingService {
 
     _activeSessions[game.id] = session;
     _syncDiscordPresence();
+    _maybeWatchForInGameJoin(session.gameId);
 
     _reportRun(session);
 
@@ -1026,7 +1073,15 @@ class GameSessionTrackingService {
 
     // Remove from active sessions
     _activeSessions.remove(session.gameId);
-    if (_watchedGameId == session.gameId) clearJoinedGameServer();
+    if (_watchedGameId == session.gameId ||
+        ((_serverMembership?.autoDetecting ?? false) &&
+            _serverMembership?.gameId == session.gameId)) {
+      clearJoinedGameServer();
+    }
+    final remaining = _activeSessions.values.lastOrNull;
+    if (remaining != null && _watchedGameId == null) {
+      _maybeWatchForInGameJoin(remaining.gameId);
+    }
     _syncDiscordPresence();
 
     // Fire the stop script asynchronously so a slow script cannot delay the
